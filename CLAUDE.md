@@ -8,14 +8,14 @@
 
 ## Fable Planning & Improvement Mandate
 - **Critique & Suggest Before Locking:** In every stage plan, include a dedicated **"Fable Critique & Suggested Improvements"** section identifying edge cases, math traps, or gameplay/UX upgrades worth adding (clearly marking what is adopted into the baseline plan vs. proposed as an optional toggle).
-- **2-Files-Per-Turn Opus Schedule:** Every stage plan must end with an explicit, numbered **2-files-per-turn** implementation schedule for Opus.
+- **Feature-Slice Build Order:** Every stage plan must end with a logical, numbered **feature-slice** build order for Opus.
 
 ## Token & Output Discipline
-- **Max 2 Files Per Turn (Opus):** When implementing, output at most 2 complete files per turn unless explicitly instructed otherwise.
-- **No Unrequested Rewrites:** Never rewrite unchanged files or dump boilerplate diffs unless requested.
+- **Cohesive Slices, No File-Count Cap (Opus):** Implement cohesive multi-file features or slices naturally in a turn, without artificial file-count caps.
+- **No Unrequested Rewrites:** Never rewrite unrelated or unchanged files or dump boilerplate diffs unless requested.
 
 ## Git, PRs & CI Minute Budget
 - **Stage Branches:** Work on dedicated branches (`stage/1-core-engine`, `stage/2-art-themes`, `stage/3-garage-aero`, `stage/4-jet-flight`, `stage/5-progression-sharing`).
-- **Batch Into Milestone PRs:** Group 2-file turns into focused PRs and squash-merge into `main` so commit history stays clean and `main` always stays green.
-- **Skip CI on Docs & Plans:** Prefix documentation, `ARCHITECTURE.md`, and prompt/plan commits with `[skip ci]` (and exclude `*.md` / `docs/**` from build workflows) so planning never burns CI minutes.
+- **Batch Into Milestone PRs:** Group completed slices into focused PRs on the stage branch and squash-merge into `main` so commit history stays clean and `main` always stays green.
+- **Skip CI on Docs & Plans:** Prefix documentation and `ARCHITECTURE.md` commits with `[skip ci]` (and exclude `*.md` / `docs/**` from build workflows) so docs never burn CI minutes. Planning and prompt docs stay out of Git; `ARCHITECTURE.md` and `CLAUDE.md` are the only docs tracked here.
 - **Minimize Cloudflare & GitHub Minutes:** Avoid triggering deployments on every intermediate WIP branch commit; use `concurrency` with `cancel-in-progress: true` in GitHub Actions, cache dependencies, and deploy only on `main` merges while testing locally via `npm run dev`.
