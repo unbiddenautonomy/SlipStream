@@ -10,6 +10,7 @@
  *  - No DOM, no rendering, no side effects at import. Only `three` math classes.
  *  - After Stage 1 merges, changes are ADDITIVE ONLY (new optional fields, new enum
  *    members appended at the end). Never rename, retype or remove a field.
+ *  - Additive sets so far are listed in ARCHITECTURE.md section 7.
  *  - Every factory returns a fresh, fully populated object so shapes stay monomorphic.
  *
  * Units and sign conventions (apply everywhere in the codebase)
@@ -192,8 +193,8 @@ export const RACE_EVENTS = Object.freeze({
   LIMP_EXIT: 'limp_exit',
   WRECK: 'wreck', // detail: 'limp_hit' | 'gap' | 'abyss' | 'manual'
   RESPAWN: 'respawn',
-  JUMP_LAUNCH: 'jump_launch', // value: launch vertical speed in m/s
-  JUMP_LAND: 'jump_land', // value: impact speed in m/s, detail: 'perfect' | 'clean' | 'hard'
+  JUMP_LAUNCH: 'jump_launch', // value: launch vertical speed in m/s (0 for a crest hop), detail: '' ramp | 'crest' crest hop
+  JUMP_LAND: 'jump_land', // value: impact speed in m/s, detail: 'perfect' | 'clean' | 'hard' | 'hop' (end of a crest hop)
   NEAR_MISS: 'near_miss', // value: clearance in metres, detail: ObstacleKind
   FLOW_UP: 'flow_up', // value: new multiplier
   FLOW_RESET: 'flow_reset',
@@ -202,6 +203,7 @@ export const RACE_EVENTS = Object.freeze({
   WEAPON_FIRE: 'weapon_fire', // detail: WeaponId
   ABSORB: 'absorb', // detail: WeaponId absorbed
   SLIPSTREAM: 'slipstream', // value: 1 on enter, 0 on exit, otherId: the leader
+  PROJECTILE_BLOCK: 'projectile_block', // racerId: owner of the shot, value: id of the obstacle that stopped it, detail: WeaponId
 });
 
 /**
@@ -225,6 +227,29 @@ export const KEYMAP = Object.freeze({
   debugOverlay: Object.freeze(['Backquote']),
   reservedThemeKeys: Object.freeze(['Digit1', 'Digit2', 'Digit3', 'Digit4']), // Stage 2
   reservedPhotoMode: Object.freeze(['KeyP']), // Stage 5
+  musicToggle: Object.freeze(['KeyN']), // music on / off; `mute` still silences everything
+});
+
+/**
+ * Gamepad map: indices into Gamepad.axes and Gamepad.buttons of the W3C "standard" mapping.
+ * Only a pad that reports `mapping === 'standard'` is read. Numbers are single indices,
+ * arrays are "any of these buttons". Triggers are analog (GamepadButton.value).
+ */
+export const GAMEPAD_MAP = Object.freeze({
+  steerAxis: 0, // left stick X, positive = right
+  pitchAxis: 1, // left stick Y, positive (stick pulled back) = nose up
+  steerLeft: Object.freeze([14]), // d-pad left
+  steerRight: Object.freeze([15]), // d-pad right
+  throttle: 7, // right trigger
+  brake: 6, // left trigger
+  airBrake: Object.freeze([0, 5]), // bottom face button, right bumper
+  overdrive: Object.freeze([1, 4]), // right face button, left bumper
+  fire: Object.freeze([2]), // left face button
+  absorb: Object.freeze([3]), // top face button
+  camera: Object.freeze([12]), // d-pad up
+  ghostToggle: Object.freeze([13]), // d-pad down
+  respawn: Object.freeze([8]), // back / select
+  pause: Object.freeze([9]), // start
 });
 
 /** localStorage keys. All values are JSON with a `v` field. */
@@ -235,6 +260,7 @@ export const STORAGE_KEYS = Object.freeze({
   ghostPrefix: 'slipstream.v1.ghost.',
   bestLaps: 'slipstream.v1.bestLaps',
   progression: 'slipstream.v1.progression', // Stage 5
+  curation: 'slipstream.v1.curation', // the owner's catalog curation picks (Studio ?curate=1)
 });
 
 // ---------------------------------------------------------------------------
@@ -774,6 +800,8 @@ export function validateTrackRecipe(recipe) {
  * @property {AnchorDef[]} anchors
  * @property {number} geometryHash           uint32 fingerprint of the 800 frame positions rounded to 1 cm.
  * @property {number} attrHash               uint32 fingerprint of the per-frame attributes (width, normal, profile, flags).
+ * @property {number} exactHash              uint32 fingerprint of every number in frames, pads, grid and anchors, bit for bit.
+ *                                           Identical on every JavaScript engine: the generator uses engine/dmath.js only.
  * @property {TrackStats} stats              Build diagnostics.
  * @property {(t: number, out?: TrackFrame) => TrackFrame} getFrameAt   Interpolated frame at any t (wraps).
  * @property {(worldPos: Vector3, hintT?: number, out?: {t: number, x: number, y: number}) => {t: number, x: number, y: number}} worldToTrack
@@ -790,11 +818,15 @@ export function validateTrackRecipe(recipe) {
  * @property {number} laps
  * @property {number} aiCount        0..7.
  * @property {number} aiSkill        0..1. Scales rival pace and decision quality.
- * @property {number} speedScale     Multiplier on every racer's topSpeed and accel. 1 in the baseline.
+ * @property {number} speedScale     Multiplier on every racer's topSpeed and accel. 1 in the baseline, validated
+ *                                   from 0.8 to 1.5. Above 1 the race activates fewer obstacle rows, so the
+ *                                   time between rows at design speed never drops below 1.35 s.
  * @property {boolean} ghostEnabled
  * @property {VehicleSpec} playerSpec
  * @property {number} raceSeed       Unsigned 32-bit integer. Varies rival order, AI decisions and weapon grants.
  *                                   Never affects the track.
+ * @property {boolean} crestHops     true (default): a car can leave the road briefly over a sharp crest.
+ *                                   false keeps every car on the road over crests.
  */
 
 /**
@@ -812,6 +844,7 @@ export function createRaceConfig(init = {}) {
     ghostEnabled: true,
     playerSpec: createVehicleSpec(),
     raceSeed: 0,
+    crestHops: true,
   };
   return Object.assign(config, init);
 }
