@@ -186,22 +186,22 @@ export const RACE_EVENTS = Object.freeze({
   OVERDRIVE_OFF: 'overdrive_off',
   WALL_SCRAPE: 'wall_scrape', // value: lateral impact speed in m/s
   BUMP: 'bump', // otherId: the other racer
-  HIT: 'hit', // detail: ObstacleKind | WeaponId, otherId: attacker id or -1
+  HIT: 'hit', // value: capacitor points drained, detail: ObstacleKind | WeaponId, otherId: attacker id or -1
   SHIELD_BLOCK: 'shield_block', // detail: what was blocked
   LIMP_ENTER: 'limp_enter',
   LIMP_EXIT: 'limp_exit',
-  WRECK: 'wreck', // detail: 'limp_hit' | 'gap' | 'abyss'
+  WRECK: 'wreck', // detail: 'limp_hit' | 'gap' | 'abyss' | 'manual'
   RESPAWN: 'respawn',
   JUMP_LAUNCH: 'jump_launch', // value: launch vertical speed in m/s
-  JUMP_LAND: 'jump_land', // value: impact speed in m/s, detail: 'clean' | 'hard'
-  NEAR_MISS: 'near_miss', // value: clearance in metres
+  JUMP_LAND: 'jump_land', // value: impact speed in m/s, detail: 'perfect' | 'clean' | 'hard'
+  NEAR_MISS: 'near_miss', // value: clearance in metres, detail: ObstacleKind
   FLOW_UP: 'flow_up', // value: new multiplier
   FLOW_RESET: 'flow_reset',
   PAD: 'pad', // detail: PadType
   WEAPON_PICKUP: 'weapon_pickup', // detail: WeaponId
   WEAPON_FIRE: 'weapon_fire', // detail: WeaponId
   ABSORB: 'absorb', // detail: WeaponId absorbed
-  SLIPSTREAM: 'slipstream', // value: 1 on enter, 0 on exit
+  SLIPSTREAM: 'slipstream', // value: 1 on enter, 0 on exit, otherId: the leader
 });
 
 /**
@@ -255,7 +255,8 @@ export const STORAGE_KEYS = Object.freeze({
  * @property {number} roll         Designed roll about the tangent in radians, UNWRAPPED (can exceed 2*PI).
  *                                 Informational: orientation is carried by normal/binormal. Never lerp it across t = 0.
  * @property {ProfileType} profileType
- * @property {number} splitOffset  'split' only: lateral half-separation of the two branch centres in metres. 0 otherwise.
+ * @property {number} splitOffset  'split' only: lateral distance in metres from the centreline to each branch centre
+ *                                 (width / 4 plus the fork's extra separation). 0 otherwise.
  * @property {boolean} isGap       True where there is no road (jump gap). Cars are airborne or fall here.
  * @property {PadType} padType
  * @property {number} padX         Lateral centre of the pad in metres. 0 when padType is 'none'.
@@ -431,8 +432,9 @@ export function validateVehicleSpec(spec) {
  * Blocked lateral interval, with W = frame width at t and c = lane * W / 3:
  *  - pylon, barrier_low: [c - widthRatio*W/2, c + widthRatio*W/2], always.
  *  - laser_sweep: same width, centre sweeps as c + A * sin(2*PI*(frequency*time + phaseOffset)).
- *  - crusher: the lane interval, only while frac(frequency*time + phaseOffset) < duty.
- *  - pulse_ring: everything EXCEPT a gate of width (1 - widthRatio)*W centred on c, only while pulsing.
+ *  - crusher: [c - widthRatio*W/2, c + widthRatio*W/2], only while frac(frequency*time + phaseOffset) < duty.
+ *  - pulse_ring: everything EXCEPT a gate of width (1 - widthRatio)*W, only while pulsing. The gate is centred on c,
+ *    clamped so the whole gate lies on the road.
  *
  * @typedef {Object} ObstacleDef
  * @property {number} id            Unique within the track, ascending with t.
@@ -479,9 +481,10 @@ export function validateObstacleDef(def) {
 // ---------------------------------------------------------------------------
 
 /**
- * Complete simulation state of one racer. Plain numbers and booleans only, so it can
- * be copied, interpolated, recorded and replayed. The solver owns writes; everything
- * else reads.
+ * Public simulation state of one racer. Plain numbers and booleans only, so it can
+ * be copied, interpolated, recorded and replayed. The engine owns writes; everything
+ * else reads. Engine-private per-racer scratch (velocity angle, timers, latches) lives
+ * in `race.aux` and is not part of this contract.
  *
  * @typedef {Object} RacerState
  * @property {number} id                 0..7. The player is 0.
@@ -688,6 +691,8 @@ export function validateTrackRecipe(recipe) {
  * @property {number} tEnd         Normalised end, exclusive. The last chunk ends at 1.
  * @property {boolean} isReturn    True for chunks laid on the Hermite return spine.
  * @property {boolean} hazardFree  True where the obstacle planner may not place anything.
+ * @property {'outbound'|'exit'|'return'|'leadin'} role  Which part of the lap the chunk belongs to: the generated
+ *                                 outbound chain, the exit straight, the Hermite return spine, or the lead-in straight.
  */
 
 /**
@@ -732,6 +737,22 @@ export function validateTrackRecipe(recipe) {
  */
 
 /**
+ * Build diagnostics of a track. Angles in radians, lengths in metres.
+ * @typedef {Object} TrackStats
+ * @property {number} ds           Frame spacing, length / FRAME_COUNT.
+ * @property {number} kMax         Largest unsmoothed curvature magnitude in 1/m.
+ * @property {number} pitchMax     Steepest pitch.
+ * @property {number} holonomy     Parallel-transport holonomy removed by the level lock.
+ * @property {number} maxDrift     Largest level-lock twist.
+ * @property {number} wrapGap      Angle between the normals of the last and the first frame.
+ * @property {number} maxStep      Largest angle between the normals of neighbouring frames.
+ * @property {number} returnFrac   Share of the lap laid on the return spine and the lead-in.
+ * @property {number} returnMinR   Tightest radius of the return spine.
+ * @property {number} exitLen      Length of the exit straight.
+ * @property {number} leadIn       Length of the lead-in straight.
+ */
+
+/**
  * A fully built circuit: the three world layers plus query functions.
  *   Layer 1 (road):         frames, chunks, pads, gaps, grid
  *   Layer 2 (obstacles):    obstacles
@@ -751,6 +772,9 @@ export function validateTrackRecipe(recipe) {
  * @property {GridSlot[]} grid               RACER_COUNT entries.
  * @property {ObstacleDef[]} obstacles
  * @property {AnchorDef[]} anchors
+ * @property {number} geometryHash           uint32 fingerprint of the 800 frame positions rounded to 1 cm.
+ * @property {number} attrHash               uint32 fingerprint of the per-frame attributes (width, normal, profile, flags).
+ * @property {TrackStats} stats              Build diagnostics.
  * @property {(t: number, out?: TrackFrame) => TrackFrame} getFrameAt   Interpolated frame at any t (wraps).
  * @property {(worldPos: Vector3, hintT?: number, out?: {t: number, x: number, y: number}) => {t: number, x: number, y: number}} worldToTrack
  * @property {(t: number, x: number, y: number, out?: Vector3) => Vector3} trackToWorld
@@ -769,6 +793,8 @@ export function validateTrackRecipe(recipe) {
  * @property {number} speedScale     Multiplier on every racer's topSpeed and accel. 1 in the baseline.
  * @property {boolean} ghostEnabled
  * @property {VehicleSpec} playerSpec
+ * @property {number} raceSeed       Unsigned 32-bit integer. Varies rival order, AI decisions and weapon grants.
+ *                                   Never affects the track.
  */
 
 /**
@@ -785,6 +811,7 @@ export function createRaceConfig(init = {}) {
     speedScale: 1,
     ghostEnabled: true,
     playerSpec: createVehicleSpec(),
+    raceSeed: 0,
   };
   return Object.assign(config, init);
 }
