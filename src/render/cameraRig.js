@@ -4,9 +4,10 @@
 //                              setReducedMotion(b) }
 // Modes: 'ORBIT' (internal, the Studio preview). CHASE and FIRST_PERSON arrive with the drivable game (slice 8).
 import { Box3, Vector3 } from 'three';
+import { TUNING } from '../engine/tuning.js';
 
 /** Studio preview orbit (plan 04 section 4.4). */
-export const ORBIT = Object.freeze({ RADIUS_K: 0.75, RATE: 0.08, ELEVATION: (35 * Math.PI) / 180, FOV: 50, FAR_K: 4 });
+const ORBIT = TUNING.camera.ORBIT;
 
 export function createCameraRig(camera) {
   let mode = 'ORBIT';

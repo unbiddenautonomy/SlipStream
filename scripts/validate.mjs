@@ -16,6 +16,7 @@ import { FRAME_COUNT, THEME_IDS } from '../src/contracts.js';
 import { buildCatalog } from '../src/tracks/catalog.js';
 import { buildTrack } from '../src/engine/trackGrammar.js';
 import { padHash, obstacleHash, validateFairness, prepRows, activeObstacles, nextRowAfter, rowAfter, MIN_SPACING, O } from '../src/engine/obstacles.js';
+import { runLap } from '../src/engine/lapSim.js';
 import { surfaceSteps } from './lib/synthTracks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -42,6 +43,20 @@ export const LIMITS = Object.freeze({
     gridSlots: 8,
   },
   accept: { built: 480, fairness: 0 },
+  laps: {                       // one car, pace 0.78, every catalog track (07 section 7.4)
+    timeouts: 0,                // hard
+    nonFinite: 0,               // hard
+    falls: 0,                   // soft
+    cleanMin: 82, hardMax: 2,   // soft (reference 84 clean, 0 hard)
+    wallTracksMax: 3, wallSecondsMax: 0.5,   // soft (reference 0, 0)
+    hitsMax: 8,                 // soft, of 1252 rows (reference 1)
+    lapMean: [60.9, 62.7],      // soft, s (reference 61.8)
+    driftMin: 35, driftT2Min: 30,            // soft (reference 39, all tier 2)
+    hops: [70, 100], hopTracks: [38, 54],    // soft (reference 86 on 46 tracks)
+    hopAirMax: 0.9,             // soft, s (reference 0.85)
+    hopHits: 0,                 // soft
+    noHopsEvery: 4,             // hard: crestHops false on every 4th track gives no crest event
+  },
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -256,6 +271,62 @@ register('rows', () => {
       metric(`rows kept at ${R.floors.join(', ')} m`, keptAt.join(', '), keptOk, R.kept.join(', '), 'hard'),
       metric('nextRowAfter probes against brute force', probes, bad === 0, 'all agree', 'hard', '960'),
       metric('rowAfter walk steps (every row once per lap, in order)', walked, bad === 0, 'all in order', 'hard', '62600'),
+    ],
+    lines,
+  };
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// laps: one car, one timed lap on every catalog track (lapSim.runLap, reference run-sim.mjs)
+// ---------------------------------------------------------------------------------------------------------------
+register('laps', () => {
+  const R = LIMITS.laps;
+  const lines = [];
+  const t = { n: 0, timeouts: 0, nonFinite: 0, falls: 0, clean: 0, hard: 0, wallTracks: 0, wall: 0, rows: 0, hits: 0, t1: 0, t2: 0, hops: 0, hopTracks: 0, hopAirMax: 0, hopHits: 0, laps: [], speeds: [] };
+  let noHops = 0, noHopsBad = 0;
+  catalogTracks().forEach(({ recipe, track: tr }, k) => {
+    if (tr.error) { t.timeouts++; lines.push(`${recipe.id}: build failed`); return; }
+    const s = runLap(tr);
+    t.n++;
+    if (s.timeout) { t.timeouts++; lines.push(`${recipe.id}: timeout`); }
+    if (s.nonFinite) { t.nonFinite++; lines.push(`${recipe.id}: non-finite state`); }
+    t.falls += s.falls; t.clean += s.clean; t.hard += s.hard; t.rows += s.rows; t.hits += s.hits; t.t1 += s.t1; t.t2 += s.t2;
+    if (s.wall > 0) { t.wallTracks++; t.wall += s.wall; lines.push(`${recipe.id}: wall ${s.wall.toFixed(2)} s`); }
+    t.hops += s.hops; if (s.hops) t.hopTracks++; t.hopAirMax = Math.max(t.hopAirMax, s.hopAirMax); t.hopHits += s.hopHits;
+    if (s.finished) { t.laps.push(s.lapTime); t.speeds.push(s.meanSpeed); }
+    if (s.hits) lines.push(`${recipe.id}: ${s.hits} of ${s.rows} rows hit`);
+    if (s.falls || s.hard) lines.push(`${recipe.id}: ${s.falls} falls, ${s.hard} hard landings`);
+    if (ctx.flags.verbose) lines.push(`${recipe.id}: lap ${s.lapTime.toFixed(2)} s, ${s.meanSpeed.toFixed(1)} m/s, ${s.hops} hops, drifts t1 ${s.t1} t2 ${s.t2}`);
+    if (k % R.noHopsEvery === 0) {
+      const off = runLap(tr, { crestHops: false });
+      noHops++;
+      if (off.crestEvents) { noHopsBad++; lines.push(`${recipe.id}: ${off.crestEvents} crest events with crestHops off`); }
+    }
+  });
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+  const lapMean = mean(t.laps), drifts = t.t1 + t.t2;
+  const inBand = (v, [lo, hi]) => v >= lo && v <= hi;
+  return {
+    summary: `${t.n} tracks: mean lap ${lapMean.toFixed(1)} s at ${mean(t.speeds).toFixed(1)} m/s, ${t.hits} of ${t.rows} rows hit, ${t.hops} crest hops on ${t.hopTracks} tracks`,
+    metrics: [
+      metric('timeouts', t.timeouts, t.timeouts <= R.timeouts, R.timeouts, 'hard', '0'),
+      metric('non-finite state', t.nonFinite, t.nonFinite <= R.nonFinite, R.nonFinite, 'hard', '0'),
+      metric('falls', t.falls, t.falls <= R.falls, R.falls, 'soft', '0'),
+      metric('clean landings', t.clean, t.clean >= R.cleanMin, `>= ${R.cleanMin}`, 'soft', '84'),
+      metric('hard landings', t.hard, t.hard <= R.hardMax, `<= ${R.hardMax}`, 'soft', '0'),
+      metric('tracks with wall contact', t.wallTracks, t.wallTracks <= R.wallTracksMax, `<= ${R.wallTracksMax}`, 'soft', '0'),
+      metric('wall contact in total (s)', t.wall, t.wall <= R.wallSecondsMax, `<= ${R.wallSecondsMax}`, 'soft', '0'),
+      metric(`obstacle rows hit (of ${t.rows})`, t.hits, t.hits <= R.hitsMax, `<= ${R.hitsMax}`, 'soft', '1 of 1252'),
+      metric('mean lap time (s)', lapMean, inBand(lapMean, R.lapMean), R.lapMean.join(' to '), 'soft', '61.8'),
+      metric('drift releases at tier 1 or 2', drifts, drifts >= R.driftMin, `>= ${R.driftMin}`, 'soft', '39'),
+      metric('  of which tier 2', t.t2, t.t2 >= R.driftT2Min, `>= ${R.driftT2Min}`, 'soft', '39'),
+      metric('crest hops', t.hops, inBand(t.hops, R.hops), R.hops.join(' to '), 'soft', '86'),
+      metric('tracks with crest hops', t.hopTracks, inBand(t.hopTracks, R.hopTracks), R.hopTracks.join(' to '), 'soft', '46'),
+      metric('longest crest hop (s)', t.hopAirMax, t.hopAirMax <= R.hopAirMax, `<= ${R.hopAirMax}`, 'soft', '0.85'),
+      metric('obstacle hits in a hop or within 0.5 s of landing', t.hopHits, t.hopHits <= R.hopHits, R.hopHits, 'soft', '0'),
+      metric(`crest events with crestHops off (${noHops} tracks)`, noHopsBad, noHopsBad === 0, 0, 'hard', '0'),
+      metric('mean speed (m/s)', mean(t.speeds), true, '', 'report', '90.5'),
+      metric('lap time range (s)', `${Math.min(...t.laps).toFixed(1)} to ${Math.max(...t.laps).toFixed(1)}`, true, '', 'report', '37.3 to 85.7'),
     ],
     lines,
   };
