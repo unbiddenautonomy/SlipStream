@@ -1,0 +1,289 @@
+// src/ui/hud.js — the race HUD, pause menu and results (plan 06 section 6.5).
+//
+// createHud(root, { onMenu }) -> { update(race, view), onEvent(e), show(name, data), hide(name), toast(text),
+//                                  setDebugInfo(info), dispose() }
+//
+// DOM over the canvas, styled in ui.css, system fonts, no images. DOM writes happen only when a displayed text, width or
+// class changes; the speed readout updates at most 10 times a second. Reads RacerState, TrackDef and RaceEvent only.
+// Slice 8 scope: everything in the table of 06 section 6.5 except the weapon slot's contents, the missile warning and
+// the reticle's weapon states (slice 9) and the ghost dot (slice 10).
+import { THEME_PALETTES, DIFFICULTY_TIERS } from '../contracts.js';
+
+const TOAST_TIME = 1.2;        // s
+const TOAST_MAX = 3;
+const SPEED_HZ = 10;
+const DEBUG_HZ = 4;
+const REV_MAX = 1.3, REV_PERFECT = [0.62, 0.82];
+const DRIFT_MAX = 2.4, DRIFT_TIERS = [0.9, 2.0];
+const MAP_SIZE = 180, MAP_PAD = 10;
+const nowS = () => performance.now() / 1000;
+
+/** m:ss.mmm */
+export function formatTime(s) {
+  if (s === null || s === undefined || !Number.isFinite(s)) return '-:--.---';
+  const ms = Math.max(0, Math.round(s * 1000));
+  const m = Math.floor(ms / 60000), sec = Math.floor((ms % 60000) / 1000), milli = ms % 1000;
+  return `${m}:${String(sec).padStart(2, '0')}.${String(milli).padStart(3, '0')}`;
+}
+const hex = (n) => '#' + (n >>> 0).toString(16).padStart(6, '0');
+const hex8 = (n) => (n >>> 0).toString(16).padStart(8, '0');
+
+const TOASTS = {
+  launch_result: (e) => ({ perfect: 'PERFECT START', good: 'GOOD START', stall: 'STALL' })[e.detail],
+  jump_land: (e) => ({ perfect: 'PERFECT LANDING', clean: 'CLEAN LANDING', hard: 'HARD LANDING' })[e.detail],
+  near_miss: () => 'NEAR MISS',
+  drift_release: (e) => (e.value === 2 ? 'SUPER TURBO' : e.value === 1 ? 'TURBO' : null),
+  flow_up: (e) => `FLOW ×${e.value}`,
+  flow_reset: () => 'FLOW LOST',
+  slipstream: (e) => (e.value === 1 ? 'SLIPSTREAM' : null),
+  hit: () => 'HIT',
+  shield_block: () => 'BLOCKED',
+  limp_enter: () => 'SYSTEM LIMP',
+  wreck: () => 'WRECKED',
+  lap: (e) => formatTime(e.value),
+  weapon_pickup: (e) => e.detail.replace(/_/g, ' '),
+  projectile_block: () => 'SHOT BLOCKED',
+};
+
+export function createHud(root, handlers = {}) {
+  const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; (parent || hud).appendChild(e); return e; };
+  const hud = document.createElement('div');
+  hud.className = 'hud hidden';
+  root.appendChild(hud);
+
+  // cached writes
+  const cache = new WeakMap();
+  const memo = (node) => { let m = cache.get(node); if (!m) { m = {}; cache.set(node, m); } return m; };
+  const setText = (node, s) => { const m = memo(node); if (m.text !== s) { m.text = s; node.textContent = s; } };
+  const setWidth = (node, f) => { const v = `${Math.round(Math.max(0, Math.min(1, f)) * 1000) / 10}%`; const m = memo(node); if (m.w !== v) { m.w = v; node.style.width = v; } };
+  const setClass = (node, cls, on) => { const m = memo(node), k = 'c:' + cls; if (m[k] !== on) { m[k] = on; node.classList.toggle(cls, on); } };
+  const bar = (parent, cls) => { const b = el('div', `bar ${cls || ''}`, parent); const fill = el('div', 'fill', b); return { b, fill }; };
+
+  // top left: position and lap
+  const tl = el('div', 'hud-tl');
+  const pos = el('div', 'pos', tl, '- / -');
+  const lapEl = el('div', 'lap', tl, 'LAP - / -');
+  // top right: times and minimap
+  const tr = el('div', 'hud-tr');
+  const times = el('div', 'times', tr);
+  const row = (label) => { const r = el('div', 'trow', times); el('span', 'tlabel', r, label); return el('span', 'tval', r, formatTime(null)); };
+  const tLap = row('LAP'), tBest = row('BEST'), tTotal = row('TOTAL');
+  const map = el('canvas', 'minimap', tr);
+  const mapCtx = map.getContext ? map.getContext('2d') : null;
+  let mapBase = null, mapTrack = null, mapXf = null;
+  // bottom centre: speed and Flow
+  const bc = el('div', 'hud-bc');
+  const speedEl = el('div', 'speed', bc, '0');
+  el('div', 'unit', bc, 'km/h');
+  const flowRow = el('div', 'flow', bc);
+  const flowMul = el('span', 'flow-mul', flowRow, '×1');
+  const flowBar = bar(flowRow, 'flow-bar');
+  // bottom left: Capacitor and drift
+  const bl = el('div', 'hud-bl');
+  const capLabel = el('div', 'label', bl, 'CAPACITOR');
+  const capBar = bar(bl, 'cap-bar');
+  const driftLabel = el('div', 'label', bl, 'DRIFT');
+  const driftBar = bar(bl, 'drift-bar');
+  for (const t of DRIFT_TIERS) { const m = el('div', 'mark', driftBar.b); m.style.left = `${(100 * t) / DRIFT_MAX}%`; }
+  const pips = el('div', 'pips', bl);
+  const pip1 = el('span', 'pip', pips), pip2 = el('span', 'pip', pips);
+  // bottom right: weapon slot (Combat mode, slice 9) and slipstream
+  const br = el('div', 'hud-br');
+  const weaponEl = el('div', 'weapon hidden', br, '');
+  el('div', 'label', br, 'SLIPSTREAM');
+  const slipBar = bar(br, 'slip-bar');
+  // centre: countdown, rev meter, toasts, reticle
+  const centre = el('div', 'hud-centre');
+  const countEl = el('div', 'count', centre, '');
+  const revWrap = el('div', 'rev hidden', centre);
+  const revBar = bar(revWrap, 'rev-bar');
+  const band = el('div', 'band', revBar.b);
+  band.style.left = `${(100 * REV_PERFECT[0]) / REV_MAX}%`; band.style.width = `${(100 * (REV_PERFECT[1] - REV_PERFECT[0])) / REV_MAX}%`;
+  el('div', 'label', revWrap, 'LAUNCH');
+  const toastBox = el('div', 'toasts', centre);
+  const reticle = el('div', 'reticle hidden', hud);
+  // debug overlay
+  const debugEl = el('div', 'debug hidden', root);
+  let debugInfo = {}, debugNext = 0;
+  // menus: pause and results
+  const pauseEl = el('div', 'menu pause hidden', root);
+  const resultsEl = el('div', 'menu results hidden', root);
+
+  let lastSpeedAt = -1, countUntil = 0, lastLap = -1, toasts = [];
+  const shown = new Set();
+
+  // ---------------------------------------------------------------------------------------------- minimap
+  function drawMapBase(track) {
+    mapTrack = track; mapBase = null; mapXf = null;
+    if (!mapCtx) return;
+    const dpr = Math.min(globalThis.devicePixelRatio || 1, 2), px = Math.round(MAP_SIZE * dpr);
+    map.width = px; map.height = px;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const f of track.frames) { x0 = Math.min(x0, f.position.x); x1 = Math.max(x1, f.position.x); z0 = Math.min(z0, f.position.z); z1 = Math.max(z1, f.position.z); }
+    const k = (MAP_SIZE - 2 * MAP_PAD) * dpr / Math.max(x1 - x0, z1 - z0, 1);
+    const ox = (px - (x1 - x0) * k) / 2, oz = (px - (z1 - z0) * k) / 2;
+    mapXf = { k, ox, oz, x0, z0, dpr };
+    const off = document.createElement('canvas'); off.width = px; off.height = px;
+    const c = off.getContext('2d');
+    c.lineWidth = 3 * dpr; c.strokeStyle = 'rgba(200, 220, 255, 0.55)'; c.lineJoin = 'round';
+    c.beginPath();
+    track.frames.forEach((f, i) => { const X = ox + (f.position.x - x0) * k, Y = oz + (f.position.z - z0) * k; if (i === 0) c.moveTo(X, Y); else c.lineTo(X, Y); });
+    c.closePath(); c.stroke();
+    const f0 = track.frames[0];
+    c.fillStyle = '#ffffff'; c.fillRect(ox + (f0.position.x - x0) * k - 3 * dpr, oz + (f0.position.z - z0) * k - 3 * dpr, 6 * dpr, 6 * dpr);
+    mapBase = off;
+  }
+  const P = { x: 0, y: 0, z: 0 };
+  function drawMap(race) {
+    if (!mapCtx || !mapBase) return;
+    const { k, ox, oz, x0, z0, dpr } = mapXf;
+    mapCtx.clearRect(0, 0, map.width, map.height);
+    mapCtx.drawImage(mapBase, 0, 0);
+    const pal = THEME_PALETTES[race.track.recipe ? race.track.recipe.themeId : 'cyber_grid'] || THEME_PALETTES.cyber_grid;
+    const order = race.racers.slice().sort((a, b) => (a.isPlayer ? 1 : 0) - (b.isPlayer ? 1 : 0));   // the player on top
+    for (const r of order) {
+      const f = race.track.frames[Math.floor(r.t * race.track.frames.length) % race.track.frames.length];
+      P.x = f.position.x; P.z = f.position.z;
+      mapCtx.fillStyle = r.isPlayer ? '#ffffff' : hex(pal.rivalCar);
+      mapCtx.beginPath(); mapCtx.arc(ox + (P.x - x0) * k, oz + (P.z - z0) * k, (r.isPlayer ? 4.5 : 3.2) * dpr, 0, 2 * Math.PI); mapCtx.fill();
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------- toasts
+  function toast(text) {
+    if (!text) return;
+    const node = el('div', 'toast', toastBox, text);
+    toasts.push({ node, until: nowS() + TOAST_TIME });
+    while (toasts.length > TOAST_MAX) toasts.shift().node.remove();
+  }
+  function ageToasts() {
+    const t = nowS();
+    while (toasts.length && toasts[0].until <= t) toasts.shift().node.remove();
+  }
+
+  // ---------------------------------------------------------------------------------------------- per frame
+  function update(race, view) {
+    if (!race) return;
+    if (race.track !== mapTrack) drawMapBase(race.track);
+    const me = race.racers[0], n = race.racers.length, laps = race.config.laps;
+    setText(pos, `${me.rank} / ${n}`);
+    setText(lapEl, `LAP ${Math.max(1, Math.min(me.lap, laps))} / ${laps}`);
+    if (me.lap !== lastLap) {
+      if (lastLap >= 0 && laps >= 2 && me.lap === laps && !me.finished) toast('FINAL LAP');
+      lastLap = me.lap;
+    }
+    setText(tLap, formatTime(me.lap >= 1 && !me.finished ? me.lapTime : null));
+    setText(tBest, formatTime(me.bestLapTime));
+    setText(tTotal, formatTime(Math.max(0, me.totalTime)));
+    const t = nowS();
+    if (t - lastSpeedAt >= 1 / SPEED_HZ) { lastSpeedAt = t; setText(speedEl, String(Math.round(me.speed * 3.6))); }
+    setText(flowMul, `×${me.flowMultiplier}`);
+    setWidth(flowBar.fill, me.flowMultiplier >= 5 ? 1 : me.flowProgress);
+    setWidth(capBar.fill, me.capacitor / 100);
+    setClass(capBar.b, 'overdrive', me.isOverdrive);
+    setClass(capBar.b, 'low', !me.isLimpMode && me.capacitor < 15);
+    setClass(capBar.b, 'limp', me.isLimpMode);
+    setText(capLabel, me.isLimpMode ? `SYSTEM LIMP ${me.limpTimer.toFixed(1)}` : me.isOverdrive ? 'OVERDRIVE' : 'CAPACITOR');
+    setWidth(driftBar.fill, me.driftDir !== 0 ? me.driftCharge / DRIFT_MAX : 0);
+    setClass(pip1, 'on', me.driftDir !== 0 && me.driftTier >= 1);
+    setClass(pip2, 'on', me.driftDir !== 0 && me.driftTier >= 2);
+    setText(driftLabel, me.driftDir !== 0 ? `DRIFT T${me.driftTier}` : 'DRIFT');
+    setClass(weaponEl, 'hidden', race.config.mode !== 'combat');
+    if (race.config.mode === 'combat') setText(weaponEl, me.heldWeapon ? me.heldWeapon.replace(/_/g, ' ') : '—');
+    setWidth(slipBar.fill, me.slipstream);
+    const counting = race.phase === 'grid' || race.phase === 'countdown';
+    setClass(revWrap, 'hidden', !counting || race.playerAutopilot);
+    if (counting) setWidth(revBar.fill, me.launchRev / REV_MAX);
+    setClass(revBar.b, 'perfect', me.launchRev >= REV_PERFECT[0] && me.launchRev <= REV_PERFECT[1]);
+    setClass(revBar.b, 'over', me.launchRev >= 1.05);
+    if (countUntil && t >= countUntil) { setText(countEl, ''); countUntil = 0; }
+    setClass(reticle, 'hidden', !(view && view.cameraMode === 'FIRST_PERSON'));
+    drawMap(race);
+    ageToasts();
+    if (shown.has('debug') && t >= debugNext) { debugNext = t + 1 / DEBUG_HZ; writeDebug(race); }
+  }
+
+  function writeDebug(race) {
+    const me = race.racers[0], tr = race.track, f = tr.frames[Math.floor(me.t * tr.frames.length) % tr.frames.length];
+    const d = debugInfo;
+    const lines = [
+      `fps ${d.fps !== undefined ? d.fps.toFixed(0) : '-'}   physics ${d.msPerStep !== undefined ? d.msPerStep.toFixed(3) : '-'} ms/step (${race.racers.length} racers)`,
+      `t ${me.t.toFixed(4)}   x ${me.x.toFixed(2)}   ${me.speed.toFixed(1)} m/s`,
+      `chunk ${f.chunkId} #${f.chunkIndex}   speed class ${f.speedClass}   ${f.profileType}`,
+      `track ${tr.recipe ? tr.recipe.id : '-'} ${tr.recipe ? DIFFICULTY_TIERS[tr.recipe.tier] : ''}   attempt ${tr.attempt}`,
+      `geometryHash ${hex8(tr.geometryHash)}   exactHash ${tr.exactHash}`,
+      `speedScale ${race.config.speedScale}   obstacles ${race.obstacles.length} of ${tr.obstacles.length}   crestHops ${race.config.crestHops ? 'on' : 'off'}`,
+      `song ${d.song || '-'}   pad ${d.padId || '-'}   storage ${d.storage || '-'}`,
+    ];
+    setText(debugEl, lines.join('\n'));
+  }
+
+  // ---------------------------------------------------------------------------------------------- events
+  function onEvent(e) {
+    if (e.type === 'countdown_tick') { setText(countEl, String(e.value)); countUntil = 0; return; }
+    if (e.type === 'go') { setText(countEl, 'GO'); countUntil = nowS() + 0.8; return; }
+    if (e.racerId !== 0) return;
+    const f = TOASTS[e.type];
+    if (f) toast(f(e));
+  }
+
+  // ---------------------------------------------------------------------------------------------- menus
+  function menu(node, title, items, index, menuName) {
+    node.textContent = '';
+    if (title) el('div', 'menu-title', node, title);
+    items.forEach(([label, key], i) => {
+      const b = el('button', `menu-item${i === index ? ' hi' : ''}`, node, label);
+      b.type = 'button';
+      b.addEventListener('click', () => { if (handlers.onMenu) handlers.onMenu(menuName, key); });
+    });
+  }
+  const PAUSE_ITEMS = [['Resume', 'resume'], ['Restart', 'restart'], ['Quit to Studio', 'quit']];
+  const RESULT_ITEMS = [['Restart (R)', 'restart'], ['Studio (Enter)', 'studio']];
+
+  function renderResults(data) {
+    resultsEl.textContent = '';
+    el('div', 'menu-title', resultsEl, 'RESULTS');
+    const table = el('table', 'results-table', resultsEl);
+    const head = el('tr', '', table);
+    for (const h of ['#', '', 'TOTAL', 'BEST LAP']) el('th', '', head, h);
+    for (const r of data.results) {
+      const rowEl = el('tr', r.isPlayer ? 'me' : '', table);
+      el('td', '', rowEl, String(r.rank));
+      el('td', '', rowEl, r.isPlayer ? 'YOU' : `RIVAL ${r.racerId}`);
+      el('td', '', rowEl, (r.finished ? '' : 'DNF ') + formatTime(r.totalTime));
+      el('td', '', rowEl, formatTime(r.bestLapTime));
+    }
+    const box = el('div', 'menu-items', resultsEl);
+    RESULT_ITEMS.forEach(([label, key], i) => {
+      const b = el('button', `menu-item${i === (data.index || 0) ? ' hi' : ''}`, box, label);
+      b.type = 'button';
+      b.addEventListener('click', () => { if (handlers.onMenu) handlers.onMenu('results', key); });
+    });
+  }
+
+  function show(name, data = {}) {
+    shown.add(name);
+    if (name === 'race') { hud.classList.remove('hidden'); lastLap = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
+    else if (name === 'pause') { menu(pauseEl, 'PAUSED', PAUSE_ITEMS, data.index || 0, 'pause'); pauseEl.classList.remove('hidden'); }
+    else if (name === 'results') { renderResults(data); resultsEl.classList.remove('hidden'); }
+    else if (name === 'debug') { debugEl.classList.remove('hidden'); debugNext = 0; }
+  }
+  function hide(name) {
+    shown.delete(name);
+    if (name === 'race') hud.classList.add('hidden');
+    else if (name === 'pause') pauseEl.classList.add('hidden');
+    else if (name === 'results') resultsEl.classList.add('hidden');
+    else if (name === 'debug') debugEl.classList.add('hidden');
+  }
+
+  function dispose() {
+    hud.remove(); debugEl.remove(); pauseEl.remove(); resultsEl.remove();
+  }
+
+  return {
+    update, onEvent, show, hide, toast, dispose,
+    setDebugInfo(info) { debugInfo = info; },
+    isShown: (name) => shown.has(name),
+    menuSize: { pause: PAUSE_ITEMS.length, results: RESULT_ITEMS.length },
+  };
+}
