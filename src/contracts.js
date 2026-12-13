@@ -1,0 +1,1065 @@
+/**
+ * src/contracts.js — Slipstream cross-stage contracts (locked in Stage 1).
+ *
+ * Source of truth for every data shape that crosses a module or stage boundary:
+ * TrackFrame, VehicleSpec, ObstacleDef, RacerState, InputState, TrackRecipe, TrackDef,
+ * RaceConfig, RaceEvent and the three hook interfaces (ThemeHooks, PartLoadoutHooks,
+ * ProgressionHooks).
+ *
+ * Rules for this file
+ *  - No DOM, no rendering, no side effects at import. Only `three` math classes.
+ *  - After Stage 1 merges, changes are ADDITIVE ONLY (new optional fields, new enum
+ *    members appended at the end). Never rename, retype or remove a field.
+ *  - Every factory returns a fresh, fully populated object so shapes stay monomorphic.
+ *
+ * Units and sign conventions (apply everywhere in the codebase)
+ *  - SI units: metres, seconds, radians, kilograms. Capacitor is in percent points (0..100).
+ *  - World space: right-handed, +Y up. A new track starts at the origin heading -Z.
+ *  - Track space: (t, x, y).
+ *      t  normalised arc position in [0, 1). Arc length s = t * track.length.
+ *      x  lateral offset in metres along `binormal`. Positive = driver's right.
+ *      y  height in metres above the road surface along `normal`. 0 = on the road.
+ *  - Frame basis: `tangent` (forward), `normal` (road up), `binormal` = tangent x normal
+ *    (driver's right). The basis is right-handed and orthonormal.
+ *  - Positive yaw, positive lateral curvature, positive roll (bank) and positive steer
+ *    all mean "to the right".
+ *  - Positive pitch means nose up. Positive vertical curvature means the road bends
+ *    toward +normal (a dip, compression).
+ */
+
+import { Vector3 } from 'three';
+
+// ---------------------------------------------------------------------------
+// Versions
+// ---------------------------------------------------------------------------
+
+/** Bump only for additive contract changes after Stage 1. */
+export const CONTRACT_VERSION = 1;
+
+/**
+ * Version of the track generator (chunk tables, closure constants, PRNG usage).
+ * Any change that makes an existing seed produce different geometry MUST bump this.
+ * Recipes, ghosts and Stage 5 share codes carry it.
+ */
+export const GRAMMAR_VERSION = 1;
+
+// ---------------------------------------------------------------------------
+// Fixed numeric contracts
+// ---------------------------------------------------------------------------
+
+/** Number of uniform arc-length frames per track. */
+export const FRAME_COUNT = 800;
+/** Fixed physics step in seconds. */
+export const FIXED_DT = 1 / 120;
+/** Maximum physics steps consumed per rendered frame (spiral-of-death guard). */
+export const MAX_SUBSTEPS = 8;
+/** Racers on the grid: 1 player + 7 AI rivals. */
+export const RACER_COUNT = 8;
+/** Lanes used by obstacles, pads and AI. Lane centre x = lane * width / 3. */
+export const LANE_COUNT = 3;
+/** Ghost sampling rate in Hz (one sample every 6 fixed steps). */
+export const GHOST_HZ = 20;
+/** Default race length in laps. */
+export const DEFAULT_LAPS = 3;
+/** Flow multiplier bounds. */
+export const FLOW_MIN = 1;
+export const FLOW_MAX = 5;
+
+/** Physical car envelope shared by physics, debug render and the Stage 3 assembler. */
+export const CAR_DIMENSIONS = Object.freeze({
+  length: 4.2,
+  width: 1.8,
+  height: 1.1,
+  halfWidth: 0.9,
+  rideHeight: 0.35,
+});
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+/** @typedef {'car'|'jet'} VehicleType */
+export const VEHICLE_TYPES = Object.freeze(['car', 'jet']);
+
+/**
+ * Capability flags per vehicle type. Car physics must never implement a capability
+ * that is false here. `jet` is reserved for Stage 4 and has no solver in Stage 1.
+ */
+export const VEHICLE_CAPABILITIES = Object.freeze({
+  car: Object.freeze({ barrelRoll: false, freeFlight: false, wheelSuspension: true, magLock: true }),
+  jet: Object.freeze({ barrelRoll: true, freeFlight: true, wheelSuspension: false, magLock: false }),
+});
+
+/** @typedef {'open'|'halfpipe'|'tunnel'|'split'} ProfileType */
+export const PROFILE_TYPES = Object.freeze(['open', 'halfpipe', 'tunnel', 'split']);
+
+/** @typedef {'none'|'boost'|'weapon'|'recharge'} PadType */
+export const PAD_TYPES = Object.freeze(['none', 'boost', 'weapon', 'recharge']);
+
+/** @typedef {1|2|3|4} SpeedClass  1 = technical, 2 = medium, 3 = fast, 4 = flat out. */
+export const SPEED_CLASSES = Object.freeze([1, 2, 3, 4]);
+
+/** @typedef {-1|0|1} Lane  -1 = left, 0 = centre, 1 = right. */
+export const LANES = Object.freeze([-1, 0, 1]);
+
+/** @typedef {'pylon'|'barrier_low'|'laser_sweep'|'crusher'|'pulse_ring'} ObstacleKind */
+export const OBSTACLE_KINDS = Object.freeze(['pylon', 'barrier_low', 'laser_sweep', 'crusher', 'pulse_ring']);
+/** Kinds whose blocked interval changes with time. */
+export const DYNAMIC_OBSTACLE_KINDS = Object.freeze(['laser_sweep', 'crusher', 'pulse_ring']);
+
+/** @typedef {'PLASMA_BOLT'|'SEEKER_MISSILE'|'SHOCK_MINE'|'AEGIS_SHIELD'} WeaponId */
+export const WEAPONS = Object.freeze(['PLASMA_BOLT', 'SEEKER_MISSILE', 'SHOCK_MINE', 'AEGIS_SHIELD']);
+
+/** @typedef {0|1|2} DriftTier */
+export const DRIFT_TIERS = Object.freeze([0, 1, 2]);
+
+/** @typedef {'speed'|'combat'} RaceMode */
+export const RACE_MODES = Object.freeze(['speed', 'combat']);
+
+/** @typedef {'studio'|'grid'|'countdown'|'racing'|'finished'} RacePhase */
+export const RACE_PHASES = Object.freeze(['studio', 'grid', 'countdown', 'racing', 'finished']);
+
+/** @typedef {'CHASE'|'FIRST_PERSON'} CameraMode */
+export const CAMERA_MODES = Object.freeze(['CHASE', 'FIRST_PERSON']);
+
+/** Difficulty tiers. A recipe stores the index (0..3). */
+export const DIFFICULTY_TIERS = Object.freeze(['Novice', 'Pro', 'Master', 'Hyper']);
+
+/** @typedef {'cyber_grid'|'astral_vortex'|'solar_ruins'|'arctic_overdrive'} ThemeId */
+export const THEME_IDS = Object.freeze(['cyber_grid', 'astral_vortex', 'solar_ruins', 'arctic_overdrive']);
+
+/** The 20 parametric chunk types. Order is part of the contract (adjacency matrix rows/cols). */
+export const CHUNK_IDS = Object.freeze([
+  'straight_sprint',
+  'sweeping_bank_left',
+  'sweeping_bank_right',
+  's_chicane',
+  'hairpin_banked',
+  'corkscrew_360_cw',
+  'corkscrew_360_ccw',
+  'mobius_half_flip',
+  'inverted_ceiling_tunnel',
+  'halfpipe_canyon',
+  'split_fork_lateral',
+  'split_fork_vertical',
+  'zero_g_launch_ramp',
+  'wide_landing_deck',
+  'vertical_dive_drop',
+  'upward_spire_climb',
+  'wave_undulation',
+  'overdrive_recharge_strip',
+  'narrow_abyss_bridge',
+  'gauntlet_weave',
+]);
+
+/** @typedef {'flat'|'air'} SocketSlope */
+/** @typedef {'upright'|'inverted'} SocketRollState */
+/**
+ * Entry or exit socket of a chunk.
+ * @typedef {Object} ChunkSocket
+ * @property {SocketSlope} slope            'air' exists only between zero_g_launch_ramp and wide_landing_deck.
+ * @property {SocketRollState} rollState    Designed roll modulo 2*PI is 0 (upright) or PI (inverted).
+ * @property {ProfileType} profileType      Cross-section at the socket.
+ * @property {number} minEntrySpeed         m/s. The previous chunk's exitSpeed must be >= this.
+ * @property {number} maxEntrySpeed         m/s. Fable addition: the previous chunk's exitSpeed must be <= this.
+ */
+
+/** Kinds of chunk-bound landmark anchors emitted for Stage 2. */
+export const ANCHOR_KINDS = Object.freeze(['start', 'corkscrew', 'inversion', 'jump', 'drop', 'spire', 'canyon', 'fork', 'bridge']);
+
+/**
+ * Event type strings pushed by the engine and consumed by HUD, camera, audio and hooks.
+ * The engine never calls presentation code directly.
+ */
+export const RACE_EVENTS = Object.freeze({
+  COUNTDOWN_TICK: 'countdown_tick', // value: 3 | 2 | 1
+  GO: 'go',
+  LAUNCH_RESULT: 'launch_result', // detail: 'perfect' | 'good' | 'none' | 'stall'
+  LAP: 'lap', // value: lap time in seconds
+  FINISH: 'finish', // value: total time in seconds
+  BOOST: 'boost', // value: boost power, detail: 'start' | 'drift' | 'pad' | 'landing' | 'slingshot'
+  DRIFT_START: 'drift_start',
+  DRIFT_TIER: 'drift_tier', // value: 1 | 2
+  DRIFT_RELEASE: 'drift_release', // value: tier released (0 = no turbo)
+  DRIFT_CANCEL: 'drift_cancel',
+  OVERDRIVE_ON: 'overdrive_on',
+  OVERDRIVE_OFF: 'overdrive_off',
+  WALL_SCRAPE: 'wall_scrape', // value: lateral impact speed in m/s
+  BUMP: 'bump', // otherId: the other racer
+  HIT: 'hit', // value: capacitor points drained, detail: ObstacleKind | WeaponId, otherId: attacker id or -1
+  SHIELD_BLOCK: 'shield_block', // detail: what was blocked
+  LIMP_ENTER: 'limp_enter',
+  LIMP_EXIT: 'limp_exit',
+  WRECK: 'wreck', // detail: 'limp_hit' | 'gap' | 'abyss' | 'manual'
+  RESPAWN: 'respawn',
+  JUMP_LAUNCH: 'jump_launch', // value: launch vertical speed in m/s
+  JUMP_LAND: 'jump_land', // value: impact speed in m/s, detail: 'perfect' | 'clean' | 'hard'
+  NEAR_MISS: 'near_miss', // value: clearance in metres, detail: ObstacleKind
+  FLOW_UP: 'flow_up', // value: new multiplier
+  FLOW_RESET: 'flow_reset',
+  PAD: 'pad', // detail: PadType
+  WEAPON_PICKUP: 'weapon_pickup', // detail: WeaponId
+  WEAPON_FIRE: 'weapon_fire', // detail: WeaponId
+  ABSORB: 'absorb', // detail: WeaponId absorbed
+  SLIPSTREAM: 'slipstream', // value: 1 on enter, 0 on exit, otherId: the leader
+});
+
+/**
+ * Keyboard map (KeyboardEvent.code). Reserved entries stop later stages from colliding.
+ * Ctrl and Alt are never used: Ctrl+W would close the tab while accelerating.
+ */
+export const KEYMAP = Object.freeze({
+  steerLeft: Object.freeze(['KeyA', 'ArrowLeft']),
+  steerRight: Object.freeze(['KeyD', 'ArrowRight']),
+  throttle: Object.freeze(['KeyW', 'ArrowUp']), // airborne: pitch nose down
+  brake: Object.freeze(['KeyS', 'ArrowDown']), // airborne: pitch nose up
+  airBrake: Object.freeze(['ShiftLeft', 'ShiftRight', 'Space']),
+  overdrive: Object.freeze(['KeyE']),
+  fire: Object.freeze(['KeyF']),
+  absorb: Object.freeze(['KeyR']),
+  camera: Object.freeze(['KeyC']),
+  pause: Object.freeze(['Escape']),
+  respawn: Object.freeze(['Backspace']),
+  mute: Object.freeze(['KeyM']),
+  ghostToggle: Object.freeze(['KeyG']),
+  debugOverlay: Object.freeze(['Backquote']),
+  reservedThemeKeys: Object.freeze(['Digit1', 'Digit2', 'Digit3', 'Digit4']), // Stage 2
+  reservedPhotoMode: Object.freeze(['KeyP']), // Stage 5
+});
+
+/** localStorage keys. All values are JSON with a `v` field. */
+export const STORAGE_KEYS = Object.freeze({
+  settings: 'slipstream.v1.settings',
+  customTracks: 'slipstream.v1.customTracks',
+  ghostIndex: 'slipstream.v1.ghostIndex',
+  ghostPrefix: 'slipstream.v1.ghost.',
+  bestLaps: 'slipstream.v1.bestLaps',
+  progression: 'slipstream.v1.progression', // Stage 5
+});
+
+// ---------------------------------------------------------------------------
+// TrackFrame
+// ---------------------------------------------------------------------------
+
+/**
+ * One of FRAME_COUNT uniform arc-length samples of the closed centreline.
+ *
+ * @typedef {Object} TrackFrame
+ * @property {number} t            Normalised arc position, index / FRAME_COUNT, in [0, 1).
+ * @property {number} arcLength    Metres from the start line, t * track.length.
+ * @property {Vector3} position    World position of the centreline on the road surface.
+ * @property {Vector3} tangent     Unit forward vector.
+ * @property {Vector3} normal      Unit road-up vector (level-locked parallel transport + designed roll).
+ * @property {Vector3} binormal    Unit right vector, tangent x normal.
+ * @property {number} width        Drivable width in metres (transverse arc length for curved profiles).
+ * @property {number} roll         Designed roll about the tangent in radians, UNWRAPPED (can exceed 2*PI).
+ *                                 Informational: orientation is carried by normal/binormal. Never lerp it across t = 0.
+ * @property {ProfileType} profileType
+ * @property {number} splitOffset  'split' only: lateral distance in metres from the centreline to each branch centre
+ *                                 (width / 4 plus the fork's extra separation). 0 otherwise.
+ * @property {boolean} isGap       True where there is no road (jump gap). Cars are airborne or fall here.
+ * @property {PadType} padType
+ * @property {number} padX         Lateral centre of the pad in metres. 0 when padType is 'none'.
+ * @property {SpeedClass} speedClass  Advisory speed band from local curvature.
+ * @property {string} chunkId      Chunk TYPE id (one of CHUNK_IDS).
+ * --- Fable additions (Stage 1 critique, adopted) ---
+ * @property {number} chunkIndex   Index into TrackDef.chunks (the chunk INSTANCE).
+ * @property {number} curveLat     Signed lateral curvature in 1/m in the road plane. Positive = right turn.
+ * @property {number} curveVert    Signed vertical curvature in 1/m. Positive = road bends toward +normal (dip).
+ * @property {number} profileBlend 0..1 morph weight between a flat ribbon (0) and the full profileType shape (1).
+ * @property {number} splitLift    'split' only: vertical half-separation in metres. Left branch +lift, right branch -lift.
+ * @property {boolean} hasRails    False where the road edge is open (narrow_abyss_bridge): leaving the road means falling.
+ */
+
+/**
+ * @param {Partial<TrackFrame>} [init]
+ * @returns {TrackFrame}
+ */
+export function createTrackFrame(init = {}) {
+  /** @type {TrackFrame} */
+  const frame = {
+    t: 0,
+    arcLength: 0,
+    position: new Vector3(),
+    tangent: new Vector3(0, 0, -1),
+    normal: new Vector3(0, 1, 0),
+    binormal: new Vector3(1, 0, 0),
+    width: 26,
+    roll: 0,
+    profileType: 'open',
+    splitOffset: 0,
+    isGap: false,
+    padType: 'none',
+    padX: 0,
+    speedClass: 4,
+    chunkId: 'straight_sprint',
+    chunkIndex: 0,
+    curveLat: 0,
+    curveVert: 0,
+    profileBlend: 0,
+    splitLift: 0,
+    hasRails: true,
+  };
+  return Object.assign(frame, init);
+}
+
+// ---------------------------------------------------------------------------
+// VehicleSpec
+// ---------------------------------------------------------------------------
+
+/**
+ * Tunable description of one vehicle. Stage 3 parts produce these through
+ * PartLoadoutHooks.resolveVehicleSpec. Physics reads it, never writes it.
+ *
+ * @typedef {Object} VehicleSpec
+ * @property {VehicleType} type
+ * @property {number} mass                 kg. Used for car-to-car bumps and hit impulses.
+ * @property {number} topSpeed             m/s on level road with no bonuses.
+ * @property {number} accel                m/s^2 at standstill under full throttle.
+ * @property {number} airBrakeTurnRate     rad/s of extra turn rate while drifting on the air-brake.
+ * @property {number} lateralGrip          Dimensionless grip coefficient (mu).
+ * @property {number} surfaceGripFactor    0 = pure mag-lock/hover feel, 1 = pure tactile surface grip feel.
+ * @property {number} driftChargeRate      Charge units per second while drifting (1.0 = tiers at 0.9 s and 2.0 s).
+ * @property {number} maxSlipAngle         rad. Largest drift slip angle.
+ * @property {number} magDownforce         m/s^2 of magnetic clamp toward the road.
+ * @property {number} airPitchAuthority    rad/s of pitch rate at full input while airborne.
+ * @property {number} aerodynamicDrag      1/m. Coasting deceleration = drag * speed^2.
+ * @property {number} capacitorMax         Percent points. 100 in Stage 1.
+ * @property {number} passiveRecharge      Percent points per second.
+ * @property {number} overdriveSpeedBonus  Fraction of topSpeed added while Overdrive is held.
+ * @property {number} overdriveDrain       Percent points per second while Overdrive is held.
+ * @property {number} limpDuration         Seconds of System Limp Mode.
+ * @property {number} wallScrapeDrain      Percent points per second while scraping a rail.
+ * @property {number} flowComboGain        Flow progress added per unit-weight Flow event.
+ */
+
+/** Reference space car. Every tuning number in the Stage 1 plan assumes this spec. */
+export const DEFAULT_CAR_SPEC = Object.freeze(
+  /** @type {VehicleSpec} */ ({
+    type: 'car',
+    mass: 1200,
+    topSpeed: 100,
+    accel: 26,
+    airBrakeTurnRate: 0.06,
+    lateralGrip: 1.0,
+    surfaceGripFactor: 0.5,
+    driftChargeRate: 1.0,
+    maxSlipAngle: 0.61,
+    magDownforce: 24,
+    airPitchAuthority: 1.4,
+    aerodynamicDrag: 0.00085,
+    capacitorMax: 100,
+    passiveRecharge: 2.5,
+    overdriveSpeedBonus: 0.18,
+    overdriveDrain: 16,
+    limpDuration: 2.5,
+    wallScrapeDrain: 14,
+    flowComboGain: 0.34,
+  }),
+);
+
+/**
+ * Placeholder so `type: 'jet'` is representable today. Stage 4 replaces the numbers
+ * and registers a jet solver. Car physics must reject this spec.
+ */
+export const JET_SPEC_PLACEHOLDER = Object.freeze(
+  /** @type {VehicleSpec} */ ({ ...DEFAULT_CAR_SPEC, type: 'jet' }),
+);
+
+/** Allowed numeric range per VehicleSpec field: [min, max]. */
+export const VEHICLE_SPEC_RANGES = Object.freeze({
+  mass: [400, 4000],
+  topSpeed: [40, 200],
+  accel: [5, 80],
+  airBrakeTurnRate: [0, 0.4],
+  lateralGrip: [0.4, 2.0],
+  surfaceGripFactor: [0, 1],
+  driftChargeRate: [0.25, 3],
+  maxSlipAngle: [0.2, 1.0],
+  magDownforce: [5, 80],
+  airPitchAuthority: [0.2, 4],
+  aerodynamicDrag: [0, 0.01],
+  capacitorMax: [50, 200],
+  passiveRecharge: [0, 20],
+  overdriveSpeedBonus: [0, 0.5],
+  overdriveDrain: [1, 100],
+  limpDuration: [0.5, 6],
+  wallScrapeDrain: [0, 100],
+  flowComboGain: [0.05, 1],
+});
+
+/**
+ * @param {Partial<VehicleSpec>} [overrides]
+ * @returns {VehicleSpec} A fresh mutable spec based on DEFAULT_CAR_SPEC.
+ */
+export function createVehicleSpec(overrides = {}) {
+  return { ...DEFAULT_CAR_SPEC, ...overrides };
+}
+
+/**
+ * @param {VehicleSpec} spec
+ * @returns {string[]} Human-readable problems. Empty when the spec is valid.
+ */
+export function validateVehicleSpec(spec) {
+  const problems = [];
+  if (!spec || typeof spec !== 'object') return ['spec is not an object'];
+  if (!VEHICLE_TYPES.includes(spec.type)) problems.push(`type "${spec.type}" is not one of ${VEHICLE_TYPES.join(', ')}`);
+  for (const [key, [min, max]] of Object.entries(VEHICLE_SPEC_RANGES)) {
+    const value = spec[key];
+    if (typeof value !== 'number' || !Number.isFinite(value)) problems.push(`${key} is not a finite number`);
+    else if (value < min || value > max) problems.push(`${key} = ${value} is outside [${min}, ${max}]`);
+  }
+  return problems;
+}
+
+/**
+ * A per-vehicle-type physics solver. Stage 1 registers only `car`.
+ * Stage 4 adds `jet` without touching the car solver.
+ *
+ * @typedef {Object} VehicleSolver
+ * @property {VehicleType} type
+ * @property {(state: RacerState, input: InputState, env: Object, dt: number) => void} step
+ */
+
+// ---------------------------------------------------------------------------
+// ObstacleDef
+// ---------------------------------------------------------------------------
+
+/**
+ * A hazard on the road. All geometry derives from these seven fields plus the frame
+ * width at `t`, so Stage 2 can skin obstacles without touching engine math.
+ *
+ * Blocked lateral interval, with W = frame width at t and c = lane * W / 3:
+ *  - pylon, barrier_low: [c - widthRatio*W/2, c + widthRatio*W/2], always.
+ *  - laser_sweep: same width, centre sweeps as c + A * sin(2*PI*(frequency*time + phaseOffset)).
+ *  - crusher: [c - widthRatio*W/2, c + widthRatio*W/2], only while frac(frequency*time + phaseOffset) < duty.
+ *  - pulse_ring: everything EXCEPT a gate of width (1 - widthRatio)*W, only while pulsing. The gate is centred on c,
+ *    clamped so the whole gate lies on the road.
+ *
+ * @typedef {Object} ObstacleDef
+ * @property {number} id            Unique within the track, ascending with t.
+ * @property {number} t             Normalised arc position in [0, 1).
+ * @property {Lane} lane
+ * @property {ObstacleKind} kind
+ * @property {number} phaseOffset   Cycle offset in [0, 1). 0 for static kinds.
+ * @property {number} frequency     Cycles per second. 0 for static kinds.
+ * @property {number} widthRatio    Fraction of track width (see per-kind meaning above).
+ */
+
+/**
+ * @param {Partial<ObstacleDef>} [init]
+ * @returns {ObstacleDef}
+ */
+export function createObstacleDef(init = {}) {
+  /** @type {ObstacleDef} */
+  const def = { id: 0, t: 0, lane: 0, kind: 'pylon', phaseOffset: 0, frequency: 0, widthRatio: 0.14 };
+  return Object.assign(def, init);
+}
+
+/**
+ * @param {ObstacleDef} def
+ * @returns {string[]} Problems. Empty when valid.
+ */
+export function validateObstacleDef(def) {
+  const problems = [];
+  if (!def || typeof def !== 'object') return ['obstacle is not an object'];
+  if (!Number.isInteger(def.id) || def.id < 0) problems.push('id must be a non-negative integer');
+  if (!(def.t >= 0 && def.t < 1)) problems.push('t must be in [0, 1)');
+  if (!LANES.includes(def.lane)) problems.push('lane must be -1, 0 or 1');
+  if (!OBSTACLE_KINDS.includes(def.kind)) problems.push(`kind "${def.kind}" is unknown`);
+  if (!(def.phaseOffset >= 0 && def.phaseOffset < 1)) problems.push('phaseOffset must be in [0, 1)');
+  if (!(def.frequency >= 0)) problems.push('frequency must be >= 0');
+  if (!(def.widthRatio > 0 && def.widthRatio < 1)) problems.push('widthRatio must be in (0, 1)');
+  const dynamic = DYNAMIC_OBSTACLE_KINDS.includes(def.kind);
+  if (dynamic && !(def.frequency > 0)) problems.push(`${def.kind} needs frequency > 0`);
+  if (!dynamic && def.frequency !== 0) problems.push(`${def.kind} is static: frequency must be 0`);
+  return problems;
+}
+
+// ---------------------------------------------------------------------------
+// RacerState
+// ---------------------------------------------------------------------------
+
+/**
+ * Public simulation state of one racer. Plain numbers and booleans only, so it can
+ * be copied, interpolated, recorded and replayed. The engine owns writes; everything
+ * else reads. Engine-private per-racer scratch (velocity angle, timers, latches) lives
+ * in `race.aux` and is not part of this contract.
+ *
+ * @typedef {Object} RacerState
+ * @property {number} id                 0..7. The player is 0.
+ * @property {boolean} isPlayer
+ * @property {boolean} isGhost           True for the best-lap ghost: rendered, never collides, never ranked.
+ * @property {VehicleType} vehicleType
+ * @property {number} t                  Normalised arc position in [0, 1).
+ * @property {number} x                  Lateral offset in metres. Positive = right.
+ * @property {number} y                  Height above the road in metres. 0 when grounded.
+ * @property {number} vx                 Lateral velocity in m/s.
+ * @property {number} vy                 Vertical velocity in m/s (airborne only).
+ * @property {number} speed              Ground speed magnitude in m/s (what the HUD shows).
+ * @property {number} yawSlip            rad. Body heading minus velocity direction. Positive = nose right of travel.
+ * @property {number} roll               rad. Cosmetic body lean relative to the road. Cars never exceed +-0.21.
+ * @property {number} pitch              rad. Body pitch relative to the road tangent. Positive = nose up.
+ * @property {boolean} isAirborne
+ * @property {DriftTier} driftTier
+ * @property {number} driftCharge        Charge units accumulated in the current drift.
+ * @property {number} capacitor          Percent points, 0..capacitorMax.
+ * @property {boolean} isLimpMode
+ * @property {number} limpTimer          Seconds of Limp Mode remaining.
+ * @property {number} flowMultiplier     Integer 1..5.
+ * @property {number} flowProgress       Progress to the next multiplier in [0, 1].
+ * @property {WeaponId|null} heldWeapon
+ * @property {number} aegisTimer         Seconds of shield remaining.
+ * @property {number} lap                Current lap, 1-based. 0 until the racer first crosses the start line.
+ * @property {number} lapTime            Seconds elapsed in the current lap.
+ * @property {number|null} bestLapTime   Best completed lap in seconds, or null.
+ * @property {number} totalTime          Seconds since GO. Frozen at finish.
+ * @property {boolean} finished
+ * --- Fable additions (Stage 1 critique, adopted) ---
+ * @property {number} steer              Smoothed steering actually applied, -1..1.
+ * @property {number} throttle           Throttle actually applied, 0..1.
+ * @property {-1|0|1} driftDir           Direction of the active drift, 0 when not drifting.
+ * @property {boolean} isOverdrive
+ * @property {number} boostTimer         Seconds of timed boost remaining.
+ * @property {number} boostPower         Fraction of topSpeed added by the active timed boost.
+ * @property {number} slipstream         Draft intensity 0..1.
+ * @property {boolean} isScraping        True while in contact with a rail.
+ * @property {number} suspension         Cosmetic suspension travel in metres. Negative = compressed.
+ * @property {number} stunTimer          Seconds of reduced steering after a hit.
+ * @property {number} empTimer           Seconds Overdrive stays locked after a SHOCK_MINE.
+ * @property {number} invulnTimer        Seconds during which heavy hits are ignored.
+ * @property {number} respawnTimer       Seconds left on the drone tether. Above 0 the racer is out of play.
+ * @property {-1|0|1} branch             Branch taken inside a split: -1 left, 1 right, 0 outside a split.
+ * @property {number} launchRev          Start-boost rev meter during the countdown, 0..1.3.
+ * @property {number} rank               Race position 1..8.
+ * @property {number} progress           Laps completed plus t. Monotonic. Used for ranking.
+ */
+
+/**
+ * @param {number} id
+ * @param {Partial<RacerState>} [init]
+ * @returns {RacerState}
+ */
+export function createRacerState(id, init = {}) {
+  /** @type {RacerState} */
+  const state = {
+    id,
+    isPlayer: id === 0,
+    isGhost: false,
+    vehicleType: 'car',
+    t: 0,
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    speed: 0,
+    yawSlip: 0,
+    roll: 0,
+    pitch: 0,
+    isAirborne: false,
+    driftTier: 0,
+    driftCharge: 0,
+    capacitor: 100,
+    isLimpMode: false,
+    limpTimer: 0,
+    flowMultiplier: 1,
+    flowProgress: 0,
+    heldWeapon: null,
+    aegisTimer: 0,
+    lap: 0,
+    lapTime: 0,
+    bestLapTime: null,
+    totalTime: 0,
+    finished: false,
+    steer: 0,
+    throttle: 0,
+    driftDir: 0,
+    isOverdrive: false,
+    boostTimer: 0,
+    boostPower: 0,
+    slipstream: 0,
+    isScraping: false,
+    suspension: 0,
+    stunTimer: 0,
+    empTimer: 0,
+    invulnTimer: 0,
+    respawnTimer: 0,
+    branch: 0,
+    launchRev: 0,
+    rank: id + 1,
+    progress: 0,
+  };
+  return Object.assign(state, init);
+}
+
+/**
+ * Body heading relative to the track tangent, in radians. Positive = pointing right.
+ * @param {RacerState} state
+ * @returns {number}
+ */
+export function racerHeading(state) {
+  const along = Math.sqrt(Math.max(0, state.speed * state.speed - state.vx * state.vx));
+  return Math.atan2(state.vx, Math.max(along, 1e-6)) + state.yawSlip;
+}
+
+// ---------------------------------------------------------------------------
+// InputState
+// ---------------------------------------------------------------------------
+
+/**
+ * One fixed step of control input. The keyboard, the AI and (later) replays all
+ * produce this shape, so every racer runs through the same solver.
+ *
+ * @typedef {Object} InputState
+ * @property {number} steer      Target steering, -1 (left) .. 1 (right).
+ * @property {number} throttle   0..1.
+ * @property {number} brake      0..1.
+ * @property {boolean} airBrake  Held. With steering it starts a drift, alone it brakes.
+ * @property {boolean} overdrive Held.
+ * @property {boolean} fire      True for exactly one step per press.
+ * @property {boolean} absorb    True for exactly one step per press.
+ * @property {number} pitch      Airborne pitch command, -1 (nose down) .. 1 (nose up).
+ * @property {boolean} respawn   True for exactly one step per press (manual drone tether).
+ */
+
+/** @returns {InputState} */
+export function createInputState() {
+  return { steer: 0, throttle: 0, brake: 0, airBrake: false, overdrive: false, fire: false, absorb: false, pitch: 0, respawn: false };
+}
+
+// ---------------------------------------------------------------------------
+// Track recipe and built track
+// ---------------------------------------------------------------------------
+
+/**
+ * Everything needed to rebuild a track deterministically. Small enough to store in
+ * localStorage and, in Stage 5, in a share URL.
+ *
+ * @typedef {Object} TrackRecipe
+ * @property {number} v                 GRAMMAR_VERSION the recipe was made with.
+ * @property {string} id                Stable id, e.g. 'cyber_grid-pro-03' or 'custom-<seed hex>'.
+ * @property {string} name              Display name.
+ * @property {ThemeId} themeId
+ * @property {number} tier              Index into DIFFICULTY_TIERS, 0..3.
+ * @property {number} seed              Unsigned 32-bit integer.
+ * @property {string[]|null} chunkSequence  Custom outbound chain of CHUNK_IDS, or null to generate from the seed.
+ * @property {'catalog'|'custom'|'random'|'daily'|'shared'} source
+ */
+
+/**
+ * @param {Partial<TrackRecipe>} [init]
+ * @returns {TrackRecipe}
+ */
+export function createTrackRecipe(init = {}) {
+  /** @type {TrackRecipe} */
+  const recipe = {
+    v: GRAMMAR_VERSION,
+    id: 'custom-00000000',
+    name: 'Untitled Circuit',
+    themeId: 'cyber_grid',
+    tier: 1,
+    seed: 0,
+    chunkSequence: null,
+    source: 'custom',
+  };
+  return Object.assign(recipe, init);
+}
+
+/**
+ * @param {TrackRecipe} recipe
+ * @returns {string[]} Problems. Empty when valid.
+ */
+export function validateTrackRecipe(recipe) {
+  const problems = [];
+  if (!recipe || typeof recipe !== 'object') return ['recipe is not an object'];
+  if (!THEME_IDS.includes(recipe.themeId)) problems.push(`themeId "${recipe.themeId}" is unknown`);
+  if (!Number.isInteger(recipe.tier) || recipe.tier < 0 || recipe.tier >= DIFFICULTY_TIERS.length) problems.push('tier must be 0..3');
+  if (!Number.isInteger(recipe.seed) || recipe.seed < 0 || recipe.seed > 0xffffffff) problems.push('seed must be an unsigned 32-bit integer');
+  if (recipe.chunkSequence !== null) {
+    if (!Array.isArray(recipe.chunkSequence)) problems.push('chunkSequence must be an array or null');
+    else for (const id of recipe.chunkSequence) if (!CHUNK_IDS.includes(id)) problems.push(`chunkSequence has unknown chunk "${id}"`);
+  }
+  return problems;
+}
+
+/**
+ * One chunk instance placed on the circuit.
+ * @typedef {Object} ChunkInstance
+ * @property {number} index        Position in TrackDef.chunks.
+ * @property {string} chunkId      Chunk type id.
+ * @property {number} tStart       Normalised start, inclusive.
+ * @property {number} tEnd         Normalised end, exclusive. The last chunk ends at 1.
+ * @property {boolean} isReturn    True for chunks laid on the Hermite return spine.
+ * @property {boolean} hazardFree  True where the obstacle planner may not place anything.
+ * @property {'outbound'|'exit'|'return'|'leadin'} role  Which part of the lap the chunk belongs to: the generated
+ *                                 outbound chain, the exit straight, the Hermite return spine, or the lead-in straight.
+ */
+
+/**
+ * A contiguous run of pad frames.
+ * @typedef {Object} PadRun
+ * @property {number} id
+ * @property {PadType} type
+ * @property {number} tStart
+ * @property {number} tEnd
+ * @property {number} x            Lateral centre in metres.
+ * @property {number} halfWidth    Half of the pad's lateral extent in metres.
+ */
+
+/**
+ * A contiguous run of gap frames (one jump).
+ * @typedef {Object} GapRun
+ * @property {number} id
+ * @property {number} tStart       First gap frame.
+ * @property {number} tEnd         First frame after the gap.
+ * @property {number} length       Arc length of the gap in metres.
+ * @property {number} deckEndT     End of the landing deck chunk that follows.
+ */
+
+/**
+ * Chunk-bound landmark hook for Stage 2 (surroundings layer). Stage 1 only emits them.
+ * @typedef {Object} AnchorDef
+ * @property {number} id
+ * @property {string} kind         One of ANCHOR_KINDS.
+ * @property {number} chunkIndex
+ * @property {string} chunkId
+ * @property {number} t            Centre of the chunk.
+ * @property {Vector3} position    Suggested world position, clear of the road.
+ * @property {Vector3} up          Suggested up vector.
+ * @property {number} radius       Suggested bounding radius in metres.
+ */
+
+/**
+ * @typedef {Object} GridSlot
+ * @property {number} index        0 = pole. The player starts in slot 7.
+ * @property {number} t
+ * @property {number} x
+ */
+
+/**
+ * Build diagnostics of a track. Angles in radians, lengths in metres.
+ * @typedef {Object} TrackStats
+ * @property {number} ds           Frame spacing, length / FRAME_COUNT.
+ * @property {number} kMax         Largest unsmoothed curvature magnitude in 1/m.
+ * @property {number} pitchMax     Steepest pitch.
+ * @property {number} holonomy     Parallel-transport holonomy removed by the level lock.
+ * @property {number} maxDrift     Largest level-lock twist.
+ * @property {number} wrapGap      Angle between the normals of the last and the first frame.
+ * @property {number} maxStep      Largest angle between the normals of neighbouring frames.
+ * @property {number} returnFrac   Share of the lap laid on the return spine and the lead-in.
+ * @property {number} returnMinR   Tightest radius of the return spine.
+ * @property {number} exitLen      Length of the exit straight.
+ * @property {number} leadIn       Length of the lead-in straight.
+ */
+
+/**
+ * A fully built circuit: the three world layers plus query functions.
+ *   Layer 1 (road):         frames, chunks, pads, gaps, grid
+ *   Layer 2 (obstacles):    obstacles
+ *   Layer 3 (surroundings): anchors
+ *
+ * @typedef {Object} TrackDef
+ * @property {TrackRecipe} recipe
+ * @property {number} grammarVersion
+ * @property {number} attempt                Generator attempt index that produced this track.
+ * @property {number} length                 Total centreline length in metres.
+ * @property {number} baseWidth              Tier base width in metres.
+ * @property {number} rollWinding            Total designed roll over one lap. Always a multiple of 2*PI.
+ * @property {TrackFrame[]} frames           Exactly FRAME_COUNT entries.
+ * @property {ChunkInstance[]} chunks
+ * @property {PadRun[]} pads
+ * @property {GapRun[]} gaps
+ * @property {GridSlot[]} grid               RACER_COUNT entries.
+ * @property {ObstacleDef[]} obstacles
+ * @property {AnchorDef[]} anchors
+ * @property {number} geometryHash           uint32 fingerprint of the 800 frame positions rounded to 1 cm.
+ * @property {number} attrHash               uint32 fingerprint of the per-frame attributes (width, normal, profile, flags).
+ * @property {TrackStats} stats              Build diagnostics.
+ * @property {(t: number, out?: TrackFrame) => TrackFrame} getFrameAt   Interpolated frame at any t (wraps).
+ * @property {(worldPos: Vector3, hintT?: number, out?: {t: number, x: number, y: number}) => {t: number, x: number, y: number}} worldToTrack
+ * @property {(t: number, x: number, y: number, out?: Vector3) => Vector3} trackToWorld
+ */
+
+// ---------------------------------------------------------------------------
+// Race configuration, results and events
+// ---------------------------------------------------------------------------
+
+/**
+ * @typedef {Object} RaceConfig
+ * @property {RaceMode} mode
+ * @property {number} laps
+ * @property {number} aiCount        0..7.
+ * @property {number} aiSkill        0..1. Scales rival pace and decision quality.
+ * @property {number} speedScale     Multiplier on every racer's topSpeed and accel. 1 in the baseline.
+ * @property {boolean} ghostEnabled
+ * @property {VehicleSpec} playerSpec
+ * @property {number} raceSeed       Unsigned 32-bit integer. Varies rival order, AI decisions and weapon grants.
+ *                                   Never affects the track.
+ */
+
+/**
+ * @param {Partial<RaceConfig>} [init]
+ * @returns {RaceConfig}
+ */
+export function createRaceConfig(init = {}) {
+  /** @type {RaceConfig} */
+  const config = {
+    mode: 'speed',
+    laps: DEFAULT_LAPS,
+    aiCount: RACER_COUNT - 1,
+    aiSkill: 0.6,
+    speedScale: 1,
+    ghostEnabled: true,
+    playerSpec: createVehicleSpec(),
+    raceSeed: 0,
+  };
+  return Object.assign(config, init);
+}
+
+/**
+ * @typedef {Object} RaceEvent
+ * @property {string} type       One of the RACE_EVENTS values.
+ * @property {number} racerId    Racer the event is about, or -1 for race-wide events.
+ * @property {number} time       Race clock in seconds (negative during the countdown).
+ * @property {number} value      Numeric payload, 0 when unused.
+ * @property {string} detail     String payload, '' when unused.
+ * @property {number} otherId    Second racer involved, or -1.
+ */
+
+/**
+ * @param {string} type
+ * @param {number} racerId
+ * @param {number} time
+ * @param {number} [value]
+ * @param {string} [detail]
+ * @param {number} [otherId]
+ * @returns {RaceEvent}
+ */
+export function createRaceEvent(type, racerId, time, value = 0, detail = '', otherId = -1) {
+  return { type, racerId, time, value, detail, otherId };
+}
+
+/**
+ * @typedef {Object} RaceResult
+ * @property {number} racerId
+ * @property {boolean} isPlayer
+ * @property {number} rank
+ * @property {boolean} finished
+ * @property {number} totalTime
+ * @property {number|null} bestLapTime
+ */
+
+/**
+ * What hooks receive about the race in progress.
+ * @typedef {Object} RaceContext
+ * @property {TrackDef} track
+ * @property {RaceConfig} config
+ * @property {RacerState[]} racers
+ * @property {number} time
+ */
+
+// ---------------------------------------------------------------------------
+// Hook interfaces
+// ---------------------------------------------------------------------------
+
+/**
+ * Flat colours (0xRRGGBB). Stage 1's debug scene uses them directly. Stage 2 themes
+ * keep the same keys as base tints for their procedural materials.
+ *
+ * @typedef {Object} ThemePalette
+ * @property {number} sky
+ * @property {number} fog
+ * @property {number} road
+ * @property {number} roadAlt
+ * @property {number} rail
+ * @property {number} gapLip
+ * @property {number} boostPad
+ * @property {number} weaponPad
+ * @property {number} rechargePad
+ * @property {number} obstacle
+ * @property {number} hazardGlow
+ * @property {number} playerCar
+ * @property {number} rivalCar
+ * @property {number} ghostCar
+ */
+
+/**
+ * Presentation-only theme plug-in (layer 3 plus skins). A theme can never change
+ * road geometry, obstacle placement or physics. Generation bias per theme lives in
+ * the engine, keyed by ThemeId.
+ *
+ * @typedef {Object} ThemeHooks
+ * @property {ThemeId} id
+ * @property {string} label
+ * @property {ThemePalette} palette
+ * @property {(ctx: {track: TrackDef, scene: Object, quality: string}) => void} buildEnvironment   Sky, lights, scenery.
+ * @property {(ctx: {track: TrackDef, scene: Object}) => void} skinRoad                            Road materials and meshes.
+ * @property {(def: ObstacleDef, ctx: {track: TrackDef, scene: Object}) => Object|null} skinObstacle Returns a renderable or null for the default.
+ * @property {(anchor: AnchorDef, ctx: {track: TrackDef, scene: Object}) => Object|null} buildAnchor Returns a landmark or null.
+ * @property {(dt: number, ctx: {time: number, player: RacerState}) => void} update
+ * @property {() => void} dispose
+ */
+
+/** Debug palettes per theme, used until Stage 2 themes replace them. */
+export const THEME_PALETTES = Object.freeze({
+  cyber_grid: Object.freeze({
+    sky: 0x05070f, fog: 0x0a1024, road: 0x1c2740, roadAlt: 0x243356, rail: 0x22e0ff, gapLip: 0xff3df2,
+    boostPad: 0x2bff88, weaponPad: 0xff4b4b, rechargePad: 0x3d8bff, obstacle: 0xffa500, hazardGlow: 0xff2d55,
+    playerCar: 0xffffff, rivalCar: 0x8fa3c8, ghostCar: 0x66ffee,
+  }),
+  astral_vortex: Object.freeze({
+    sky: 0x0b0418, fog: 0x1a0b33, road: 0x2a1d4a, roadAlt: 0x35255e, rail: 0xc77dff, gapLip: 0xffd166,
+    boostPad: 0x7dffb0, weaponPad: 0xff5d8f, rechargePad: 0x64b5ff, obstacle: 0xffb703, hazardGlow: 0xff4d6d,
+    playerCar: 0xffffff, rivalCar: 0xa99bd6, ghostCar: 0xd0b3ff,
+  }),
+  solar_ruins: Object.freeze({
+    sky: 0x1a0e07, fog: 0x2e1a0c, road: 0x4a3524, roadAlt: 0x5c4330, rail: 0xffb347, gapLip: 0xff5e3a,
+    boostPad: 0xb6ff5c, weaponPad: 0xff3b30, rechargePad: 0x4fc3f7, obstacle: 0xd9d0c1, hazardGlow: 0xff7a1a,
+    playerCar: 0xffffff, rivalCar: 0xc9a27a, ghostCar: 0xffe0a3,
+  }),
+  arctic_overdrive: Object.freeze({
+    sky: 0x07131c, fog: 0x10293a, road: 0x25465c, roadAlt: 0x2f5870, rail: 0x9be7ff, gapLip: 0xffffff,
+    boostPad: 0x5cffc9, weaponPad: 0xff6b6b, rechargePad: 0x4d9fff, obstacle: 0xe6f7ff, hazardGlow: 0xff4d6a,
+    playerCar: 0xffffff, rivalCar: 0x9cc3d6, ghostCar: 0xbff4ff,
+  }),
+});
+
+const noop = () => {};
+const returnNull = () => null;
+
+/**
+ * @param {ThemeId} [themeId]
+ * @param {Partial<ThemeHooks>} [overrides]
+ * @returns {ThemeHooks} No-op hooks carrying the debug palette for the theme.
+ */
+export function createThemeHooks(themeId = 'cyber_grid', overrides = {}) {
+  const id = THEME_IDS.includes(themeId) ? themeId : 'cyber_grid';
+  return {
+    id,
+    label: id,
+    palette: THEME_PALETTES[id],
+    buildEnvironment: noop,
+    skinRoad: noop,
+    skinObstacle: returnNull,
+    buildAnchor: returnNull,
+    update: noop,
+    dispose: noop,
+    ...overrides,
+  };
+}
+
+/**
+ * Stage 3 fills this in. `parts` maps a category id to a part id.
+ * @typedef {Object} PartLoadout
+ * @property {Object<string, string>} parts
+ * @property {string} liveryId
+ * @property {string} glowId
+ */
+
+/**
+ * @typedef {Object} PartLoadoutHooks
+ * @property {() => PartLoadout} getDefaultLoadout
+ * @property {(loadout: PartLoadout, base: VehicleSpec) => VehicleSpec} resolveVehicleSpec  Must return a valid VehicleSpec of the same type.
+ * @property {(loadout: PartLoadout) => {body: number, glow: number}} describeLivery        Flat colours for the debug car.
+ */
+
+/**
+ * @param {Partial<PartLoadoutHooks>} [overrides]
+ * @returns {PartLoadoutHooks} Stage 1 default: one stock car.
+ */
+export function createPartLoadoutHooks(overrides = {}) {
+  return {
+    getDefaultLoadout: () => ({ parts: {}, liveryId: 'stock', glowId: 'stock' }),
+    resolveVehicleSpec: (loadout, base) => ({ ...base }),
+    describeLivery: () => ({ body: 0xffffff, glow: 0x22e0ff }),
+    ...overrides,
+  };
+}
+
+/**
+ * Stage 5 fills this in. The race director calls these and ignores return values,
+ * except isUnlocked.
+ *
+ * @typedef {Object} ProgressionHooks
+ * @property {(ctx: RaceContext) => void} onRaceStart
+ * @property {(racer: RacerState, lapTime: number, ctx: RaceContext) => void} onLapComplete
+ * @property {(results: RaceResult[], ctx: RaceContext) => void} onRaceFinish
+ * @property {(event: RaceEvent, ctx: RaceContext) => void} onRaceEvent
+ * @property {(recipe: TrackRecipe) => void} onTrackApproved
+ * @property {(kind: 'track'|'part'|'theme'|'cup', id: string) => boolean} isUnlocked
+ */
+
+/**
+ * @param {Partial<ProgressionHooks>} [overrides]
+ * @returns {ProgressionHooks} Stage 1 default: record nothing, everything unlocked.
+ */
+export function createProgressionHooks(overrides = {}) {
+  return {
+    onRaceStart: noop,
+    onLapComplete: noop,
+    onRaceFinish: noop,
+    onRaceEvent: noop,
+    onTrackApproved: noop,
+    isUnlocked: () => true,
+    ...overrides,
+  };
+}
+
+/**
+ * The hook bundle passed to the race director and the render layer.
+ * @typedef {Object} StageHooks
+ * @property {ThemeHooks} theme
+ * @property {PartLoadoutHooks} parts
+ * @property {ProgressionHooks} progression
+ */
+
+/**
+ * @param {Partial<StageHooks>} [overrides]
+ * @returns {StageHooks}
+ */
+export function createStageHooks(overrides = {}) {
+  return {
+    theme: createThemeHooks(),
+    parts: createPartLoadoutHooks(),
+    progression: createProgressionHooks(),
+    ...overrides,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Small pure helpers shared by every layer
+// ---------------------------------------------------------------------------
+
+/**
+ * Wrap any real number into [0, 1).
+ * @param {number} t
+ * @returns {number}
+ */
+export function wrap01(t) {
+  const w = t - Math.floor(t);
+  return w >= 1 ? 0 : w;
+}
+
+/**
+ * Signed shortest distance from a to b on the unit loop, in [-0.5, 0.5).
+ * Positive means b is ahead of a.
+ * @param {number} a
+ * @param {number} b
+ * @returns {number}
+ */
+export function deltaT(a, b) {
+  let d = (b - a) % 1;
+  if (d < -0.5) d += 1;
+  else if (d >= 0.5) d -= 1;
+  return d;
+}
+
+/**
+ * Lateral centre of a lane in metres.
+ * @param {Lane} lane
+ * @param {number} width  Track width at that point in metres.
+ * @returns {number}
+ */
+export function laneCenterX(lane, width) {
+  return (lane * width) / LANE_COUNT;
+}
