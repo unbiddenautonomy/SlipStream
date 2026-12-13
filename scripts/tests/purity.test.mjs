@@ -17,6 +17,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const GENERATOR_FILES = [
   'src/engine/dmath.js',
   'src/engine/prng.js',
+  'src/engine/spline.js',
 ];
 export const MATH_ALLOWED = new Set(['abs', 'min', 'max', 'floor', 'ceil', 'round', 'trunc', 'sign', 'sqrt', 'imul', 'PI']);
 /** Identifiers that must not appear at all: non-deterministic sources, and three.js helpers that call sin, cos, acos or pow inside. */
