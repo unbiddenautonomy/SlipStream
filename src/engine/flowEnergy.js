@@ -139,7 +139,7 @@ export function slipstream(racers, auxList, env, dt) {
     if (!c.finished && c.speed >= S.V_MIN && onRoad(c, ca)) {
       for (let j = 0; j < racers.length; j++) {
         const o = racers[j];
-        if (j === i || o.respawnTimer > 0 || o.isGhost) continue;
+        if (j === i || o.respawnTimer > 0 || o.isGhost || !onRoad(o, auxList[j])) continue;   // a car in a ramp jump gives no tow
         const d = (((auxList[j].s - ca.s) % L) + L) % L;
         if (d > 0 && d <= S.DIST && d < dBest && Math.abs(o.x - c.x) < S.DX && !(o.branch && c.branch && o.branch !== c.branch)) { leader = j; dBest = d; }
       }

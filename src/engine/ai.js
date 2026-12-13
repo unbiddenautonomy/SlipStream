@@ -2,9 +2,11 @@
 //
 // prepAi builds a rival's per-race data (speed profile, racing line, drift zones, fork plan). aiDrive is the driving
 // controller: pure, no game rules and no randomness, so a single car can lap a track with no race around it
-// (src/engine/lapSim.js). The game layer (create, drive) arrives with slice 7. The controller allocates nothing per step.
+// (src/engine/lapSim.js). create and drive are the game layer around it (pads, row misses, Overdrive, rubber band,
+// stuck detection, the finished pace). The controller allocates nothing per step.
 
-import { clamp, lerp } from './prng.js';
+import { FIXED_DT } from '../contracts.js';
+import { clamp, lerp, mulberry32, hash32 } from './prng.js';
 import { tilt } from './trackProfile.js';
 import { blockedIntervals } from './obstacles.js';
 import { sample, frameIdx } from './carPhysics.js';
@@ -258,3 +260,100 @@ export function aiDrive(state, aux, tk, time, cfg, out) {
   }
   return out;
 }
+
+// ------------------------------------------------------------------------------------------------ game layer (06 §6.6)
+/**
+ * Game-layer setup for every racer of a race. Rival j gets a skill spread around config.aiSkill, a pace, a lateral line
+ * bias that spreads the pack, a preferred fork branch, its own random stream and a launch result. The player gets AI
+ * data at the finished pace (used after the finish), or, with options.playerAutopilot, the setup of a rival with j = 0.
+ */
+export function create(race) {
+  const { config, tk, racers, aux } = race, n = racers.length, aiCount = n - 1;
+  const seed = race.track.recipe ? race.track.recipe.seed : 0;
+  for (let j = 0; j < n; j++) {
+    const a = aux[j];
+    const rival = j > 0 || race.playerAutopilot;
+    const spread = j > 0 && aiCount > 1 ? A.SKILL_SPREAD * ((2 * (j - 1)) / (aiCount - 1) - 1) : 0;
+    const skill = clamp(config.aiSkill + spread, 0, 1);
+    const pace = rival ? lerp(A.PACE_MIN, A.PACE_MAX, skill) : A.FINISHED_PACE;
+    const lineBias = rival ? A.LINE_BIAS_STEP * (((j * 3) % 7) - 3) : 0;
+    const branchPref = rival ? (j % 2 === 1 ? 1 : -1) : 1;
+    const rng = mulberry32(hash32(seed, config.raceSeed, 0x41490000 + j));
+    let launch = 'none';
+    if (rival) { const u = rng(); launch = u < A.LAUNCH.PERFECT_BASE + A.LAUNCH.PERFECT_SKILL * skill ? 'perfect' : u < A.LAUNCH.PERFECT_BASE + A.LAUNCH.GOOD + A.LAUNCH.PERFECT_SKILL * skill ? 'good' : 'none'; }
+    const data = prepAi(tk, pace, a.spec, branchPref, lineBias, config.speedScale);
+    data.skill = skill; data.rng = rng; data.launch = launch;
+    data.lineBias = lineBias; data.atFinishedPace = !rival;
+    data.missS = -Infinity; data.miss = false;              // row misses (rule 2)
+    data.overdrive = false;                                  // Overdrive held (rule 3)
+    data.stuckTime = 0;                                      // stuck detection (rule 6)
+    data.padTarget = makePadTarget(race, j);                 // pad targets (rule 1)
+    data.others = { racers, aux };
+    a.ai = data;
+  }
+}
+
+/** Rule 1, as a function the driving controller calls in its step 2. Built once per racer. */
+function makePadTarget(race, id) {
+  const { tk, track } = race, L = tk.L, frames = track.frames;
+  return (xT, i0, iLA) => {
+    const c = race.racers[id], a = race.aux[id], g = a.ai;
+    if (g.skill >= A.PAD_BOOST.SKILL_MIN) {
+      const k = g.nextBoost[i0];
+      if (k >= 0) {
+        const p = track.pads[k], sNow = ((a.s % L) + L) % L;
+        const d = (((p.tStart * L - sNow) % L) + L) % L;
+        if (d <= A.PAD_BOOST.LOOK && Math.abs(p.x - xT) <= A.PAD_BOOST.DX) xT = p.x;
+      }
+    }
+    if (c.capacitor < A.RECHARGE_BELOW && frames[iLA].padType === 'recharge') xT = frames[iLA].padX;
+    return xT;
+  };
+}
+
+/** Switch a racer to the finished pace (rule 7): new speed profile and line, same scratch and game state. */
+function toFinishedPace(race, id) {
+  const a = race.aux[id], g = a.ai;
+  const fin = prepAi(race.tk, A.FINISHED_PACE, a.spec, g.branchPref, g.lineBias, race.config.speedScale);
+  g.vs = fin.vs; g.xl = fin.xl; g.dz = fin.dz; g.br = fin.br; g.pace = fin.pace; g.atFinishedPace = true;
+}
+
+const damp = (a, b, lambda, dt) => a + (b - a) * (1 - Math.exp(-lambda * dt));
+
+/**
+ * The game layer around aiDrive for racer `id` (rules 1 to 3 and 5 to 7; weapons, rule 4, arrive with slice 9).
+ * Writes every field of `out` and returns it.
+ */
+export function drive(race, id, out) {
+  const { tk, racers, aux, config } = race, c = racers[id], a = aux[id], g = a.ai;
+  const dt = FIXED_DT, time = race.time - dt;               // the clock before this step's increment
+  const finished = c.finished;
+  if (finished && !g.atFinishedPace) toFinishedPace(race, id);
+  // rule 2: a new row ahead draws whether this rival misses it
+  if (a.nextRowS !== g.missS) { g.missS = a.nextRowS; g.miss = a.nextRowK >= 0 && g.rng() < A.ROW_MISS * (1 - g.skill) * (1 - g.skill); }
+  const cfg = DRIVE_CFG;
+  cfg.drift = g.skill >= A.DRIFT_SKILL_MIN; cfg.avoid = !g.miss; cfg.others = g.others; cfg.padTarget = finished ? null : g.padTarget;
+  aiDrive(c, a, tk, time, cfg, out);
+  // rule 3: Overdrive on long straights
+  const i0 = frameIdx(tk, a.s);
+  if (finished || c.isLimpMode || g.skill < A.OVERDRIVE.SKILL_MIN) g.overdrive = false;
+  else if (!g.overdrive) { if (c.capacitor >= A.OVERDRIVE.START && g.straightAhead[i0] >= A.OVERDRIVE.STRAIGHT) g.overdrive = true; }
+  else if (c.capacitor <= A.OVERDRIVE.STOP || g.straightAhead[i0] < A.OVERDRIVE.STRAIGHT_STOP) g.overdrive = false;
+  out.overdrive = g.overdrive;
+  out.fire = false; out.absorb = false;
+  // rule 5: rubber band toward the player (off when disabled or when the player is on autopilot)
+  if (id > 0 && A.RUBBER.ENABLED && !race.playerAutopilot) {
+    const gap = (racers[0].progress - c.progress) * tk.L;
+    const R = A.RUBBER, span = R.FAR - R.NEAR;
+    const target = gap > 0 ? 1 + R.MAX * clamp((gap - R.NEAR) / span, 0, 1) : 1 - R.MAX * clamp((-gap - R.NEAR) / span, 0, 1);
+    a.handicap = damp(a.handicap, target, R.LAMBDA, dt);
+  } else a.handicap = 1;
+  // rule 6: stuck below 3 m/s for 3 s -> respawn
+  out.respawn = false;
+  if (!finished && c.respawnTimer === 0 && c.speed < A.STUCK.SPEED) {
+    g.stuckTime += dt;
+    if (g.stuckTime >= A.STUCK.TIME) { out.respawn = true; g.stuckTime = 0; }
+  } else g.stuckTime = 0;
+  return out;
+}
+const DRIVE_CFG = { drift: true, avoid: true, others: null, padTarget: null };
