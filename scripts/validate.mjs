@@ -15,7 +15,7 @@ import { Vector3 } from 'three';
 import { FRAME_COUNT, THEME_IDS } from '../src/contracts.js';
 import { buildCatalog } from '../src/tracks/catalog.js';
 import { buildTrack } from '../src/engine/trackGrammar.js';
-import { padHash } from '../src/engine/obstacles.js';
+import { padHash, obstacleHash, validateFairness, prepRows, activeObstacles, nextRowAfter, rowAfter, MIN_SPACING, O } from '../src/engine/obstacles.js';
 import { surfaceSteps } from './lib/synthTracks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -23,7 +23,15 @@ import { surfaceSteps } from './lib/synthTracks.mjs';
 // class: 'hard' (invariant), 'soft' (band around measured or designed behaviour), 'report' (never fails)
 // ---------------------------------------------------------------------------------------------------------------
 export const LIMITS = Object.freeze({
-  golden: { matches: 120 },
+  golden: { matches: 120, fairness: 0 },
+  rows: {
+    planned: 1252,
+    floors: [135, 150, 168.75, 202.5, 270],
+    kept: [1252, 1160, 1137, 1053, 918],
+    nextRowEps: 1e-9,
+    walkEps: 1e-6,
+    walkLaps: 50,
+  },
   frames: {
     basisEps: 1e-9,             // unit length, orthogonality, B - T x N
     arcEps: 1e-9,               // arcLength = t * length
@@ -92,23 +100,29 @@ register('golden', () => {
   const g = golden();
   const byId = new Map(g.tracks.map((t) => [t.id, t]));
   const lines = [];
-  let match = 0, mismatch = 0;
+  let match = 0, mismatch = 0, viol = 0;
   for (const { recipe, track: tr } of catalogTracks()) {
     const e = byId.get(recipe.id);
     if (!e || tr.error) { mismatch++; lines.push(`MISSING/FAILED ${recipe.id}`); continue; }
     if ((e.chunkSequence || []).join(',') !== (recipe.chunkSequence || []).join(',')) { mismatch++; lines.push(`MISMATCH ${recipe.id} chunkSequence`); continue; }
     const got = {
       name: recipe.name, seed: recipe.seed, attempt: tr.attempt, length: Math.round(tr.length * 100) / 100,
-      geometryHash: tr.geometryHash, attrHash: tr.attrHash, padHash: padHash(tr.pads), exactHash: tr.exactHash,
+      geometryHash: tr.geometryHash, attrHash: tr.attrHash, padHash: padHash(tr.pads), obstacleHash: obstacleHash(tr.obstacles), exactHash: tr.exactHash,
     };
+    const v = validateFairness(tr);
+    viol += v.length;
+    for (const m of v) lines.push(`FAIRNESS ${recipe.id} ${m}`);
     let bad = null;
     for (const k of Object.keys(got)) if (got[k] !== e[k]) { bad = `${k} expected ${e[k]} got ${got[k]}`; break; }
     if (bad) { mismatch++; lines.push(`MISMATCH ${recipe.id} ${bad}`); } else match++;
   }
   
   return {
-    summary: `${match} of ${g.tracks.length} tracks match on 8 fields (exactHash included)`,
-    metrics: [metric('tracks matching the fixture', match, match === LIMITS.golden.matches, `${LIMITS.golden.matches} of 120`, 'hard', '120')],
+    summary: `${match} of ${g.tracks.length} tracks match on all nine fields, ${viol} fairness violations`,
+    metrics: [
+      metric('tracks matching the fixture on nine fields', match, match === LIMITS.golden.matches, `${LIMITS.golden.matches} of 120`, 'hard', '120'),
+      metric('validateFairness violations', viol, viol === LIMITS.golden.fairness, LIMITS.golden.fairness, 'hard', '0'),
+    ],
     lines,
   };
 });
@@ -168,6 +182,80 @@ register('frames', () => {
       metric('tracks whose gap frames differ from isGap', gapBad, gapBad === 0, 0),
       metric('tracks without 8 grid slots', gridBad, gridBad === 0, 0),
       metric('largest surface step at a frame (m)', surf, surf <= L.surfaceStep, L.surfaceStep, 'hard', '< 0.0001'),
+    ],
+    lines,
+  };
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// rows: row thinning and row tracking on every catalog track (reference run-rows.mjs)
+// ---------------------------------------------------------------------------------------------------------------
+register('rows', () => {
+  const R = LIMITS.rows;
+  const tracks = catalogTracks().map((x) => x.track).filter((t) => !t.error);
+  const planned = tracks.reduce((a, tr) => a + prepRows(tr).length, 0);
+  const lines = [];
+  let bad = 0;
+  const fail = (msg) => { bad++; if (lines.length < 40) lines.push('FAIL ' + msg); };
+  const keptAt = [];
+  let propTracks = 0;
+  for (const F of R.floors) {
+    let kept = 0, okTracks = 0;
+    for (const tr of tracks) {
+      const before = bad;
+      const L = tr.length, all = prepRows(tr), rows = prepRows(tr, F), id = tr.recipe.id;
+      kept += rows.length;
+      const cyc = (a, b) => { const d = Math.abs(a - b) % L; return Math.min(d, L - d); };
+      if (F <= MIN_SPACING + O.TIE_EPS && rows.length !== all.length) fail(`${id} F=${F}: ${rows.length} of ${all.length} rows at the canonical floor`);
+      const byI = new Map(all.map((r) => [r.i, r]));
+      for (const r of rows) { const p = byI.get(r.i); if (!p || p.defs.length !== r.defs.length || p.defs.some((d, k) => d !== r.defs[k])) fail(`${id} F=${F}: row at frame ${r.i} is not a planned row`); }
+      if (F > MIN_SPACING + O.TIE_EPS) for (let a = 0; a < rows.length; a++) for (let b = a + 1; b < rows.length; b++) { const gp = cyc(rows[a].s, rows[b].s); if (gp < F - O.TIE_EPS) fail(`${id} F=${F}: rows ${rows[a].i} and ${rows[b].i} are ${gp.toFixed(2)} m apart`); }
+      const again = prepRows({ ...tr, obstacles: rows.flatMap((r) => r.defs) }, F);
+      if (again.length !== rows.length || again.some((r, k) => r.i !== rows[k].i)) fail(`${id} F=${F}: not idempotent`);
+      const groups = new Map(), plannedG = new Map();
+      for (const r of rows) { const f = tr.frames[r.i], c = tr.chunks[f.chunkIndex]; if (c.chunkId === 'gauntlet_weave' && !c.isReturn) { if (!groups.has(f.chunkIndex)) groups.set(f.chunkIndex, []); groups.get(f.chunkIndex).push(r); } }
+      for (const r of all) { const f = tr.frames[r.i], c = tr.chunks[f.chunkIndex]; if (c.chunkId === 'gauntlet_weave' && !c.isReturn) plannedG.set(f.chunkIndex, (plannedG.get(f.chunkIndex) || 0) + 1); }
+      for (const gr of groups.values()) if (gr.length === 2 && plannedG.get(tr.frames[gr[0].i].chunkIndex) > 2) {
+        const side = (r) => Math.sign(r.defs.reduce((a, d) => a + d.lane, 0));
+        if (!(side(gr[0]) !== 0 && side(gr[0]) === -side(gr[1]))) fail(`${id} F=${F}: gauntlet pair on the same side`);
+      }
+      const act = activeObstacles(tr, F);
+      const want = rows.flatMap((r) => r.defs).sort((a, b) => a.id - b.id);
+      if (act.length !== want.length || act.some((d, k) => d !== want[k])) fail(`${id} F=${F}: activeObstacles disagrees with prepRows`);
+      if (bad === before) okTracks++;
+    }
+    keptAt.push(kept);
+    if (okTracks === tracks.length) propTracks++;
+  }
+  let probes = 0, walked = 0, sameRowTwice = 0;
+  for (const tr of tracks) {
+    const L = tr.length, rows = prepRows(tr), tk = { rows, L }, NR = rows.length;
+    for (const s of [-50, 0, 1, L / 3, L - 1, L, 2.5 * L, -1.25 * L]) {
+      probes++; const got = nextRowAfter(tk, s);
+      let want = Infinity, wk = -1;
+      for (let lap = Math.floor(s / L) - 1; lap <= Math.floor(s / L) + 1; lap++) rows.forEach((r, k) => { const u = lap * L + r.s; if (u > s && u < want) { want = u; wk = k; } });
+      if (got.k !== wk || (NR ? Math.abs(got.s - want) > R.nextRowEps : got.s !== Infinity)) fail(`${tr.recipe.id}: nextRowAfter(${s}) = ${JSON.stringify(got)}, expected ${wk} at ${want}`);
+    }
+    for (const r of rows) if (r.W !== tr.frames[r.i].width || Math.abs(r.s - r.i * (L / tr.frames.length)) > 1e-12) fail(`${tr.recipe.id}: row fields at frame ${r.i}`);
+    if (!NR) continue;
+    let cur = nextRowAfter(tk, -1);
+    for (let n = 0; n < R.walkLaps * NR; n++) {
+      const lap = Math.floor(n / NR), k = n % NR; walked++;
+      if (cur.k !== k || Math.abs(cur.s - (lap * L + rows[k].s)) > R.walkEps) { fail(`${tr.recipe.id}: walk step ${n} is row ${cur.k} at ${cur.s}`); break; }
+      const nx = rowAfter(tk, cur.k, cur.s); if (!(nx.s > cur.s)) { fail(`${tr.recipe.id}: rowAfter does not advance`); break; }
+      if (nextRowAfter(tk, cur.s).k === cur.k) sameRowTwice++;
+      cur = nx;
+    }
+  }
+  const keptOk = keptAt.every((k, i) => k === R.kept[i]);
+  return {
+    summary: `${planned} planned rows; kept ${keptAt.join(', ')} at ${R.floors.join(', ')} m; ${walked} tracking steps, nextRowAfter would repeat a row ${sameRowTwice} times`,
+    metrics: [
+      metric('planned rows over the catalog', planned, planned === R.planned, R.planned, 'hard', '1252'),
+      metric('floors at which the five properties hold on 120 tracks', propTracks, propTracks === R.floors.length && bad === 0, `${R.floors.length} of ${R.floors.length}`, 'hard'),
+      metric(`rows kept at ${R.floors.join(', ')} m`, keptAt.join(', '), keptOk, R.kept.join(', '), 'hard'),
+      metric('nextRowAfter probes against brute force', probes, bad === 0, 'all agree', 'hard', '960'),
+      metric('rowAfter walk steps (every row once per lap, in order)', walked, bad === 0, 'all in order', 'hard', '62600'),
     ],
     lines,
   };

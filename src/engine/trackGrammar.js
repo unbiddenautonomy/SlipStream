@@ -15,6 +15,7 @@ import {
   BUILD, NOMINAL_LEN, HAZARD_FREE, ANCHOR_KIND,
 } from './chunkLibrary.js';
 import { buildFrames, attachQueries, SPLINE } from './spline.js';
+import { planObstacles, validateFairness } from './obstacles.js';
 
 const V3 = Vector3;
 const CUSTOM_TAIL = new Set(['sweeping_bank_left', 'sweeping_bank_right', 'straight_sprint']);
@@ -529,8 +530,11 @@ export function buildTrack(recipe, onAttempt) {
     if (fb.pitchMax > G.MAX_PITCH) { note(attempt, 'pitch'); continue; }
     if (selfClearance(fb.frames, TIER_WIDTH[recipe.tier])) { note(attempt, 'self_intersect'); continue; }
     if (fb.L < tl[0] || fb.L > tl[1]) { note(attempt, 'length'); continue; }
+    const track = finalize(recipe, attempt, chain, fb);
+    track.obstacles = planObstacles(track);
+    if (validateFairness(track).length) { note(attempt, 'unfair'); continue; }
     note(attempt, 'ok');
-    return attachQueries(finalize(recipe, attempt, chain, fb));
+    return attachQueries(track);
   }
   return { error: 'no_valid_track', reasons };
 }
