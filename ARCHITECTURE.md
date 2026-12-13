@@ -15,12 +15,17 @@ Cross-thread source of truth together with `src/contracts.js`. Update this file 
             └───────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Source of truth (`src/contracts.js`):** `TrackFrame`, `VehicleSpec`, `ObstacleDef`, `RacerState`, `InputState`, `TrackRecipe`, `TrackDef`, `RaceConfig`, `RaceEvent`, the enums, `KEYMAP`, `STORAGE_KEYS`, and the stage hooks (`ThemeHooks`, `PartLoadoutHooks`, `ProgressionHooks`). After Stage 1 merges, changes there are additive only.
+- **Source of truth (`src/contracts.js`):** `TrackFrame`, `VehicleSpec`, `ObstacleDef`, `RacerState`, `InputState`, `TrackRecipe`, `TrackDef`, `RaceConfig`, `RaceEvent`, the enums, `KEYMAP`, `GAMEPAD_MAP`, `STORAGE_KEYS`, and the stage hooks (`ThemeHooks`, `PartLoadoutHooks`, `ProgressionHooks`). After Stage 1 merges, changes there are additive only.
 - **One-way dependencies:** `contracts` ← `engine` ← `tracks` ← (`render`, `ui`) ← `main`. Engine modules never import `render/` or `ui/`. `main.js` is the only module that knows every layer.
-- **One-way imports inside the engine, no cycles:** `race → ai → combat → flowEnergy → carPhysics → { trackProfile, obstacles, tuning, prng, contracts }`; `trackGrammar → { chunkLibrary, spline, obstacles, prng, contracts }`; `spline → trackProfile`; `ghost → storage`. A module never imports a module to its left. Where a lower module must reach upward it is handed a function: `env.emit`, `env.grantWeapon` (set by `race.js` in Combat mode, `null` otherwise) and the `race` object itself (`combat.applyHeavyHit(race, racer, kind, attackerId)` calls `race.wreck`).
+- **One-way imports inside the engine, no cycles:** `lapSim → race → ai → combat → flowEnergy → carPhysics → { trackProfile, obstacles, tuning, prng, contracts }`; `trackGrammar → { chunkLibrary, spline, obstacles, dmath, prng, contracts }`; `spline → { trackProfile, dmath }`; `obstacles → { chunkLibrary, dmath, prng }`; `ghost → storage`; `audio → music → musicPattern → prng`; `tracks/curation → { lapSim, trackGrammar, obstacles, chunkLibrary }`. A module never imports a module to its left. Where a lower module must reach upward it is handed a function: `env.emit`, `env.grantWeapon` (set by `race.js` in Combat mode, `null` otherwise) and the `race` object itself (`combat.applyHeavyHit(race, racer, kind, attackerId)` calls `race.wreck`).
 - **Engine to presentation is events and state only.** The engine pushes `RaceEvent` objects onto `race.events`. `main.js` drains them once per rendered frame and fans them out to the HUD, camera, audio and the progression hooks. Nothing in the engine calls presentation code or a hook.
 - **Determinism:** fixed `1/120 s` step, `Mulberry32` seeded randomness, no `Math.random()` and no wall-clock reads inside `src/engine/` or `src/tracks/`. The same recipe and inputs always produce the same race.
-- **Generation is pinned by a golden fixture.** `scripts/golden/catalog.v1.json` holds the attempt count, the length and four hashes (`geometryHash`, `attrHash`, `padHash`, `obstacleHash`) of each of the 120 catalog tracks. Every JavaScript engine must reproduce it; it came out identical on Node 22, 24 and 26 and in Chromium. Two rules keep it that way: a comparison that can tie in floating point states its tolerance (`TIE_EPS` in the obstacle planner), and a frame lookup at an exact frame position snaps to that frame (`i = floor(wrap01(t) · N + 1e−9)`).
+- **Generation is pinned by a golden fixture and is bit-exact on every JavaScript engine.** `scripts/golden/catalog.v1.json` holds, for each of the 120 catalog tracks, the name, seed, attempt count, length and five hashes: `geometryHash`, `attrHash`, `padHash`, `obstacleHash` (rounded values) and `exactHash` (every number of the frames, pads, grid and anchors, bit for bit). Three rules keep it reproducible:
+  1. **Generator arithmetic.** The generator files (`engine/dmath.js`, `prng.js`, `chunkLibrary.js`, `spline.js`, `trackGrammar.js`, `obstacles.js`, `musicPattern.js` and `tracks/catalog.js`) use only `+ − × ÷`, `Math.sqrt` and the `Math` members every engine computes identically (`abs`, `min`, `max`, `floor`, `ceil`, `round`, `trunc`, `sign`, `imul`, `PI`). Every `sin`, `cos`, `atan2`, `exp`, `log` and root comes from `engine/dmath.js`; never `**`, `Math.pow`, `Math.hypot` or a three.js helper that uses them (`CatmullRomCurve3`, `angleTo`, quaternions). A unit test scans the sources.
+  2. **Ties.** A comparison that can tie in floating point states its tolerance (`TIE_EPS` in the obstacle planner).
+  3. **Frame lookups.** A lookup at an exact frame position snaps to that frame (`i = floor(wrap01(t) · N + 1e−9)`).
+
+  The reference generator gave byte-identical output for 2,120 tracks on Node 22, 24 and 26 and in Chromium 158. Any browser can repeat the check with `?verify=1`. Run-time code (solver, rivals, cameras) uses `Math` freely: a race repeats exactly on one engine, not across engines.
 - **Zero external media:** every mesh, colour, sound and texture is generated in code. No asset files, ever.
 
 ## 2. Conventions (full text in the `contracts.js` header)
@@ -41,11 +46,13 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 | 2. Track obstacles | `engine/obstacles.js` | `obstacles` (`ObstacleDef[]`) | `render/obstacleSkins.js` |
 | 3. Surroundings and anchors | `engine/trackGrammar.js` emits `anchors` only | `anchors` (`AnchorDef[]`) | `render/anchors.js`, `themes/*` |
 
-- **Road frames:** closed centripetal `CatmullRomCurve3`, `N = 800` uniform arc-length frames. Parallel transport runs first, then a level-lock twist that removes transport drift, then the designed `roll(t)`. Frame `800` is frame `0`; orientation is always interpolated on vectors, never on the scalar `roll`.
+- **Road frames:** closed centripetal Catmull-Rom spline, evaluated by `spline.js` itself (`curvePoint`, `curveTangent`), `N = 800` uniform arc-length frames. Parallel transport runs first, then a level-lock twist that removes transport drift, then the designed `roll(t)`. Frame `800` is frame `0`; orientation is always interpolated on vectors, never on the scalar `roll`.
 - **Cross-section is engine math.** `engine/trackProfile.js` maps a lateral coordinate to a surface point for `open`, `halfpipe`, `tunnel` and `split`, blended by `TrackFrame.profileBlend`. Physics and every renderer call the same functions.
 - **Circuit closure:** about 65% of the lap is an outbound chain of grammar chunks; the remaining 35% is a quintic Hermite return spine with zero end curvature, laid with gentle banked chunks. Generation retries deterministically, up to 24 attempts per recipe, until the curvature, pitch, self-clearance, length and fairness gates all pass.
 - **Themes never change geometry.** Per-theme generation bias is engine data keyed by `ThemeId`. `ThemeHooks` is presentation only.
-- **A `TrackDef` also carries its own identity:** `recipe`, `grammarVersion`, `attempt`, `baseWidth`, build diagnostics (`stats`) and two fingerprints (`geometryHash`, `attrHash`). The golden check compares them, the Studio shows them, and they are there for the Stage 5 share codec to confirm a rebuild.
+- **The obstacle layout is canonical; a race activates a subset of it.** `TrackDef.obstacles` is what `obstacleHash` covers and it never changes. At race setup `race.js` computes a design speed (`speedScale ×` the highest `topSpeed` on the grid) and keeps only rows that are at least `1.35 s × designSpeed` apart (`obstacles.prepRows`, `activeObstacles`). Rows are removed, never moved. `race.obstacles` is the active list: renderers draw it during a race and draw `track.obstacles` in the Studio. At 100 m/s the two lists are equal.
+- **Custom sequences and curation.** A recipe with a `chunkSequence` builds a hand-made outbound chain; `sequenceIssues` and `allowedNext` drive the Studio's chunk editor. `CURATED_OVERRIDES` in `tracks/catalog.js` replaces catalog slots after `tracks/curation.js` has checked the replacement, and `npm run curate -- --write` updates exactly those fixture entries.
+- **A `TrackDef` also carries its own identity:** `recipe`, `grammarVersion`, `attempt`, `baseWidth`, build diagnostics (`stats`) and three fingerprints (`geometryHash`, `attrHash`, `exactHash`). The golden check compares them, the Studio shows them, and they are there for the Stage 5 share codec to confirm a rebuild.
 
 ## 4. Module Map
 
@@ -55,32 +62,38 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 |---|---|
 | `src/contracts.js` | Schemas, enums, default specs, hook factories, shared pure helpers. |
 | `src/main.js` | Composition root: renderer, app states (Studio, race, paused, results), RAF loop with fixed-step accumulator, wiring, event drain, every hook call site. |
-| `src/engine/tuning.js` | Every gameplay constant in one frozen tree: `car`, `flow`, `energy`, `boost`, `launch`, `slip`, `bump`, `hit`, `combat`, `race`, `ai`, `camera`, `audio`. No logic. Generator and obstacle constants do not live here: they sit beside the generator (`G` in `trackGrammar.js`, `O` in `obstacles.js`, the tables in `chunkLibrary.js`) and are covered by `GRAMMAR_VERSION`. |
+| `src/engine/tuning.js` | Every gameplay constant in one frozen tree: `car`, `flow`, `energy`, `boost`, `launch`, `slip`, `bump`, `hit`, `combat`, `race`, `ai`, `camera`, `audio`, `input`. No logic. Generator and obstacle constants do not live here: they sit beside the generator (`G` in `trackGrammar.js`, `O` in `obstacles.js`, the tables in `chunkLibrary.js`) and are covered by `GRAMMAR_VERSION`. |
 | `src/engine/prng.js` | `mulberry32`, `hash32`, `hashStep`, `fnv1a`, range, weighted-pick and easing helpers. |
-| `src/engine/spline.js` | Control points to 800 frames (`buildFrames`): arc-length resampling, transport frames, level lock, roll, curvature. `attachQueries` gives a `TrackDef` its `getFrameAt`, `worldToTrack` and `trackToWorld`. |
+| `src/engine/dmath.js` | Deterministic `dsin`, `dcos`, `datan`, `datan2`, `dasin`, `dacos`, `dexp`, `dlog`, `dhypot`, `droot4`, `dwrapPi`, built from exact operations only. Imports nothing. The generator's only source of these functions. |
+| `src/engine/spline.js` | Control points to 800 frames (`buildFrames`): its own Catmull-Rom evaluation, arc-length resampling, transport frames, level lock, roll, curvature. `attachQueries` gives a `TrackDef` its `getFrameAt`, `worldToTrack` and `trackToWorld`. |
 | `src/engine/trackProfile.js` | Cross-section mapping and surface tilt per profile type: `tilt`, `offset`, `surfaceBasis`, `inverse`. |
 | `src/engine/chunkLibrary.js` | The 20 chunk definitions, sockets, adjacency matrix, tier and theme weight tables. Data only. |
-| `src/engine/trackGrammar.js` | Outbound chain builder, return-spine solver, the gates and the retry loop, assembly into `TrackDef` (pads, gaps, grid, anchors, fingerprints), `validateSequence`, `buildTrack(recipe)`. |
-| `src/engine/obstacles.js` | Obstacle planner, fairness validator, time-dependent blocked intervals, hit and near-miss tests, `obstacleHash`, `padHash`, obstacle rows for the race step (`prepRows`). |
-| `src/engine/carPhysics.js` | Car solver in `(t, x, y)`: grip model, drift, rails, jumps, landing. No barrel rolls. Also the per-track physics data (`prepTrack`) and `giveBoost`. |
+| `src/engine/trackGrammar.js` | Outbound chain builder, return-spine solver, the gates and the retry loop, assembly into `TrackDef` (pads, gaps, grid, anchors, fingerprints, `exactHash`), the custom-sequence rules (`sequenceIssues`, `validateSequence`, `allowedNext`), `buildTrack(recipe)`. |
+| `src/engine/obstacles.js` | Obstacle planner, fairness validator, time-dependent blocked intervals, hit and near-miss tests, `obstacleHash`, `padHash`, and the race-time rows: `prepRows(track, minSpacing)` and `activeObstacles` thin the canonical rows for the race's design speed, `nextRowAfter` and `rowAfter` track the next row by index. |
+| `src/engine/carPhysics.js` | Car solver in `(t, x, y)`: grip model, drift, rails, jumps, crest hops, landing. No barrel rolls. Also the per-track physics data (`prepTrack`) and `giveBoost`. |
 | `src/engine/flowEnergy.js` | Start launch, timed boosts, slipstream, Flow, Capacitor, Overdrive, Limp Mode, pads. `pre` computes the modifiers the solver reads; `post` applies what the step earned. |
-| `src/engine/combat.js` | Weapons, projectiles, mines, shield, Absorb, hit application (`applyHeavyHit`, also used for obstacle hits). |
-| `src/engine/race.js` | Race director: phases, grid, countdown, step order, laps, ranking, bumps, drone-tether respawn, events, the solver registry. Owns `race.aux`, the engine-private per-racer state that never leaves `src/engine/` (`RacerState` stays public and plain). |
+| `src/engine/combat.js` | Weapons, projectiles, mines, shield, Absorb, hit application (`applyHeavyHit`, also used for obstacle hits). Bolts and seekers are stopped by active obstacle rows (`projectile_block`). |
+| `src/engine/race.js` | Race director: phases, grid, countdown, step order, laps, ranking, bumps, drone-tether respawn, events, the solver registry. Owns `race.aux`, the engine-private per-racer state that never leaves `src/engine/` (`RacerState` stays public and plain), and the per-race obstacle set (`race.designSpeed`, `race.obstacles`). |
 | `src/engine/ai.js` | Seven rivals producing `InputState` for the same solver: a pure driving controller (`prepAi`, `aiDrive`) and a game layer around it (`create`, `drive`). Also drives the player's car on autopilot and after its finish. |
+| `src/engine/lapSim.js` | `runLap`: one AI car, one timed lap, no race. Used by `validate`, by tests and by curation. |
 | `src/engine/ghost.js` | 20 Hz best-lap recorder and player. |
-| `src/engine/audio.js` | WebAudio synth driven by state and events. The only engine module that touches `AudioContext`; no other engine module imports it. |
+| `src/engine/audio.js` | WebAudio synth driven by state and events: engine, wind, tyres, weapons, UI sounds, the tunnel low-pass. Owns the `AudioContext` and wires the music to the race. No other engine module imports it. |
+| `src/engine/musicPattern.js` | `buildSong(seed, themeId)`: a seeded 8-bar song per track. Pure integers, no audio. |
+| `src/engine/music.js` | Music voices and look-ahead scheduler (`off`, `hold`, `play`), intensity layers, final-lap tempo. Uses only the `AudioContext` that `audio.js` hands it. |
 | `src/engine/storage.js` | Versioned JSON over `localStorage`, with an in-memory fallback for headless runs. |
-| `src/tracks/catalog.js` | 120 deterministic recipes (4 themes × 30, tiers 8/8/7/7) plus random-seed helpers. |
-| `src/ui/input.js` | Keyboard to `InputState`. |
+| `src/tracks/catalog.js` | 120 deterministic recipes (4 themes × 30, tiers 8/8/7/7), `CURATED_OVERRIDES`, `buildCatalog(masterSeed, overrides)`, random-seed helpers. |
+| `src/tracks/curation.js` | `checkCuratedTrack(track, tier)`: the gates a replaced catalog slot must pass (builds, fair, tier length, signature families, three clean AI laps). Runs in Node and in the browser. |
+| `src/ui/input.js` | Keyboard and one standard-mapping gamepad, merged into `InputState`. |
 | `src/ui/hud.js` | DOM HUD, countdown, minimap, results. |
-| `src/ui/trackStudio.js` | Track Studio: theme, tier and seed controls, catalog and saved-track lists, stats with a read-only chunk sequence, Test Drive, Approve (saves to `localStorage`) and Reject (rerolls the seed). Editing the chunk sequence is an optional toggle outside the Stage 1 baseline; the engine already builds custom sequences. |
+| `src/ui/trackStudio.js` | Track Studio: theme, tier and seed controls, catalog and saved-track lists, stats, Test Drive, Approve (saves to `localStorage`) and Reject (rerolls the seed), the chunk-sequence editor, and the curation mode (`?curate=1`). |
 | `src/ui/ui.css` | HUD and Studio styling. |
 | `src/render/cameraRig.js` | `CHASE` and `FIRST_PERSON` cameras, dynamic FOV, landing thump, shake, and an internal `ORBIT` mode for the Studio preview. |
 | `src/render/debugScene.js` | Flat-shaded road, rails, pads, obstacles, anchors, cars, ghost, projectiles. |
 | `src/dev/verifyCatalog.js` | The golden check inside the browser (`?verify=1`), loaded only on request. |
-| `scripts/validate.mjs` | Headless checks: the golden fixture, frame invariants, an AI lap on all 120 tracks, 8-car races in both modes, determinism. |
-| `scripts/golden/catalog.v1.json` | The golden fixture. Regenerated only together with a `GRAMMAR_VERSION` bump. |
-| `scripts/lib/*.mjs` | Synthetic test tracks, the lap harness and the race harness. |
+| `scripts/validate.mjs` | Headless checks: the golden fixture, frame invariants, row thinning, an AI lap on all 120 tracks, 8-car races in both modes and at speed scale 1.25, determinism. |
+| `scripts/curate.mjs` | `npm run curate`: checks every slot replaced through `CURATED_OVERRIDES`; with `--write` rewrites those fixture entries. |
+| `scripts/golden/catalog.v1.json` | The golden fixture. Changes only with a `GRAMMAR_VERSION` bump or through `npm run curate -- --write`. |
+| `scripts/lib/*.mjs` | Synthetic test tracks, the race harness and a fake `AudioContext` for the music tests. |
 | `scripts/tests/*.test.mjs` | `node --test` unit tests. |
 | `.github/workflows/ci.yml` | One job (`npm ci`, `npm test`, `npm run validate`, `npm run build`) on non-draft pull requests to `main` and on pushes to `main`. Docs-only changes do not run it. |
 
@@ -93,8 +106,8 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 4. Per racer in id order, if in play: `flowEnergy.pre` (timers, Overdrive, modifiers), then the vehicle solver for its `vehicleType`, then `flowEnergy.post` (pads, Capacitor, Flow, Limp Mode transitions); then a wreck if the solver reported a fall or the player asked for a respawn.
 5. Slipstream pairs.
 6. Car-to-car bumps.
-7. Obstacle hit and near-miss tests.
-8. `combat.step` (Combat mode only): projectiles, mines, shield, hits.
+7. Obstacle hit and near-miss tests against the race's active rows.
+8. `combat.step` (Combat mode only): projectiles (stopped by obstacle rows), mines, shield, hits.
 9. Laps, lap times, finish, respawn timers.
 10. Ranking.
 11. Ghost record and playback on every sixth step.
@@ -119,6 +132,8 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 | `ThemeHooks` (`buildEnvironment`, `skinRoad`, `skinObstacle`, `buildAnchor`, `update`, `dispose`, `palette`) | passed to the render layer by `main.js` | Stage 2 |
 | `TrackDef.anchors`, `TrackFrame.profileBlend`, `engine/trackProfile.js` | road and surroundings data | Stage 2 |
 | `RaceEvent` stream | `race.events` | Stage 2 VFX, Stage 5 progression |
+| `race.obstacles`, `race.projectiles`, `obstacles.blockedIntervals` | the active obstacle set and live projectiles of a race | Stage 2 skins and combat VFX |
+| `race.designSpeed` (`speedScale ×` fastest `topSpeed`) | obstacle rows thin automatically for faster cars | Stage 3 parts, Stage 4 |
 | `PartLoadoutHooks.resolveVehicleSpec` | called by `main.js` before a race | Stage 3 |
 | Vehicle solver registry keyed by `vehicleType` | `race.registerSolver` (`car` registered in Stage 1) | Stage 4 registers `jet` |
 | `ProgressionHooks` | called by `main.js` from the event drain and by `trackStudio.js` on Approve; the engine never calls a hook | Stage 5 |
@@ -129,8 +144,19 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 
 - Cars have no roll degree of freedom. `VEHICLE_CAPABILITIES.car.barrelRoll` is `false` and `carPhysics.js` rejects any spec whose `type` is not `car`.
 - Jet mechanics live only in Stage 4 files. Nothing under `carPhysics.js` branches on `vehicleType`.
-- Any change to chunk tables or generator constants bumps `GRAMMAR_VERSION` and regenerates the golden fixture in the same PR. A failing golden check is never fixed by regenerating the fixture alone.
+- Any change to chunk tables or generator constants bumps `GRAMMAR_VERSION` and regenerates the golden fixture in the same PR. A failing golden check is never fixed by regenerating the fixture alone. The only other way the fixture changes is curation: `npm run curate -- --write`, for the slots named in `CURATED_OVERRIDES`.
+- Generator files follow the arithmetic rule of section 1. `exactHash` fails on every track at once if that rule, or the pinned three.js vector arithmetic, is ever broken.
 - Nothing allocates inside the fixed step: typed arrays per track, module-scope scratch vectors, pooled projectiles and events, `out` parameters.
 - No number is typed in two modules: gameplay constants in `tuning.js`, generator and obstacle constants beside the generator.
-- Obstacle fairness is validated, not assumed: spacing of at least `1.35 s` at top speed (135 m), a free corridor of at least 38% of the width at every instant, `130 m` clear zones after the start line, jump landings, roll exits and the other signature chunks, `120 m` before the start line and `40 m` around every pad.
+- Obstacle fairness is validated, not assumed: spacing of at least `1.35 s` at the race's design speed (135 m at 100 m/s; faster races thin the rows), a free corridor of at least 38% of the width at every instant, `130 m` clear zones after the start line, jump landings, roll exits and the other signature chunks, `120 m` before the start line and `40 m` around every pad.
+- A car leaves the road in three ways only: a ramp jump, a fall, or a crest hop. A crest hop is a float of at most 1.4 m and under a second; a hopping car still counts as on the road for pads, slipstream, bumps and obstacles.
 - No asset files of any kind in the repository.
+
+## 7. Contract change log
+
+`src/contracts.js` changes by addition only. Nothing has been renamed, retyped or removed.
+
+| Set | What was added |
+|---|---|
+| 1 (Stage 1 foundation) | `ChunkInstance.role`; `TrackDef.geometryHash`, `attrHash`, `stats`; `RaceConfig.raceSeed`; event details (`wreck` `manual`, `jump_land` `perfect`, `hit` value, `near_miss` detail, `slipstream` `otherId`). |
+| 2 (Stage 1, the eight adopted improvements) | `TrackDef.exactHash`; `RaceConfig.crestHops`; `RACE_EVENTS.PROJECTILE_BLOCK` (31st member); event details `jump_launch` `crest` and `jump_land` `hop`; `GAMEPAD_MAP`; `KEYMAP.musicToggle`; `STORAGE_KEYS.curation`. |
