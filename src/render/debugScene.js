@@ -3,12 +3,14 @@
 // createDebugScene() -> { scene, loadTrack(track, hooks), setObstacles(defs), update(race, view, dt), setStudioTime(tau),
 //                         setDebugVisible(on), dispose() }
 //
-// Presentation only: reads TrackDef, ObstacleDef and (from slice 8) RacerState. Everything placed on the road goes through
-// track.getFrameAt / track.trackToWorld, so it sits on the eased surface (plan 03 section 3.13).
+// Presentation only: reads TrackDef, ObstacleDef and RacerState, never race.aux. Everything placed on the road goes
+// through track.getFrameAt / track.trackToWorld, so it sits on the eased surface (plan 03 section 3.13).
+// During a race `view` is { racers: [{ t, x, y, heading, pitch, roll, suspension }], hidePlayer } (render-interpolated
+// poses, 06 section 6.1); the state cues come from race.racers.
 import {
   BoxGeometry, BufferGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, Float32BufferAttribute, Fog, Group,
   HemisphereLight, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D,
-  Scene, Vector3,
+  Scene, SphereGeometry, Vector3,
 } from 'three';
 import { THEME_PALETTES, createStageHooks, createTrackFrame, laneCenterX } from '../contracts.js';
 import { blockedIntervals, O } from '../engine/obstacles.js';
@@ -286,9 +288,115 @@ export function createDebugScene() {
   }
 
   // ---------------------------------------------------------------------------------------------------------------
+  // cars (06 section 6.4, "Cars, projectiles, extras")
+  // ---------------------------------------------------------------------------------------------------------------
+  const CAR_LIFT = 0.35, HANG = 4, LIMP_FLASH_HZ = 4;
+  let carParts = null;          // shared geometries and materials, built once
+  let cars = [];                // one record per racer of the current race
+  let carsRace = null;
+  const fwd0 = new Vector3(), carFwd = new Vector3(), carUp = new Vector3(), carRight = new Vector3();
+
+  /** A wedge for the nose: full hull width, tapering from the hull's height to a blade, nose toward -Z. */
+  function wedgeGeometry(w, h, len) {
+    const x = w / 2, v = [
+      [-x, -h / 2, 0], [x, -h / 2, 0], [x, h / 2, 0], [-x, h / 2, 0],   // back face at z = 0
+      [-x, -h / 2, -len], [x, -h / 2, -len],                            // blade at the front, on the floor
+    ];
+    const tris = [[0, 2, 1], [0, 3, 2], [0, 1, 5], [0, 5, 4], [3, 4, 5], [3, 5, 2], [0, 4, 3], [1, 2, 5]];
+    const pos = [];
+    for (const t of tris) for (const i of t) pos.push(...v[i]);
+    const g = new BufferGeometry();
+    g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  }
+
+  function ensureCarParts() {
+    if (carParts) return carParts;
+    carParts = {
+      hull: new BoxGeometry(1.8, 0.5, 4.2),
+      cabin: new BoxGeometry(1.2, 0.45, 1.6),
+      nose: wedgeGeometry(1.8, 0.5, 0.9),
+      pod: new BoxGeometry(0.35, 0.35, 0.9),
+      flame: new BoxGeometry(0.9, 0.3, 1.2),
+      drone: new BoxGeometry(1.4, 0.35, 1.4),
+      aegis: new SphereGeometry(2.8, 16, 10),
+      cabinMat: new MeshStandardMaterial({ color: 0x0b0f18, flatShading: true, roughness: 0.3, metalness: 0.2 }),
+      podMat: new MeshStandardMaterial({ color: 0x30384a, flatShading: true, roughness: 0.6 }),
+      flameMat: new MeshBasicMaterial({ color: 0xffa040 }),
+      droneMat: new MeshBasicMaterial({ color: 0xe8f0ff }),
+      aegisMat: new MeshBasicMaterial({ color: 0x66ccff, wireframe: true }),
+    };
+    return carParts;
+  }
+
+  function disposeCars() {
+    for (const c of cars) { scene.remove(c.group); c.hullMat.dispose(); }
+    cars = []; carsRace = null;
+  }
+
+  function buildCars(race) {
+    disposeCars();
+    const P = ensureCarParts();
+    const livery = hooks.parts.describeLivery(hooks.parts.getDefaultLoadout());
+    for (const r of race.racers) {
+      const body = r.isPlayer ? (livery && livery.body !== undefined ? livery.body : palette.playerCar) : palette.rivalCar;
+      const hullMat = new MeshStandardMaterial({ color: body, flatShading: true, roughness: 0.45, metalness: 0.1 });
+      const group = new Group();
+      group.matrixAutoUpdate = false;
+      const add = (geo, mat, x, y, z) => { const m = new Mesh(geo, mat); m.position.set(x, y, z); group.add(m); return m; };
+      add(P.hull, hullMat, 0, 0, 0);
+      add(P.cabin, P.cabinMat, 0, 0.47, 0.5);
+      add(P.nose, hullMat, 0, 0, -2.1);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(P.pod, P.podMat, sx * 1.05, -0.08, sz * 1.5);
+      const flame = add(P.flame, P.flameMat, 0, 0.05, 2.75);
+      const drone = add(P.drone, P.droneMat, 0, 1.6, 0);
+      const aegis = add(P.aegis, P.aegisMat, 0, 0.2, 0);
+      scene.add(group);
+      cars.push({ group, hullMat, base: new Color(body), flame, drone, aegis });
+    }
+    carsRace = race;
+  }
+
+  /** Write a car's matrix from an interpolated pose (06 section 6.4, "Pose"). */
+  function poseCar(car, pose, lift) {
+    track.getFrameAt(pose.t, fr);
+    surfaceBasis(fr, pose.x, eX, nL);
+    track.trackToWorld(pose.t, pose.x, pose.y + CAR_LIFT + pose.suspension + lift, tmpPos);
+    const ch = Math.cos(pose.heading), sh = Math.sin(pose.heading), cp = Math.cos(pose.pitch), sp = Math.sin(pose.pitch);
+    fwd0.copy(fr.tangent).multiplyScalar(ch).addScaledVector(eX, sh).normalize();
+    carFwd.copy(fwd0).multiplyScalar(cp).addScaledVector(nL, sp);                  // pitched toward nL
+    carUp.copy(nL).multiplyScalar(cp).addScaledVector(fwd0, -sp);
+    if (pose.roll !== 0) carUp.applyAxisAngle(carFwd, pose.roll);
+    carRight.crossVectors(carFwd, carUp);
+    tmpFwd.copy(carFwd).negate();
+    car.group.matrix.makeBasis(carRight, carUp, tmpFwd).setPosition(tmpPos);
+    car.group.matrixWorldNeedsUpdate = true;
+  }
+
+  function updateCars(race, view) {
+    if (!race || !view || !view.racers) { if (cars.length) disposeCars(); return; }
+    if (carsRace !== race) buildCars(race);
+    const flashOn = Math.floor(race.time * LIMP_FLASH_HZ * 2) % 2 === 0;
+    for (let id = 0; id < cars.length; id++) {
+      const car = cars[id], r = race.racers[id], pose = view.racers[id];
+      car.group.visible = !(id === 0 && view.hidePlayer);
+      if (!car.group.visible) continue;
+      const hanging = r.respawnTimer > 0;
+      poseCar(car, pose, hanging ? HANG : 0);
+      car.flame.visible = !hanging && (r.boostTimer > 0 || r.isOverdrive);
+      car.aegis.visible = r.aegisTimer > 0;
+      car.drone.visible = hanging;
+      const red = r.isLimpMode && flashOn;
+      car.hullMat.color.set(red ? 0xff2020 : car.base);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
   // public API
   // ---------------------------------------------------------------------------------------------------------------
   function clearTrack() {
+    disposeCars();
     if (group) scene.remove(group);
     for (const d of disposables) d.dispose();
     disposables.length = 0;
@@ -327,8 +435,9 @@ export function createDebugScene() {
   function setStudioTime(tau) { studioTime = tau; }
 
   function update(race, view, dt) {
-    void view; void dt;
+    void dt;
     updateDynamic(race ? race.time : studioTime);
+    updateCars(race, view);
   }
 
   function setDebugVisible(on) { if (anchorGroup) anchorGroup.visible = !!on; }
@@ -339,5 +448,11 @@ export function createDebugScene() {
     track = null;
   }
 
-  return { scene, loadTrack, setObstacles, update, setStudioTime, setDebugVisible, dispose, get track() { return track; } };
+  /** Free the shared car meshes as well (leaving the page). */
+  function disposeAll() {
+    dispose();
+    if (carParts) { for (const v of Object.values(carParts)) v.dispose(); carParts = null; }
+  }
+
+  return { scene, loadTrack, setObstacles, update, setStudioTime, setDebugVisible, dispose, disposeAll, get track() { return track; } };
 }

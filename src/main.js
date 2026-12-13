@@ -1,11 +1,23 @@
 // src/main.js — composition root (plan 06 section 6.1). The only module that knows every layer.
-// Slice 5: a track viewer. ?track=<recipe id> | ?seed=<text>&theme=<id>&tier=<0-3> | ?verify=1; [ and ] step the catalog.
+//
+// App states: studio -> race <-> paused -> results -> studio. Until the Track Studio exists (slice 11) the studio is
+// the track viewer of slice 5: [ and ] step the catalog, Enter races the shown track.
+//   ?track=<recipe id> | ?seed=<text>&theme=<id>&tier=<0-3>     the track (default cyber_grid-novice-01); races at once
+//   ?view=1 | ?verify=1                                          open the viewer instead (verify: the in-browser golden check)
+//   race: mode=speed|combat laps=1..99 rivals=0..7 skill=0..1 raceSeed=<int> autopilot=1 cam=chase|fp
+//         speedScale=0.8..1.5 hops=0 reducedMotion=1
 import { ACESFilmicToneMapping, Color, PerspectiveCamera, SRGBColorSpace, WebGLRenderer } from 'three';
-import { DIFFICULTY_TIERS, THEME_IDS, createStageHooks, createThemeHooks } from './contracts.js';
+import {
+  DIFFICULTY_TIERS, THEME_IDS, FIXED_DT, MAX_SUBSTEPS, createStageHooks, createThemeHooks, createRaceConfig,
+  createInputState, createVehicleSpec, validateVehicleSpec, deltaT, racerHeading, wrap01,
+} from './contracts.js';
 import { buildCatalog, getRecipe, makeRandomRecipe, seedFromText } from './tracks/catalog.js';
 import { buildTrack } from './engine/trackGrammar.js';
+import { createRace } from './engine/race.js';
 import { createDebugScene } from './render/debugScene.js';
 import { createCameraRig } from './render/cameraRig.js';
+import { createInput } from './ui/input.js';
+import { createHud } from './ui/hud.js';
 
 const canvas = document.getElementById('view');
 const ui = document.getElementById('ui');
@@ -34,8 +46,10 @@ const infoLine = document.createElement('div');
 infoLine.className = 'info-line';
 ui.appendChild(infoLine);
 
-const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0 };
-if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, debugScene, renderer });
+const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio' };
+const input = createInput(window, navigator);
+const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item) });
+if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, debugScene, renderer, input, hud, timeScale: 1 });
 
 function recipeFromUrl() {
   if (params.has('seed')) {
@@ -48,7 +62,7 @@ function recipeFromUrl() {
 
 function showTrack(recipe) {
   const track = buildTrack(recipe);
-  if (track.error) { infoLine.textContent = `${recipe.id}: ${track.error} ${JSON.stringify(track.problems || track.reasons)}`; return; }
+  if (track.error) { infoLine.textContent = `${recipe.id}: ${track.error} ${JSON.stringify(track.problems || track.reasons)}`; return false; }
   if (state.hooks) debugScene.dispose();
   const hooks = createStageHooks({ theme: createThemeHooks(recipe.themeId) });
   debugScene.loadTrack(track, hooks);
@@ -57,7 +71,8 @@ function showTrack(recipe) {
   cameraRig.setOrbitTrack(track);
   state.track = track; state.hooks = hooks; state.recipe = recipe; state.previewTime = 0;
   const hex = (n) => (n >>> 0).toString(16).padStart(8, '0');
-  infoLine.textContent = `${recipe.name}  ·  ${DIFFICULTY_TIERS[recipe.tier]}  ·  ${track.length.toFixed(0)} m  ·  attempt ${track.attempt}  ·  geometryHash ${hex(track.geometryHash)}  ·  exactHash ${track.exactHash}  ·  ${recipe.id}`;
+  infoLine.textContent = `${recipe.name}  ·  ${DIFFICULTY_TIERS[recipe.tier]}  ·  ${track.length.toFixed(0)} m  ·  attempt ${track.attempt}  ·  geometryHash ${hex(track.geometryHash)}  ·  exactHash ${track.exactHash}  ·  ${recipe.id}  ·  Enter: race`;
+  return true;
 }
 
 function stepCatalog(dir) {
@@ -67,11 +82,206 @@ function stepCatalog(dir) {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (state.app !== 'studio') return;
   if (e.code === 'BracketRight') stepCatalog(1);
   else if (e.code === 'BracketLeft') stepCatalog(-1);
 });
 
-showTrack(recipeFromUrl());
+// ---------------------------------------------------------------------------------------------------------------
+// Race setup (06 section 6.1; URL parameters of 07 slice 8). Settings are in-memory defaults until slice 10.
+// ---------------------------------------------------------------------------------------------------------------
+const settings = {
+  camera: params.get('cam') === 'fp' ? 'FIRST_PERSON' : 'CHASE',
+  reducedMotion: params.get('reducedMotion') === '1',
+};
+function raceOptionsFromUrl() {
+  const num = (k, def, lo, hi, int = false) => {
+    if (!params.has(k)) return def;
+    let v = Number(params.get(k));
+    if (!Number.isFinite(v)) return def;
+    if (int) v = Math.round(v);
+    return Math.max(lo, Math.min(hi, v));
+  };
+  return {
+    mode: params.get('mode') === 'combat' ? 'combat' : 'speed',
+    laps: num('laps', 3, 1, 99, true),
+    aiCount: num('rivals', 7, 0, 7, true),
+    aiSkill: num('skill', 0.6, 0, 1),
+    raceSeed: num('raceSeed', 1, 0, 0xffffffff, true),
+    speedScale: num('speedScale', 1, 0.8, 1.5),
+    crestHops: params.get('hops') !== '0',
+    autopilot: params.get('autopilot') === '1',
+  };
+}
+const raceOpts = raceOptionsFromUrl();
+cameraRig.setReducedMotion(settings.reducedMotion);
+
+// render interpolation (06 section 6.1): the pose before and after the latest step
+const POSE_KEYS = ['t', 'x', 'y', 'heading', 'pitch', 'roll', 'suspension'];
+const newPose = () => ({ t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0 });
+const view = {
+  track: null, time: 0, cameraMode: 'CHASE', hidePlayer: false,
+  prev: [], racers: [],
+  player: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0, speed: 0, vx: 0, yawSlip: 0, boostTimer: 0 },
+};
+function poseOf(r, out) {
+  out.t = r.t; out.x = r.x; out.y = r.y; out.heading = racerHeading(r); out.pitch = r.pitch; out.roll = r.roll; out.suspension = r.suspension;
+  return out;
+}
+function capturePrev() { const rs = state.race.racers; for (let i = 0; i < rs.length; i++) poseOf(rs[i], view.prev[i]); }
+function interpolate(alpha) {
+  const rs = state.race.racers;
+  for (let i = 0; i < rs.length; i++) {
+    const p = view.prev[i], r = rs[i], v = view.racers[i];
+    v.t = wrap01(p.t + deltaT(p.t, r.t) * alpha);
+    v.x = p.x + (r.x - p.x) * alpha; v.y = p.y + (r.y - p.y) * alpha;
+    v.heading = p.heading + (racerHeading(r) - p.heading) * alpha;
+    v.pitch = p.pitch + (r.pitch - p.pitch) * alpha; v.roll = p.roll + (r.roll - p.roll) * alpha;
+    v.suspension = p.suspension + (r.suspension - p.suspension) * alpha;
+  }
+  const me = rs[0], vp = view.player;
+  for (const k of POSE_KEYS) vp[k] = view.racers[0][k];
+  vp.speed = me.speed; vp.vx = me.vx; vp.yawSlip = me.yawSlip; vp.boostTimer = me.boostTimer;
+  view.time = state.race.time; view.cameraMode = cameraRig.mode; view.hidePlayer = cameraRig.mode === 'FIRST_PERSON';
+}
+
+const playerInput = createInputState();
+const loop = { acc: 0, alpha: 0, stepMs: 0, fps: 60, lastPad: null, menuIndex: 0 };
+
+function startRace() {
+  const { track, hooks } = state;
+  if (!track) return;
+  const loadout = hooks.parts.getDefaultLoadout();
+  const playerSpec = hooks.parts.resolveVehicleSpec(loadout, createVehicleSpec());
+  const problems = validateVehicleSpec(playerSpec);
+  if (problems.length) throw new Error(`player spec: ${problems.join('; ')}`);
+  const config = createRaceConfig({
+    mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill, raceSeed: raceOpts.raceSeed,
+    speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec,
+  });
+  const race = createRace(track, config, { playerAutopilot: raceOpts.autopilot });
+  state.race = race;
+  debugScene.setObstacles(race.obstacles);
+  view.track = track;
+  view.prev = race.racers.map((r) => poseOf(r, newPose()));
+  view.racers = race.racers.map((r) => poseOf(r, newPose()));
+  loop.acc = 0; loop.alpha = 0;
+  interpolate(0);
+  cameraRig.setMode(settings.camera);
+  cameraRig.snap(view);
+  hud.hide('pause'); hud.hide('results'); hud.show('race');
+  infoLine.classList.add('hidden');
+  input.clearEdges();
+  state.app = 'race';
+}
+
+function toStudio() {
+  state.race = null;
+  hud.hide('race'); hud.hide('pause'); hud.hide('results');
+  infoLine.classList.remove('hidden');
+  if (state.track) { debugScene.setObstacles(state.track.obstacles); cameraRig.setMode('ORBIT'); cameraRig.setOrbitTrack(state.track); }
+  input.clearEdges();
+  state.app = 'studio';
+}
+
+function pause() {
+  if (state.app !== 'race') return;
+  state.app = 'paused'; loop.menuIndex = 0;
+  hud.show('pause', { index: 0 });
+  input.clearEdges();
+}
+function resume() {
+  if (state.app !== 'paused') return;
+  state.app = 'race';
+  hud.hide('pause');
+  input.clearEdges();
+}
+function showResults() {
+  state.app = 'results'; loop.menuIndex = 0;
+  hud.show('results', { results: state.race.results, index: 0 });
+  state.hooks.progression.onRaceFinish(state.race.results, hookCtx());
+  input.clearEdges();
+}
+
+function menuPick(menu, item) {
+  if (menu === 'pause') {
+    if (item === 'resume') resume();
+    else if (item === 'restart') startRace();
+    else if (item === 'quit') toStudio();
+  } else if (menu === 'results') {
+    if (item === 'restart') startRace();
+    else if (item === 'studio') toStudio();
+  }
+}
+
+const hookCtx = () => ({ track: state.track, race: state.race, config: state.race ? state.race.config : null });
+
+/** Bookkeeping that belongs to no single view (06 section 6.1, "main.onEvent"). Ghost and best laps arrive in slice 10. */
+function onEvent(e) {
+  const ctx = hookCtx(), p = state.hooks.progression;
+  if (e.type === 'countdown_tick' && e.value === 3) p.onRaceStart(ctx);
+  if (e.type === 'lap') p.onLapComplete(state.race.racers[e.racerId], e.value, ctx);
+  if ((e.type === 'respawn' || e.type === 'wreck') && view.prev[e.racerId]) poseOf(state.race.racers[e.racerId], view.prev[e.racerId]);   // no slide across the map
+}
+function fanOut(e) {
+  hud.onEvent(e);
+  cameraRig.onEvent(e);
+  state.hooks.progression.onRaceEvent(e, hookCtx());
+  onEvent(e);
+}
+
+/** UI actions, polled once per rendered frame. Menus own their presses: no camera or ghost toggles while one is open. */
+function uiActions() {
+  const a = (name) => input.consumeAction(name);
+  if (a('debugOverlay')) {
+    const on = !hud.isShown('debug');
+    if (on) hud.show('debug'); else hud.hide('debug');
+    debugScene.setDebugVisible(on);
+  }
+  a('mute'); a('musicToggle');                       // audio and music arrive in slice 12
+  if (state.app === 'studio') {
+    a('camera'); a('ghostToggle'); a('pause'); a('menuUp'); a('menuDown'); a('menuOk'); a('menuBack'); a('restart');
+    if (a('enter')) startRace();
+    return;
+  }
+  if (state.app === 'race') {
+    a('ghostToggle');                                // the ghost arrives in slice 10
+    if (a('camera')) { settings.camera = cameraRig.mode === 'CHASE' ? 'FIRST_PERSON' : 'CHASE'; cameraRig.setMode(settings.camera); cameraRig.snap(view); }
+    if (a('pause')) pause();
+    a('menuUp'); a('menuDown'); a('menuOk'); a('menuBack'); a('enter'); a('restart');
+    return;
+  }
+  a('camera'); a('ghostToggle');
+  const items = state.app === 'paused' ? ['resume', 'restart', 'quit'] : ['restart', 'studio'];
+  const menu = state.app === 'paused' ? 'pause' : 'results';
+  let moved = false;
+  if (a('menuUp')) { loop.menuIndex = (loop.menuIndex + items.length - 1) % items.length; moved = true; }
+  if (a('menuDown')) { loop.menuIndex = (loop.menuIndex + 1) % items.length; moved = true; }
+  if (moved) hud.show(menu, { index: loop.menuIndex, results: state.race && state.race.results });
+  if (state.app === 'paused') {
+    if (a('pause') || a('menuBack')) { resume(); return; }
+    if (a('restart')) { startRace(); return; }
+    if (a('menuOk') || a('enter')) menuPick('pause', items[loop.menuIndex]);
+  } else {
+    a('pause');
+    if (a('restart') || a('menuOk')) { startRace(); return; }
+    if (a('enter') || a('menuBack')) toStudio();
+  }
+}
+
+function watchPad() {
+  const id = input.padId;
+  if (id === loop.lastPad) return;
+  if (id !== null) hud.toast('GAMEPAD CONNECTED');
+  else { hud.toast('GAMEPAD LOST'); pause(); }
+  loop.lastPad = id;
+}
+
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+window.addEventListener('blur', () => pause());
+
+const openViewer = params.get('view') === '1' || params.get('verify') === '1';
+if (showTrack(recipeFromUrl()) && !openViewer) startRace();
 
 if (params.get('verify') === '1') {
   const verifyLine = document.createElement('div');
@@ -86,14 +296,49 @@ if (params.get('verify') === '1') {
   });
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Frame loop (06 section 6.1): fixed steps with render interpolation; at most MAX_SUBSTEPS per frame, then the
+// backlog is dropped instead of spiralling.
+// ---------------------------------------------------------------------------------------------------------------
 let last = performance.now();
 renderer.setAnimationLoop((now) => {
-  const dt = Math.min((now - last) / 1000, 0.1);
+  const dtReal = Math.min((now - last) / 1000, 0.1) * (import.meta.env.DEV ? state.timeScale : 1);
   last = now;
-  state.previewTime += dt;
-  debugScene.setStudioTime(state.previewTime);
-  debugScene.update(null, null, dt);
-  cameraRig.update(null, dt);
-  if (state.hooks) state.hooks.theme.update(dt, { time: state.previewTime, player: null });
+  if (dtReal > 0) loop.fps += (1 / Math.max(dtReal, 1e-3) - loop.fps) * 0.05;
+  input.pollGamepad();
+  watchPad();
+  uiActions();
+  const race = state.race;
+  if (state.app === 'race' && race) {
+    loop.acc += dtReal;
+    const maxSteps = MAX_SUBSTEPS * (import.meta.env.DEV ? Math.max(1, Math.ceil(state.timeScale)) : 1);
+    let steps = 0;
+    while (loop.acc >= FIXED_DT && steps < maxSteps) {
+      capturePrev();
+      input.sample(playerInput);
+      const t0 = performance.now();
+      race.step(playerInput);
+      loop.stepMs += (performance.now() - t0 - loop.stepMs) * 0.02;
+      loop.acc -= FIXED_DT; steps += 1;
+    }
+    if (steps === maxSteps) loop.acc = 0;
+    loop.alpha = loop.acc / FIXED_DT;
+    race.drainEvents(fanOut);
+    if (race.results && state.app === 'race') showResults();
+  }
+  if (state.race && state.app !== 'studio') {
+    interpolate(loop.alpha);
+    hud.setDebugInfo({ fps: loop.fps, msPerStep: loop.stepMs, padId: input.padId });
+    debugScene.update(state.race, view, dtReal);
+    cameraRig.update(view, state.app === 'paused' ? 0 : dtReal);
+    hud.update(state.race, view);
+    if (state.hooks) state.hooks.theme.update(dtReal, { time: state.race.time, player: state.race.racers[0] });
+  } else {
+    state.previewTime += dtReal;
+    debugScene.setStudioTime(state.previewTime);
+    debugScene.update(null, null, dtReal);
+    cameraRig.update(null, dtReal);
+    if (state.hooks) state.hooks.theme.update(dtReal, { time: state.previewTime, player: null });
+  }
   renderer.render(scene, camera);
 });

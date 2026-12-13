@@ -153,6 +153,7 @@ export function createRace(track, config, options = {}) {
     if (detail !== 'abyss' && f.profileType === 'split') x = (racer.branch || (racer.x >= 0 ? 1 : -1)) * f.splitOffset;
     if (!f.hasRails) x = 0;
     a.respawnS = s; a.respawnX = x;
+    racer.t = wrap01(s / L); racer.x = x;            // public: where the drone holds the car until it is back in play
   }
   race.wreck = wreck;
 
