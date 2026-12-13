@@ -17,6 +17,7 @@ import { buildCatalog } from '../src/tracks/catalog.js';
 import { buildTrack } from '../src/engine/trackGrammar.js';
 import { padHash, obstacleHash, validateFairness, prepRows, activeObstacles, nextRowAfter, rowAfter, MIN_SPACING, O } from '../src/engine/obstacles.js';
 import { runLap } from '../src/engine/lapSim.js';
+import { runRace, sumRaces } from './lib/raceHarness.mjs';
 import { surfaceSteps } from './lib/synthTracks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -57,6 +58,33 @@ export const LIMITS = Object.freeze({
     hopHits: 0,                 // soft
     noHopsEvery: 4,             // hard: crestHops false on every 4th track gives no crest event
   },
+  race: { sampleEvery: 4, laps: 2, aiCount: 7, aiSkill: 0.6 },   // 30 tracks, 8 cars; --full races all 120
+  'race-speed': {               // Speed mode, raceSeed 1 (07 section 7.4)
+    raceSeed: 1,
+    unfinished: 0,              // hard
+    falls: 2,                   // soft, wrecks 'gap' or 'abyss'
+    stuck: 0,                   // soft, wrecks 'manual'
+    hardLandingPct: 3,          // soft, % of landings
+    wallPerCarLap: 0.30,        // soft, s
+    bumpsPerCarLap: 2.5,        // soft
+    obstacleHitPct: 3,          // soft, % of row crossings
+    vMax: 150,                  // soft, m/s
+    winnerLap: [54, 63],        // soft, s
+    overdriveMin: 3,            // soft, s per car-lap
+    boostPadsMin: 0.8,          // soft, per car-lap
+    hops: [0.3, 1.2],           // soft, per car-lap
+  },
+  'race-fast': {                // Speed mode at speedScale 1.25, raceSeed 3
+    raceSeed: 3, speedScale: 1.25,
+    unfinished: 0,              // hard
+    rowsActive: [280, 308],     // hard, over the 30-track sample; with --full the rows check's 1137 of 1252
+    falls: 4,                   // soft
+    wallPerCarLap: 0.40,        // soft, s
+    obstacleHitPct: 4,          // soft
+    vMax: 187.5,                // soft, m/s
+    winnerLap: [46, 57],        // soft, s
+  },
+  determinism: { tracks: [0, 60], raceSeed: 1 },   // hard: same seeds same hash, raceSeed + 1 another hash
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -327,6 +355,117 @@ register('laps', () => {
       metric(`crest events with crestHops off (${noHops} tracks)`, noHopsBad, noHopsBad === 0, 0, 'hard', '0'),
       metric('mean speed (m/s)', mean(t.speeds), true, '', 'report', '90.5'),
       metric('lap time range (s)', `${Math.min(...t.laps).toFixed(1)} to ${Math.max(...t.laps).toFixed(1)}`, true, '', 'report', '37.3 to 85.7'),
+    ],
+    lines,
+  };
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// race-speed, race-fast: 8-car all-AI races on every 4th catalog track (07 sections 7.3 and 7.4)
+// ---------------------------------------------------------------------------------------------------------------
+function raceSample(mode, raceSeed, speedScale) {
+  const R = LIMITS.race, lines = [], list = [];
+  catalogTracks().forEach(({ recipe, track: tr }, k) => {
+    if (!ctx.flags.full && k % R.sampleEvery !== 0) return;
+    if (tr.error) { lines.push(`${recipe.id}: build failed`); return; }
+    const st = runRace(tr, { mode, laps: R.laps, aiCount: R.aiCount, aiSkill: R.aiSkill, raceSeed, speedScale });
+    st.race = null;
+    list.push(st);
+    if (st.unfinished) lines.push(`${recipe.id}: ${st.unfinished} racers did not finish`);
+    for (const v of st.violations) lines.push(v);
+    if (ctx.flags.verbose) {
+      lines.push(`${recipe.id}: winner lap ${st.winnerLap === null ? '-' : st.winnerLap.toFixed(2)} s, spread ${st.spread === null ? '-' : st.spread.toFixed(1)} s, ` +
+        `${st.obstacleHits} of ${st.rowCrossings} rows hit, ${st.falls} falls, ${st.bumps} bumps, wall ${st.wall.toFixed(2)} s, top ${st.vMax.toFixed(1)} m/s`);
+    }
+  });
+  const t = sumRaces(list), cl = Math.max(1, t.carLaps || 0);
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+  t.cl = cl; t.winnerLap = mean(t.winnerLaps); t.spread = mean(t.spreads); t.hitPct = (100 * (t.obstacleHits || 0)) / Math.max(1, t.rowCrossings || 0);
+  t.racersAll = list.length * (1 + R.aiCount);
+  return { t, lines, tracks: list.length };
+}
+const inBand = (v, [lo, hi]) => v >= lo && v <= hi;
+const raceSummary = (t, tracks) => `${tracks} tracks: winner lap ${t.winnerLap.toFixed(2)} s, ${t.unfinished} unfinished, ` +
+  `${t.obstacleHits} of ${t.rowCrossings} rows hit (${t.hitPct.toFixed(2)}%), top ${t.vMax.toFixed(1)} m/s, ${(t.ms / t.steps).toFixed(3)} ms per step`;
+const invariantMetric = (t) => metric('invariant violations (07 section 7.3, items 1 to 8)', t.violations.length, t.violations.length === 0, 0, 'hard', '0');
+
+register('race-speed', () => {
+  const R = LIMITS['race-speed'];
+  const { t, lines, tracks } = raceSample('speed', R.raceSeed, 1);
+  const cl = t.cl, hardPct = (100 * t.hardLandings) / Math.max(1, t.landings);
+  return {
+    summary: raceSummary(t, tracks),
+    metrics: [
+      invariantMetric(t),
+      metric(`racers that did not finish (of ${t.racersAll})`, t.unfinished, t.unfinished <= R.unfinished, R.unfinished, 'hard', '0'),
+      metric('falls (wreck gap or abyss)', t.falls, t.falls <= R.falls, `<= ${R.falls}`, 'soft', '0'),
+      metric('stuck respawns (wreck manual)', t.stuck, t.stuck <= R.stuck, R.stuck, 'soft', '0'),
+      metric(`hard landings (% of ${t.landings})`, hardPct, hardPct <= R.hardLandingPct, `<= ${R.hardLandingPct}%`, 'soft', '0'),
+      metric('wall contact per car-lap (s)', t.wall / cl, t.wall / cl <= R.wallPerCarLap, `<= ${R.wallPerCarLap}`, 'soft', '0.00'),
+      metric('bumps per car-lap', t.bumps / cl, t.bumps / cl <= R.bumpsPerCarLap, `<= ${R.bumpsPerCarLap}`, 'soft', '1.24'),
+      metric(`obstacle hits (% of ${t.rowCrossings} row crossings)`, t.hitPct, t.hitPct <= R.obstacleHitPct, `<= ${R.obstacleHitPct}%`, 'soft', '11 of 4928'),
+      metric('highest speed (m/s)', t.vMax, t.vMax <= R.vMax, `<= ${R.vMax}`, 'soft', '137.0'),
+      metric("winner's mean lap (s)", t.winnerLap, inBand(t.winnerLap, R.winnerLap), R.winnerLap.join(' to '), 'soft', '57.3'),
+      metric('Overdrive per car-lap (s)', t.overdrive / cl, t.overdrive / cl >= R.overdriveMin, `>= ${R.overdriveMin}`, 'soft', '13.4'),
+      metric('boost pads per car-lap', t.boostPads / cl, t.boostPads / cl >= R.boostPadsMin, `>= ${R.boostPadsMin}`, 'soft', '1.79'),
+      metric('crest hops per car-lap', t.hops / cl, inBand(t.hops / cl, R.hops), R.hops.join(' to '), 'soft', '0.62'),
+      metric('mean Flow multiplier', t.flowSum / Math.max(1, t.flowSamples), true, '', 'report'),
+      metric('Limp entries per car-lap', t.limps / cl, true, '', 'report'),
+      metric('finish spread, mean (s)', t.spread, true, '', 'report'),
+      metric('running-order changes', t.orderChanges, true, '', 'report'),
+      metric('near misses per car-lap', t.nearMisses / cl, true, '', 'report'),
+      metric('slingshots per car-lap', (t.counts['boost:slingshot'] || 0) / cl, true, '', 'report'),
+      metric('milliseconds per step (8 racers)', t.ms / t.steps, true, '', 'report', '< 0.25 on a laptop'),
+    ],
+    lines,
+  };
+});
+
+register('race-fast', () => {
+  const R = LIMITS['race-fast'];
+  const scale = ctx.flags.speedScale ?? R.speedScale, std = scale === R.speedScale;
+  const cls = std ? 'soft' : 'report';
+  const { t, lines, tracks } = raceSample('speed', R.raceSeed, scale);
+  const cl = t.cl;
+  const rowsWant = ctx.flags.full ? [LIMITS.rows.kept[2], LIMITS.rows.planned] : R.rowsActive;
+  return {
+    summary: `speedScale ${scale}, ${raceSummary(t, tracks)}`,
+    metrics: [
+      invariantMetric(t),
+      metric(`racers that did not finish (of ${t.racersAll})`, t.unfinished, t.unfinished <= R.unfinished, R.unfinished, 'hard', '0'),
+      metric('rows active over the sample', `${t.rowsActive} of ${t.rowsAll}`, t.rowsActive === rowsWant[0] && t.rowsAll === rowsWant[1], `${rowsWant[0]} of ${rowsWant[1]}`, std ? 'hard' : 'report', '280 of 308'),
+      metric('falls (wreck gap or abyss)', t.falls, t.falls <= R.falls, `<= ${R.falls}`, cls, '0'),
+      metric('wall contact per car-lap (s)', t.wall / cl, t.wall / cl <= R.wallPerCarLap, `<= ${R.wallPerCarLap}`, cls, '0.02'),
+      metric(`obstacle hits (% of ${t.rowCrossings} row crossings)`, t.hitPct, t.hitPct <= R.obstacleHitPct, `<= ${R.obstacleHitPct}%`, cls, '18 of 4484'),
+      metric('highest speed (m/s)', t.vMax, t.vMax <= R.vMax, `<= ${R.vMax}`, cls, '165.8'),
+      metric("winner's mean lap (s)", t.winnerLap, inBand(t.winnerLap, R.winnerLap), R.winnerLap.join(' to '), cls, '51.5'),
+      metric('milliseconds per step (8 racers)', t.ms / t.steps, true, '', 'report'),
+    ],
+    lines,
+  };
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// determinism: same seeds give the same race hash, another raceSeed another (07 section 7.3)
+// ---------------------------------------------------------------------------------------------------------------
+register('determinism', () => {
+  const R = LIMITS.determinism, tracks = catalogTracks(), lines = [];
+  let same = 0, differ = 0, n = 0;
+  for (const k of R.tracks) {
+    const { recipe, track: tr } = tracks[k];
+    const opts = { mode: 'speed', laps: LIMITS.race.laps, aiCount: LIMITS.race.aiCount, aiSkill: LIMITS.race.aiSkill };
+    const a = runRace(tr, { ...opts, raceSeed: R.raceSeed }), b = runRace(tr, { ...opts, raceSeed: R.raceSeed });
+    const c = runRace(tr, { ...opts, raceSeed: R.raceSeed + 1 });
+    n++;
+    if (a.hash === b.hash) same++;
+    if (c.hash !== a.hash) differ++;
+    lines.push(`${recipe.id} speed: ${a.hash.toString(16)} ${b.hash.toString(16)}, raceSeed + 1: ${c.hash.toString(16)}`);
+  }
+  return {
+    summary: `${n} tracks x 1 mode: ${same} identical reruns, ${differ} distinct with raceSeed + 1`,
+    metrics: [
+      metric('same seeds give the same raceHash', `${same} of ${n}`, same === n, `${n} of ${n}`, 'hard'),
+      metric('raceSeed + 1 gives another raceHash', `${differ} of ${n}`, differ === n, `${n} of ${n}`, 'hard'),
     ],
     lines,
   };
