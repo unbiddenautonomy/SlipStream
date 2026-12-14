@@ -167,9 +167,14 @@ test('kitLevel: HIGH builds every car from the high kit, MEDIUM only the player,
   assert.equal(kitLevel(undefined, 'player'), 'low');
 });
 
-test('createShipModel: a ShipModel of the build at the level of its role; no model for a jet; no build gives the default car', () => {
+test('createShipModel: a ShipModel of the build at the level of its role; the jet for a jet; no build gives the default car', () => {
   const { hooks, garage } = rig();
-  assert.equal(hooks.createShipModel({ ...request('player', 'HIGH'), vehicleType: 'jet' }), null);
+  const jet = hooks.createShipModel({ ...request('player', 'HIGH'), vehicleType: 'jet' }), jetLow = hooks.createShipModel({ ...request('rival', 'MEDIUM'), vehicleType: 'jet' });
+  assert.equal(jet.flames.length, 2); assert.equal(jet.wheels.length, 0); assert.equal(typeof jet.update, 'function');
+  assert.ok(jet.info.triangles > jetLow.info.triangles, 'a MEDIUM rival jet comes from the low kit');
+  assert.equal(garage.jetKit('high').geo.body, jet.root.children[0].children[0].geometry);
+  assert.equal(hooks.createShipModel({ ...request('player', 'HIGH'), vehicleType: 'hover' }), null);
+  jet.dispose(); jetLow.dispose();
   const high = hooks.createShipModel(request('player', 'MEDIUM')), low = hooks.createShipModel(request('rival', 'MEDIUM'));
   assert.deepEqual(high.info, { triangles: 36984, meshes: 23 });
   assert.deepEqual(low.info, { triangles: 15542, meshes: 23 });
