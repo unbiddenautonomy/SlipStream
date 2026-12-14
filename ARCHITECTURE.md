@@ -90,7 +90,7 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 | `src/render/cameraRig.js` | `CHASE` and `FIRST_PERSON` cameras, dynamic FOV, landing thump, shake, and an internal `ORBIT` mode for the Studio preview. |
 | `src/render/debugScene.js` | Flat-shaded road, rails, pads, obstacles, anchors, cars, ghost, projectiles. |
 | `src/dev/verifyCatalog.js` | The golden check inside the browser (`?verify=1`), loaded only on request. |
-| `scripts/validate.mjs` | Headless checks: the golden fixture, frame invariants, row thinning, an AI lap on all 120 tracks, 8-car races in both modes and at speed scale 1.25, determinism in both modes; `--full` races all 120 tracks, `--accept` adds the 480-recipe generator acceptance run. |
+| `scripts/validate.mjs` | Headless checks: the golden fixture, frame invariants, row thinning, an AI lap on all 120 tracks, 8-car races in both modes and at speed scale 1.25, determinism in both modes, and Stage 2's `road` check (ring table, deck conformance, in-triangle residual, watertight hull, caps, counts); `--full` races and checks the road on all 120 tracks, `--accept` adds the 480-recipe generator acceptance run. |
 | `scripts/curate.mjs` | `npm run curate`: checks every slot replaced through `CURATED_OVERRIDES`; with `--write` rewrites those fixture entries. |
 | `scripts/golden/catalog.v1.json` | The golden fixture. Changes only with a `GRAMMAR_VERSION` bump or through `npm run curate -- --write`. |
 | `scripts/lib/*.mjs` | Synthetic test tracks (`synthTracks`), the headless race runner (`raceHarness`) and a recording fake `AudioContext` (`fakeAudio`) for the audio and music tests. |
@@ -137,7 +137,27 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 | `render/cameraRig.js` | `createCameraRig(camera) → { mode, setMode('CHASE' \| 'FIRST_PERSON' \| 'ORBIT'), setOrbitTrack(track), snap(view), update(view, dt), onEvent(e), setReducedMotion, reducedMotion, debug }` |
 
 ### Stage 2 — Procedural art and themes
-`src/render/pipeline.js`, `roadBuilder.js`, `obstacleSkins.js`, `anchors.js`, `cockpitVisor.js`, `combatVfx.js`, `src/themes/themeManager.js`, `src/themes/*.js`.
+
+`main.js → { pipeline, themeManager, worldScene, ui }`; `worldScene →` the kits, `glow`, `quality`; a kit `→` its pure planner, `glow`, three, contracts, the engine (read only); `themeManager →` the theme files, `skyShader`, `proceduralTextures`, `glow`, `quality`. No kit imports another kit, `worldScene` or `main.js`, and nothing under `src/engine/` or `src/tracks/` imports anything of Stage 2. Until the cars arrive (pull request B) the world scene is opt-in with `?world=1`; `?debug=1` keeps Stage 1's debug scene with bloom off.
+
+| File | Responsibility |
+|---|---|
+| `src/render/quality.js` | `QUALITY_PROFILES` (LOW, MEDIUM, HIGH: pixel-ratio cap, pixel budget, MSAA samples, scenery density, speed streaks, anisotropy), `resolveQuality`, `nextQuality`, `effectivePixelRatio`, `effectiveSamples`. Pure. |
+| `src/render/glow.js` | The glow rule: `GLOW` (every emitter's luminance), `RENDER_ORDER`, `glowColor`, `glowGain`, and `bloomGuard`, which caps a lit material's output below the bloom threshold. Pure except `bloomGuard`, which only touches a material. |
+| `src/render/pipeline.js` | Renderer, half-float MSAA target, `EffectComposer` (render, `UnrealBloomPass`, output), quality, resize, `compile`, `makeEnvironment` (PMREM), bloom strength, `info()`. |
+| `src/render/roadProfile.js` | The road mesh mathematics on typed arrays: the 24-slot ring swept over the 800 frames with 2 to 12 rings per interval, deck, trim, fork caps, gap caps, canopy, median, deck paint, `visualOffset`, `contactOffset`, `crownDrop`. Pure. |
+| `src/render/proceduralTextures.js` | Deck and trim PBR layers on typed arrays, baked to four RGBA8 images (albedo, normal, ORM, emissive); `toTexture` and `toMaps` are the only DOM code (offscreen canvas). |
+| `src/render/roadBuilder.js` | `createRoad`: deck, trim and median, gap caps, the tunnel glass, static and obstacle deck paint, restyled by `setLook`; `staticPaintItems` (pure). |
+| `src/render/worldScene.js` | The Stage 2 scene with the debug scene's API plus `setLook`, `setQuality`, `setFogScale`, `setFirstPerson`, `setReducedMotion`, `onEvent`, `info`: one Scene, one `FogExp2`, six lights, the kits per track, the theme hooks. |
+| `src/themes/cyberGrid.js`, `astralVortex.js`, `solarRuins.js`, `arcticOverdrive.js` | One frozen `ThemeDef` each (sky, fog, light rig, deck and trim styles, reflection panels); `palette` is `THEME_PALETTES[id]` itself. |
+| `src/themes/skyShader.js` | `SKY_VERT`, `SKY_FRAG` (four modes; below the horizon is always darker than above), `createSkyMaterial`. |
+| `src/themes/themeManager.js` | `THEME_DEFS`; `createThemeManager`: per-theme assets built once and cached (maps, sky, reflection capture), `hooksFor(id)` (fog, lights, environment, sky dome; the hemisphere light leans toward the road normal), `setQuality`. |
+| `scripts/lib/roadMeasure.mjs` | The road measurements behind `validate.mjs`'s `road` check. |
+
+- **Load** (`scene.loadTrack`): dispose the previous kits and theme hooks; `prepFrames`, `buildRings`, then the kits; `skinRoad`, `skinObstacle`, `buildAnchor`, `buildEnvironment`; the fog scale; `pipeline.compile`.
+- **Look** (keys `1` to `4`, `0`; `main.setLook` is the one entry): new theme hooks, every kit restyled from the new `ThemeDef` (maps, colours, uniforms; no geometry), `buildEnvironment`, fog scale, `compile`. Not stored; the music stays on the track's theme.
+- **Quality** (`V`): `pipeline.setQuality` (pixel ratio, samples, target), `themes.setQuality` (anisotropy, scenery density), `scene.setQuality`; stored unless `?quality=` is in the URL.
+- **Frame**: `scene.onEvent` joins the event drain, `view.alpha` carries the interpolation factor, and `pipeline.render(scene.scene, camera, dt)` replaces `renderer.render`.
 
 ### Stage 3 — Garage and aero lab
 `src/garage/carParts.js`, `carAssembler.js`, `aeroLabScene.js`, `garageUi.js`.
@@ -152,16 +172,21 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 
 | Seam | Where | Used by |
 |---|---|---|
-| `ThemeHooks` (`buildEnvironment`, `skinRoad`, `skinObstacle`, `buildAnchor`, `update`, `dispose`, `palette`) | passed to the render layer by `main.js` | Stage 2 |
-| `TrackDef.anchors`, `TrackFrame.profileBlend`, `engine/trackProfile.js` | road and surroundings data | Stage 2 |
+| `ThemeHooks` (`buildEnvironment`, `skinRoad`, `skinObstacle`, `buildAnchor`, `update`, `dispose`, `palette`) | passed to the render layer by `main.js` | Stage 2 (in use: `themeManager.hooksFor`; `ThemeBuildContext` adds `density`, `pipeline`, `lights`, `road`) |
+| `TrackDef.anchors`, `TrackFrame.profileBlend`, `engine/trackProfile.js` | road and surroundings data | Stage 2 (in use: the road is drawn from `getFrameAt` and `trackProfile.js`) |
 | `RaceEvent` stream | `race.events` | Stage 2 VFX, Stage 5 progression |
-| `race.obstacles`, `race.projectiles`, `obstacles.blockedIntervals` | the active obstacle set and live projectiles of a race | Stage 2 skins and combat VFX |
+| `race.obstacles`, `race.projectiles`, `obstacles.blockedIntervals` | the active obstacle set and live projectiles of a race | Stage 2 skins and combat VFX (in use: `scene.setObstacles(race.obstacles)`) |
 | `race.designSpeed` (`speedScale ×` fastest `topSpeed`) | obstacle rows thin automatically for faster cars | Stage 3 parts, Stage 4 |
 | `PartLoadoutHooks.resolveVehicleSpec` | called by `main.js` before a race | Stage 3 |
 | Vehicle solver registry keyed by `vehicleType` | `race.registerSolver` (`car` registered in Stage 1) | Stage 4 registers `jet` |
 | `ProgressionHooks` | called by `main.js` from the event drain and by `trackStudio.js` on Approve; the engine never calls a hook | Stage 5 |
 | `TrackRecipe` + `GRAMMAR_VERSION` | deterministic rebuild from a few bytes | Stage 5 share codec, daily seed |
 | `STORAGE_KEYS` | all persistence | Stages 3 and 5 |
+| `PartLoadoutHooks.createShipModel(request)` → `ShipModel` (`null` or missing: the stock car) | the ship rig talks only to the `ShipModel` shape | Stage 3 liveries and parts, Stage 4 jets (`request.vehicleType`) |
+| `pipeline.makeEnvironment(envScene, sigma)`, `themes.assets(id).env` | reflection captures | Stage 3 showroom |
+| `glowColor`, `glowGain`, `bloomGuard`; the pure generators of `proceduralTextures.js` take a `style` object | glow palettes and livery textures | Stage 3 |
+| `pipeline.setBloomStrength`, `getBloomStrength`; a frame can be read from the canvas in the task of `pipeline.render` | photo mode | Stage 5 |
+| `main.setLook(themeId)` asks `hooks.progression.isUnlocked('theme', id)` | the one place a look changes | Stage 5 unlockable themes |
 
 ## 6. Invariants
 
@@ -174,6 +199,11 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 - Obstacle fairness is validated, not assumed: spacing of at least `1.35 s` at the race's design speed (135 m at 100 m/s; faster races thin the rows), a free corridor of at least 38% of the width at every instant, `130 m` clear zones after the start line, jump landings, roll exits and the other signature chunks, `120 m` before the start line and `40 m` around every pad.
 - A car leaves the road in three ways only: a ramp jump, a fall, or a crest hop. A crest hop is a float of at most 1.4 m and under a second; a hopping car still counts as on the road for pads, slipstream, bumps and obstacles.
 - No asset files of any kind in the repository.
+- Only emitters bloom: every lit material is bloom-guarded and every emitter takes its level from `GLOW`.
+- The scene always holds exactly six lights.
+- The road is drawn from `getFrameAt` and `trackProfile.js`; the car stands on the drawn deck through `contactOffset`.
+- Render updates allocate nothing per frame.
+- Presentation never writes engine state.
 
 ## 7. Contract change log
 
@@ -183,3 +213,4 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 |---|---|
 | 1 (Stage 1 foundation) | `ChunkInstance.role`; `TrackDef.geometryHash`, `attrHash`, `stats`; `RaceConfig.raceSeed`; event details (`wreck` `manual`, `jump_land` `perfect`, `hit` value, `near_miss` detail, `slipstream` `otherId`). |
 | 2 (Stage 1, the eight adopted improvements) | `TrackDef.exactHash`; `RaceConfig.crestHops`; `RACE_EVENTS.PROJECTILE_BLOCK` (31st member); event details `jump_launch` `crest` and `jump_land` `hop`; `GAMEPAD_MAP`; `KEYMAP.musicToggle`; `STORAGE_KEYS.curation`. |
+| 3 (Stage 2) | `CONTRACT_VERSION` 2; `QUALITY_LEVELS`; `KEYMAP.qualityCycle` and `themeReset`; `ThemeBuildContext`; `ShipCue`, `ShipModel`, `ShipModelRequest`, `ShipModelFactory`; `PartLoadoutHooks.createShipModel` (optional, default `null`); the stored setting `quality`. |

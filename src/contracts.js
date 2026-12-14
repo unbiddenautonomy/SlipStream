@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 1;
+export const CONTRACT_VERSION = 2;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -128,6 +128,10 @@ export const DIFFICULTY_TIERS = Object.freeze(['Novice', 'Pro', 'Master', 'Hyper
 
 /** @typedef {'cyber_grid'|'astral_vortex'|'solar_ruins'|'arctic_overdrive'} ThemeId */
 export const THEME_IDS = Object.freeze(['cyber_grid', 'astral_vortex', 'solar_ruins', 'arctic_overdrive']);
+
+/** Render quality levels, lowest first (Stage 2). Their numbers live in src/render/quality.js. */
+export const QUALITY_LEVELS = Object.freeze(['LOW', 'MEDIUM', 'HIGH']);
+/** @typedef {'LOW'|'MEDIUM'|'HIGH'} QualityLevel */
 
 /** The 20 parametric chunk types. Order is part of the contract (adjacency matrix rows/cols). */
 export const CHUNK_IDS = Object.freeze([
@@ -228,6 +232,8 @@ export const KEYMAP = Object.freeze({
   reservedThemeKeys: Object.freeze(['Digit1', 'Digit2', 'Digit3', 'Digit4']), // Stage 2
   reservedPhotoMode: Object.freeze(['KeyP']), // Stage 5
   musicToggle: Object.freeze(['KeyN']), // music on / off; `mute` still silences everything
+  qualityCycle: Object.freeze(['KeyV']), // Stage 2: LOW -> MEDIUM -> HIGH -> LOW
+  themeReset: Object.freeze(['Digit0']), // Stage 2: back to the track's own theme (reservedThemeKeys 1..4 pick a look)
 });
 
 /**
@@ -933,6 +939,20 @@ export function createRaceEvent(type, racerId, time, value = 0, detail = '', oth
  * @property {() => void} dispose
  */
 
+/**
+ * What the Stage 2 world scene passes to ThemeHooks.buildEnvironment and ThemeHooks.skinRoad. It is a superset of
+ * the Stage 1 contexts, so a hook written against `{track, scene, quality}` keeps working.
+ * @typedef {Object} ThemeBuildContext
+ * @property {TrackDef} track
+ * @property {Object} scene       THREE.Scene. `scene.fog` is a FogExp2: restyle it, never replace it.
+ * @property {string} quality     A QualityLevel.
+ * @property {number} [density]   Scenery density of the quality level, 0..1.
+ * @property {Object} [pipeline]  src/render/pipeline.js: `makeEnvironment(envScene, sigma)`.
+ * @property {{hemi: Object, sun: Object}} [lights]  The scene's HemisphereLight and DirectionalLight. Restyle them;
+ *                                never add or remove a light.
+ * @property {{group: Object, deck: Object, trim: Object}} [road]  The road's group and its two lit materials.
+ */
+
 /** Debug palettes per theme, used until Stage 2 themes replace them. */
 export const THEME_PALETTES = Object.freeze({
   cyber_grid: Object.freeze({
@@ -994,7 +1014,50 @@ export function createThemeHooks(themeId = 'cyber_grid', overrides = {}) {
  * @property {() => PartLoadout} getDefaultLoadout
  * @property {(loadout: PartLoadout, base: VehicleSpec) => VehicleSpec} resolveVehicleSpec  Must return a valid VehicleSpec of the same type.
  * @property {(loadout: PartLoadout) => {body: number, glow: number}} describeLivery        Flat colours for the debug car.
+ * @property {ShipModelFactory|null} [createShipModel]  Stage 3: builds the model of one racer. null = the stock car.
  */
+
+/**
+ * What the ship rig tells a model each rendered frame. Plain values copied from the public RacerState.
+ * @typedef {Object} ShipCue
+ * @property {number} speed        m/s.
+ * @property {number} steer        -1..1, positive = right.
+ * @property {number} throttle     0..1.
+ * @property {number} suspension   Metres, negative = compressed.
+ * @property {boolean} isAirborne
+ * @property {number} boost        0..1: smoothed, 1 while a timed boost or Overdrive is active.
+ * @property {-1|0|1} driftDir
+ * @property {DriftTier} driftTier
+ * @property {boolean} isLimpMode
+ * @property {number} time         Render clock in seconds.
+ */
+
+/**
+ * One racer's model for the Stage 2 ship rig. Nose toward local -Z, up +Y, origin on the hull floor (0.35 m above
+ * the road for a car at rest). The rig owns `root.matrix`; the model owns everything below `root`.
+ * @typedef {Object} ShipModel
+ * @property {Object} root             THREE.Object3D.
+ * @property {Object[]} wheels         [front left, front right, rear left, rear right], or [] for a model without wheels.
+ *                                     The rig moves `position.y` (suspension), turns `rotation.y` of the front pair (steer)
+ *                                     and spins `children[0]` about its local X.
+ * @property {Object[]} flames         Thruster flame meshes. The rig scales them along local Z and sets their material's `color`.
+ * @property {Object[]} glowMaterials  Unlit emitters (light strips, rims, thruster cores). The rig sets `color` (Limp Mode flicker).
+ * @property {Object[]} bodyMaterials  Lit livery materials. The rig sets `color` on rivals.
+ * @property {(cue: ShipCue, dt: number) => void} [update]  If present, the rig calls it INSTEAD of animating wheels and flames.
+ * @property {() => void} dispose
+ */
+
+/**
+ * @typedef {Object} ShipModelRequest
+ * @property {VehicleType} vehicleType
+ * @property {'player'|'rival'|'ghost'} role
+ * @property {number} body             0xRRGGBB.
+ * @property {number} glow             0xRRGGBB.
+ * @property {PartLoadout|null} loadout  The player's loadout; null for rivals and the ghost.
+ * @property {string} quality          A QualityLevel.
+ */
+
+/** @typedef {(request: ShipModelRequest) => ShipModel|null} ShipModelFactory  Return null to get the stock model. */
 
 /**
  * @param {Partial<PartLoadoutHooks>} [overrides]
@@ -1005,6 +1068,7 @@ export function createPartLoadoutHooks(overrides = {}) {
     getDefaultLoadout: () => ({ parts: {}, liveryId: 'stock', glowId: 'stock' }),
     resolveVehicleSpec: (loadout, base) => ({ ...base }),
     describeLivery: () => ({ body: 0xffffff, glow: 0x22e0ff }),
+    createShipModel: null,
     ...overrides,
   };
 }

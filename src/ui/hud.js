@@ -249,6 +249,11 @@ export function createHud(root, handlers = {}) {
       `speedScale ${race.config.speedScale}   obstacles ${race.obstacles.length} of ${tr.obstacles.length}   crestHops ${race.config.crestHops ? 'on' : 'off'}`,
       `song ${d.song || '-'}   pad ${d.padId || '-'}   storage ${d.storage || '-'}`,
     ];
+    if (d.render) {
+      const r = d.render, m = d.memory || {};
+      lines.push(`quality ${r.quality}   pixel ratio ${r.pixelRatio.toFixed(3)}   msaa ${r.samples}   ${r.width}x${r.height}   calls ${r.calls}   triangles ${r.triangles}`
+        + `   geometries ${m.geometries ?? '-'}   textures ${m.textures ?? '-'}   programs ${m.programs ?? '-'}`);
+    }
     setText(debugEl, lines.join('\n'));
   }
 
