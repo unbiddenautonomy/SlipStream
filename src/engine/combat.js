@@ -11,10 +11,13 @@ import { mulberry32, hash32, weightedIndex, clamp } from './prng.js';
 import { frameIdx, sample } from './carPhysics.js';
 import { nextRowAfter, rowAfter, blockedIntervals } from './obstacles.js';
 import { resetFlow, enterLimp, onRoad } from './flowEnergy.js';
+import { jetRowHit, jetHazardHit } from './jetElements.js';
+import { deckHeight } from './jetPhysics.js';
 import { TUNING } from './tuning.js';
 
 const H = TUNING.hit, CB = TUNING.combat, E = TUNING.energy, C = TUNING.car, EV = RACE_EVENTS;
 const BOLT = CB.BOLT, SEEKER = CB.SEEKER, MINE = CB.MINE;
+const J = TUNING.jet, COS_SEEKER = Math.cos(J.SEEKER_CONE), COS_AIM = Math.cos(J.AIM_CONE);
 /** Seed stream of the weapon grants (the plan names `grantRng` but not its seed). */
 const GRANT_STREAM = 0x4752414e;
 
@@ -53,6 +56,9 @@ export function applyHeavyHit(race, racer, kind, attackerId = -1) {
 const newProjectile = () => ({
   active: false, kind: '', ownerId: -1, s: 0, x: 0, speed: 0, life: 0, armTimer: 0, targetId: -1, branch: 0, ownerImmune: 0,
   nextRowK: -1, nextRowS: Infinity, born: 0,
+  // contract set 5, jet races only (0 in a car race): height above the centreline, sideways and vertical speed, and the
+  // next plane of the air
+  y: 0, vx: 0, vy: 0, nextPlaneK: -1, nextPlaneS: Infinity,
 });
 
 /** The race's projectile pool and grant stream. Called once by createRace. */
@@ -89,10 +95,47 @@ function spawn(race, p, kind, ownerId, s, x, speed, life) {
   p.active = true; p.kind = kind; p.ownerId = ownerId; p.s = s; p.x = x; p.speed = speed; p.life = life;
   p.armTimer = 0; p.targetId = -1; p.branch = race.racers[ownerId].branch; p.ownerImmune = 0;
   p.nextRowK = -1; p.nextRowS = Infinity; p.born = ++race.combat.born;
+  p.y = 0; p.vx = 0; p.vy = 0; p.nextPlaneK = -1; p.nextPlaneS = Infinity;
 }
 
-/** Nearest in-play, unfinished racer with 0 < ahead <= range, or -1. */
+/**
+ * Jet races: the in-play, unfinished racer nearest ahead of racer `id` within `range` metres and inside the cone
+ * around its flight direction whose half-angle has the cosine `cosCone`, or -1. Track space: the vector to a rival is
+ * (arc distance ahead, dx, dy), the flight direction is (cos g cos psi, cos g sin psi, sin g).
+ */
+export function jetAim(race, id, range, cosCone) {
+  const { racers, aux } = race, L = race.tk.L, c = racers[id], a = aux[id];
+  const cg = Math.cos(a.jet.gamma), ns = cg * Math.cos(a.psiV), nx = cg * Math.sin(a.psiV), ny = Math.sin(a.jet.gamma);
+  let best = -1, dBest = Infinity;
+  for (let j = 0; j < racers.length; j++) {
+    const o = racers[j];
+    if (j === id || o.respawnTimer > 0 || o.finished || o.isGhost) continue;
+    const d = (((aux[j].s - a.s) % L) + L) % L;
+    if (!(d > 0 && d <= range && d < dBest)) continue;
+    const dx = o.x - c.x, dy = o.y - c.y;
+    if (d * ns + dx * nx + dy * ny >= cosCone * Math.sqrt(d * d + dx * dx + dy * dy)) { best = j; dBest = d; }
+  }
+  return best;
+}
+
+/** Jet races: give a fresh projectile its height and, for a bolt, its direction (along the nose, or at an aimed rival). */
+function launchJet(race, p, racer) {
+  p.y = racer.y;
+  if (p.kind === 'SHOCK_MINE') return;                                 // a mine hangs where it was dropped
+  const r = nextRowAfter(race.jetElements.cursor, p.s); p.nextPlaneK = r.k; p.nextPlaneS = r.s;
+  if (p.kind !== 'PLASMA_BOLT') return;
+  const k = p.speed / Math.max(racer.speed, 1);
+  p.vx = racer.vx * k; p.vy = racer.vy * k;
+  const t = jetAim(race, racer.id, J.AIM_RANGE, COS_AIM);
+  if (t >= 0) {
+    const o = race.racers[t], d = along(race.tk.L, p.s, race.aux[t].s);
+    if (d > 1) { const tHit = d / Math.max(p.speed - o.speed, 10); p.vx = (o.x + o.vx * tHit - p.x) / tHit; p.vy = (o.y + o.vy * tHit - p.y) / tHit; }
+  }
+}
+
+/** Nearest in-play, unfinished racer with 0 < ahead <= range, or -1. A jet race: within SEEKER_RANGE and SEEKER_CONE. */
 export function seekerTarget(race, id, range = SEEKER.RANGE) {
+  if (race.jetRace) return jetAim(race, id, J.SEEKER_RANGE, COS_SEEKER);
   const { racers, aux } = race, L = race.tk.L, s = aux[id].s;
   let best = -1, dBest = Infinity;
   for (let j = 0; j < racers.length; j++) {
@@ -111,13 +154,14 @@ export function fire(race, racer) {
   if (w === 'AEGIS_SHIELD') {
     racer.aegisTimer = CB.AEGIS_TIME;
   } else {
-    if (w === 'SHOCK_MINE' && !onRoad(racer, a)) return false;        // not in a ramp jump or a fall
+    if (w === 'SHOCK_MINE' && !a.jet && !onRoad(racer, a)) return false;   // a car: not in a ramp jump or a fall
     const p = slot(race);
     if (!p) return false;                                              // the pool is full of bolts and seekers
     if (w === 'PLASMA_BOLT') spawn(race, p, w, racer.id, a.s + BOLT.SPAWN, racer.x, racer.speed + BOLT.SPEED, BOLT.LIFE);
     else if (w === 'SEEKER_MISSILE') { spawn(race, p, w, racer.id, a.s + SEEKER.SPAWN, racer.x, racer.speed + SEEKER.SPEED, SEEKER.LIFE); p.targetId = seekerTarget(race, racer.id); }
     else { spawn(race, p, w, racer.id, a.s - MINE.DROP, racer.x, 0, MINE.LIFE); p.armTimer = MINE.ARM; p.ownerImmune = MINE.OWNER_IMMUNE; }
     if (w !== 'SHOCK_MINE') { const r = nextRowAfter(race.tk, p.s); p.nextRowK = r.k; p.nextRowS = r.s; }
+    if (race.jetRace) launchJet(race, p, racer);
   }
   racer.heldWeapon = null;
   race.env.emit(EV.WEAPON_FIRE, racer.id, 0, w, -1);
@@ -137,6 +181,18 @@ function keepOnRoad(tk, p) {
   } else { hi = W / 2 - half; lo = -hi; }
   if (p.x < lo) p.x = lo; else if (p.x > hi) p.x = hi;
 }
+
+/**
+ * Jet races: a projectile moves through the corridor. Returns false when it has left it (the deck, the canopy of a
+ * tunnel, the side walls, the ceiling) and is spent.
+ */
+function keepInCorridor(tk, p) {
+  const q = p.s / tk.ds, i = frameIdx(tk, p.s), f = tk.track.frames[i], jt = tk.jet;
+  if (Math.abs(p.x) > sample(jt.xs, q) + J.SIDE_MARGIN || p.y > sample(jt.yh, q) + (J.HARD_UP - J.Y_MAX)) return false;
+  if (f.isGap) return p.y > J.HARD_DOWN;
+  return p.y - J.PROJ_HALF > deckHeight(f.profileType, sample(tk.W, q), sample(tk.blend, q), p.x, sample(tk.lift, q));
+}
+const NEAR = { d: 0, kind: '' };
 
 const iv = [0, 0, 0, 0];
 /** The obstacle of a row that blocks a line of half-width `half` at x and time, or null (the car's row test, 05 §5.6). */
@@ -179,7 +235,7 @@ export function step(race, inputs, dt) {
     }
   }
   // 3. projectiles, in pool order
-  const pool = race.projectiles;
+  const pool = race.projectiles, jetRace = race.jetRace, el = race.jetElements;
   for (let k = 0; k < pool.length; k++) {
     const p = pool[k];
     if (!p.active) continue;
@@ -191,15 +247,30 @@ export function step(race, inputs, dt) {
       p.s += p.speed * dt;
       if (p.kind === 'SEEKER_MISSILE' && p.targetId >= 0) {
         const t = racers[p.targetId];
-        if (t.respawnTimer === 0) p.x += clamp(t.x - p.x, -SEEKER.HOMING * dt, SEEKER.HOMING * dt);
+        if (t.respawnTimer === 0) {
+          p.x += clamp(t.x - p.x, -SEEKER.HOMING * dt, SEEKER.HOMING * dt);
+          if (jetRace) p.y += clamp(t.y - p.y, -SEEKER.HOMING * dt, SEEKER.HOMING * dt);
+        }
+      }
+      if (jetRace) { p.x += p.vx * dt; p.y += p.vy * dt; }
+    }
+    if (!jetRace) keepOnRoad(tk, p);
+    else if (p.kind !== 'SHOCK_MINE') {
+      if (!keepInCorridor(tk, p)) { p.active = false; continue; }
+      // a plane of the air stops a bolt or a seeker that flies into its hazard
+      if (p.nextPlaneK >= 0 && p.s >= p.nextPlaneS) {
+        const pl = el.planes[p.nextPlaneK];
+        const nx = rowAfter(el.cursor, p.nextPlaneK, p.nextPlaneS); p.nextPlaneK = nx.k; p.nextPlaneS = nx.s;
+        if (pl.hazard && jetHazardHit(pl.hazard, tk.jet.xs[pl.i], time, p.x, p.y, CB.BLOCK_HALF, J.PROJ_HALF, NEAR)) {
+          env.emit(EV.PROJECTILE_BLOCK, p.ownerId, -1 - pl.hazard.id, p.kind, -1); p.active = false; continue;   // value < 0: aerial hazard -1 - value
+        }
       }
     }
-    keepOnRoad(tk, p);
     // obstacle rows stop bolts and seekers, before any racer is tested
     if (p.kind !== 'SHOCK_MINE' && p.nextRowK >= 0 && p.s >= p.nextRowS) {
       const row = tk.rows[p.nextRowK];
       const nx = rowAfter(tk, p.nextRowK, p.nextRowS); p.nextRowK = nx.k; p.nextRowS = nx.s;
-      const block = rowBlocker(row, p.x, time, CB.BLOCK_HALF);
+      const block = jetRace ? jetRowHit(row, time, p.x, p.y, CB.BLOCK_HALF, J.PROJ_HALF, NEAR) : rowBlocker(row, p.x, time, CB.BLOCK_HALF);
       if (block) { env.emit(EV.PROJECTILE_BLOCK, p.ownerId, block.id, p.kind, -1); p.active = false; continue; }
     }
     // racers
@@ -211,8 +282,10 @@ export function step(race, inputs, dt) {
       if (r.respawnTimer > 0 || r.finished || r.isGhost) continue;
       if (i === p.ownerId && (p.kind !== 'SHOCK_MINE' || p.ownerImmune > 0)) continue;
       if (p.branch && r.branch && p.branch !== r.branch) continue;
-      if (Math.abs(along(L, p.s, aux[i].s)) < reachAlong && Math.abs(r.x - p.x) < reachAcross) {
-        applyHeavyHit(race, r, p.kind, p.ownerId);
+      if (Math.abs(along(L, p.s, aux[i].s)) < reachAlong && Math.abs(r.x - p.x) < reachAcross && (!jetRace || Math.abs(r.y - p.y) < J.HIT_UP)) {
+        // a jet in a barrel roll deflects bolts and seekers
+        if (r.barrelTimer > 0 && p.kind !== 'SHOCK_MINE') env.emit(EV.DEFLECT, i, 0, p.kind, p.ownerId);
+        else applyHeavyHit(race, r, p.kind, p.ownerId);
         p.active = false;
         break;
       }

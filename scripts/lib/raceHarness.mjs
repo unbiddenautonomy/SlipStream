@@ -8,11 +8,14 @@ import { RACE_EVENTS, OBSTACLE_KINDS, FIXED_DT, DEFAULT_CAR_SPEC, createRaceConf
 import { MIN_SPACING, O } from '../../src/engine/obstacles.js';
 import { hashStep } from '../../src/engine/prng.js';
 import { createRace } from '../../src/engine/race.js';
+import { TUNING } from '../../src/engine/tuning.js';
 
 const EVENT_INDEX = new Map(Object.values(RACE_EVENTS).map((t, i) => [t, i]));
 const NO_WEAPONS_IN_SPEED = new Set(['weapon_pickup', 'weapon_fire', 'absorb', 'shield_block', 'projectile_block']);
 const AFTER_GO_ONLY = new Set(['pad', 'hit', 'weapon_pickup', 'weapon_fire', 'absorb']);
 const OBSTACLE_KIND = new Set(OBSTACLE_KINDS);
+const JET_ONLY = new Set(['barrel_roll', 'deflect', 'ring', 'boundary']);   // Stage 4: a car race never emits these
+const J = TUNING.jet;
 const TIME_LIMIT_PER_LAP = 140;
 
 /**
@@ -61,6 +64,7 @@ export function runRace(track, opts = {}) {
       if (e.racerId >= 0 && finishedBefore[e.racerId]) fail(`${e.type} for finished racer ${e.racerId}`);
     }
     if (mode === 'speed' && NO_WEAPONS_IN_SPEED.has(e.type)) fail(`${e.type} in Speed mode`);
+    if (!race.jetRace && (JET_ONLY.has(e.type) || (e.type === 'boost' && (e.detail === 'vortex' || e.detail === 'ring')))) fail(`${k} in a car race`);
     switch (e.type) {
       case 'wreck':
         if (e.detail === 'gap' || e.detail === 'abyss') st.falls++;
@@ -78,7 +82,7 @@ export function runRace(track, opts = {}) {
       case 'shield_block': st.shieldBlocks++; break;
       case 'projectile_block':
         st.projectileBlocks++;
-        if (!(e.racerId >= 0 && e.racerId < n) || !race.obstacles.some((o) => o.id === e.value) || !(e.detail === 'PLASMA_BOLT' || e.detail === 'SEEKER_MISSILE')) fail(`malformed projectile_block ${JSON.stringify(e)}`);
+        if (!(e.racerId >= 0 && e.racerId < n) || !(e.value >= 0 ? race.obstacles.some((o) => o.id === e.value) : !!race.jetElements && race.jetElements.hazards.some((h) => h.id === -1 - e.value)) || !(e.detail === 'PLASMA_BOLT' || e.detail === 'SEEKER_MISSILE')) fail(`malformed projectile_block ${JSON.stringify(e)}`);
         break;
       case 'weapon_fire': st.fired[e.detail] = (st.fired[e.detail] || 0) + 1; break;
       case 'weapon_pickup': st.pickups++; break;
@@ -101,6 +105,10 @@ export function runRace(track, opts = {}) {
       if (!(Number.isFinite(r.t) && Number.isFinite(r.x) && Number.isFinite(r.y) && Number.isFinite(r.speed) && Number.isFinite(r.capacitor))) fail(`racer ${i}: non-finite state`);
       if (!(r.capacitor >= 0 && r.capacitor <= spec.capacitorMax)) fail(`racer ${i}: capacitor ${r.capacitor}`);
       if (!(Number.isInteger(r.flowMultiplier) && r.flowMultiplier >= 1 && r.flowMultiplier <= 5)) fail(`racer ${i}: flowMultiplier ${r.flowMultiplier}`);
+      if (race.jetRace) {
+        if (!(r.y >= J.HARD_DOWN - 0.5 && r.y <= J.HARD_UP + 0.5)) fail(`racer ${i}: jet height ${r.y}`);
+        if (!(r.barrelTimer >= 0 && r.barrelTimer <= J.ROLL_TIME + 1e-9 && r.barrelCooldown >= 0 && r.barrelCooldown <= J.ROLL_COOLDOWN + 1e-9 && r.boundary >= 0)) fail(`racer ${i}: roll or boundary state out of range`);
+      } else if (r.barrelTimer !== 0 || r.barrelCooldown !== 0 || r.boundary !== 0) fail(`racer ${i}: a car carries jet state`);
       if (r.rank >= 1 && r.rank <= n) ranks[r.rank - 1]++;
       if (r.progress < progress[i]) fail(`racer ${i}: progress went from ${progress[i]} to ${r.progress}`);
       progress[i] = r.progress;
@@ -120,6 +128,7 @@ export function runRace(track, opts = {}) {
         st.hash = hashStep(st.hash, Math.round(r.t * 1e6)); st.hash = hashStep(st.hash, Math.round(r.x * 1000));
         st.hash = hashStep(st.hash, Math.round(r.speed * 1000)); st.hash = hashStep(st.hash, Math.round(r.capacitor * 100));
         st.hash = hashStep(st.hash, r.flowMultiplier); st.hash = hashStep(st.hash, r.lap); st.hash = hashStep(st.hash, r.rank);
+        if (r.vehicleType === 'jet') st.hash = hashStep(st.hash, Math.round(r.y * 1000));
       }
     }
   }

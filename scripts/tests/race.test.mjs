@@ -395,9 +395,9 @@ test('speed scale: race.obstacles is a strict subset at 1.25 on arctic_overdrive
 test('createRace rejects an invalid player spec and an unknown solver type at step time', () => {
   assert.throws(() => makeRace(novice(), { playerSpec: createVehicleSpec({ mass: 10 }) }), /player spec/);
   const race = makeRace(novice(), { aiCount: 0 });
-  race.racers[0].vehicleType = 'jet';
+  race.racers[0].vehicleType = 'hovercraft';
   toGo(race);
-  assert.throws(() => race.step(null), /no solver registered for 'jet'/);
+  assert.throws(() => race.step(null), /no solver registered for 'hovercraft'/);
 });
 
 // ------------------------------------------------------------------------------------------------ contract set 4

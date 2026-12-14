@@ -5,8 +5,8 @@
 // code: everything that happened is in race.events, drained by the caller.
 
 import {
-  RACE_EVENTS, RACER_COUNT, FIXED_DT, createRacerState, createInputState, createVehicleSpec, validateVehicleSpec,
-  completeVehicleSpec, createRaceEvent, wrap01,
+  RACE_EVENTS, RACER_COUNT, FIXED_DT, createRacerState, createInputState, createVehicleSpec, createJetSpec,
+  validateVehicleSpec, completeVehicleSpec, createRaceEvent, wrap01,
 } from '../contracts.js';
 import { mulberry32, hash32, randInt } from './prng.js';
 import { carSolver, prepTrack, frameIdx } from './carPhysics.js';
@@ -15,9 +15,11 @@ import { pre, post, slipstream, addFlow, resetFlow, launchRev, launchGrade, appl
 import { applyHeavyHit, createCombat, grant, step as combatStep, threatDistance } from './combat.js';
 import { createGhost, ghostStep } from './ghost.js';
 import { create as aiCreate, drive as aiDriveRacer } from './ai.js';
+import { jetSolver, createJetAux, prepJet, resetJet, jetBumps } from './jetPhysics.js';
+import { planJetElements, jetElementsStep, initJetPlanes } from './jetElements.js';
 import { TUNING } from './tuning.js';
 
-const R = TUNING.race, BU = TUNING.bump, HT = TUNING.hit, FL = TUNING.flow, C = TUNING.car;
+const R = TUNING.race, BU = TUNING.bump, HT = TUNING.hit, FL = TUNING.flow, C = TUNING.car, J = TUNING.jet;
 const EV = RACE_EVENTS;
 const SPEED_SCALE_RANGE = [0.8, 1.5];
 
@@ -43,6 +45,8 @@ export function createAux(spec) {
     respawnS: 0, respawnX: 0, maxProgress: -Infinity, lastCrossTime: 0, bumpCooldown: new Float32Array(RACER_COUNT),
     // ai
     ai: null,
+    // the private flight state of a jet (Stage 4); null for a car
+    jet: spec.type === 'jet' ? createJetAux() : null,
   };
 }
 
@@ -68,11 +72,15 @@ export function createRace(track, config, options = {}) {
   const n = 1 + config.aiCount;
   if (!(Number.isInteger(config.aiCount) && config.aiCount >= 0 && n <= RACER_COUNT)) throw new Error(`createRace: aiCount ${config.aiCount} is outside 0 to 7`);
   const dt = FIXED_DT, L = track.length, T0 = -(R.GRID_HOLD + R.COUNTDOWN);
+  // contract set 5: a race has one vehicle class, the player's; a jet course takes jets only
+  const jetRace = config.playerSpec.type === 'jet';
+  if (!jetRace && track.recipe && track.recipe.vehicle === 'jet') throw new Error('createRace: a jet course needs a jet race');
   const specs = [config.playerSpec];
   for (let id = 1; id < n; id++) {
-    const given = config.rivalSpecs ? config.rivalSpecs[id - 1] : null;       // contract set 4: a missing entry is the default car
+    const given = config.rivalSpecs ? config.rivalSpecs[id - 1] : null;       // contract set 4: a missing entry is the default of the class
     if (given) { const bad = validateVehicleSpec(given); if (bad.length) throw new Error(`createRace: invalid spec of racer ${id}: ${bad.join('; ')}`); }
-    specs.push(given || createVehicleSpec());
+    if (given && given.type !== config.playerSpec.type) throw new Error(`createRace: racer ${id} is a '${given.type}' in a '${config.playerSpec.type}' race`);
+    specs.push(given || (jetRace ? createJetSpec() : createVehicleSpec()));
   }
 
   // row spacing for the design speed of this race
@@ -82,6 +90,7 @@ export function createRace(track, config, options = {}) {
   const minSpacing = Math.max(MIN_SPACING, O.REACTION_TIME * designSpeed);
   const tk = prepTrack(track, minSpacing);
   for (const row of tk.rows) row.byLane = row.defs.slice().sort((a, b) => a.lane - b.lane || a.id - b.id);
+  const jetElements = jetRace ? planJetElements(track, tk.rows, prepJet(tk), minSpacing) : null;
 
   // grid: the player in slot 7, the rivals shuffled into slots 0, 1, 2, ...
   const raceRng = mulberry32(hash32(track.recipe ? track.recipe.seed : 0, config.raceSeed, 0x52414345));
@@ -96,12 +105,14 @@ export function createRace(track, config, options = {}) {
     const slot = track.grid[slotOf[id]], row = slot.index >> 1;
     a.s = -(R.GRID_S0 + R.GRID_ROW * row); a.lastGroundS = a.s; a.maxProgress = a.s / L;
     state.x = slot.x; state.t = wrap01(a.s / L); state.capacitor = specs[id].capacitorMax; state.progress = a.maxProgress;
+    if (jetRace) resetJet(state, a, J.GRID_Y);
     racers.push(state); aux.push(a); inputs.push(createInputState());
   }
 
   const events = [];
   const race = {
     track, config, tk, racers, aux, events, designSpeed,
+    jetRace, jetElements,                                // Stage 4: the rings and aerial hazards of a jet race, else null
     obstacles: activeObstacles(track, minSpacing),
     phase: 'grid', stepIndex: 0, time: T0, results: null, ghost: null, projectiles: [],
     playerAutopilot: !!options.playerAutopilot,
@@ -114,15 +125,15 @@ export function createRace(track, config, options = {}) {
   race.env = env;
   createCombat(race);                                  // race.projectiles (never used in Speed mode) and the grant stream
   if (config.mode === 'combat') env.grantWeapon = (state) => grant(race, state);
-  race.ghost = createGhost(config.ghostEnabled ? options.ghost || null : null);   // recorder; player when a ghost is given
+  race.ghost = createGhost(config.ghostEnabled ? options.ghost || null : null, config.playerSpec.type);   // recorder; player when a ghost is given
   race.threatDistance = (id) => threatDistance(race, id);
 
-  const solvers = { car: carSolver };
+  const solvers = { car: carSolver, jet: jetSolver };
   const sPrev = new Float64Array(n), rankOrder = []; for (let id = 0; id < n; id++) rankOrder.push(id);
 
   // ---------------------------------------------------------------------------------------------- obstacle rows
   const initRows = (id) => { const r = nextRowAfter(tk, aux[id].s); aux[id].nextRowK = r.k; aux[id].nextRowS = r.s; };
-  for (let id = 0; id < n; id++) initRows(id);
+  for (let id = 0; id < n; id++) { initRows(id); if (jetRace) initJetPlanes(race, id); }
 
   // ---------------------------------------------------------------------------------------------- wreck and respawn
   /** The gap a fall at or just after arc position s belongs to: { g, s0 } with s0 the unwrapped start of its lap, or null. */
@@ -161,7 +172,8 @@ export function createRace(track, config, options = {}) {
     const f = track.frames[frameIdx(tk, s)];
     let x = 0;
     if (detail !== 'abyss' && f.profileType === 'split') x = (racer.branch || (racer.x >= 0 ? 1 : -1)) * f.splitOffset;
-    if (!f.hasRails) x = 0;
+    if (!f.hasRails || a.jet) x = 0;
+    if (a.jet) resetJet(racer, a, Math.min(J.RESPAWN_Y, tk.jet.yh[frameIdx(tk, s)] - J.TUBE_CLEAR));   // the drone holds a jet at its release height
     a.respawnS = s; a.respawnX = x;
     racer.t = wrap01(s / L); racer.x = x;            // public: where the drone holds the car until it is back in play
   }
@@ -263,6 +275,7 @@ export function createRace(track, config, options = {}) {
     c.capacitor = Math.max(c.capacitor, R.RESPAWN_MIN_CHARGE);
     c.t = wrap01(a.s / L); c.vx = 0; c.branch = 0; a.lastGroundS = a.s;
     initRows(id);
+    if (a.jet) { resetJet(c, a, c.y); initJetPlanes(race, id); }
     emit(EV.RESPAWN, id, 0, '', -1);
   }
 
@@ -336,8 +349,8 @@ export function createRace(track, config, options = {}) {
     }
     // 5. slipstream ; 6. bumps ; 7. obstacle rows ; 8. combat (Combat mode only)
     slipstream(racers, aux, env, dt);
-    bumps();
-    obstacleRows();
+    if (jetRace) { jetBumps(race, dt); jetElementsStep(race, applyHeavyHit); }
+    else { bumps(); obstacleRows(); }
     if (config.mode === 'combat') combatStep(race, inputs, dt);
     // 9. laps, finish, respawn timers
     for (let id = 0; id < n; id++) { if (racers[id].respawnTimer === 0) laps(id, timePrev); else { if (!racers[id].finished) racers[id].totalTime = Math.max(0, time); } respawnTick(id); }

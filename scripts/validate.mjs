@@ -25,6 +25,7 @@ import { createArtAccumulator, measureObstacles, measureLandmarks, measureSigns,
 import { surfaceSteps } from './lib/synthTracks.mjs';
 import { garageCheck, balanceCheck } from './lib/garageChecks.mjs';
 import { carsCheck } from './lib/carChecks.mjs';
+import { jetsCheck } from './lib/jetChecks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Limits. Every limit lives here, so a changed limit is visible in a diff.
@@ -135,6 +136,14 @@ export const LIMITS = Object.freeze({
     trisHigh: 42000, trisLow: 18000, meshes: 24,                         // soft (reference 39,108, 16,674; 23)
     kitTrisHigh: 230000, kitTrisLow: 95000,                              // soft (reference 212,020, 87,316)
   },
+  jets: {                       // Stage 4: jet courses, corridor, ring and hazard plans, held-stick flights, all-AI jet races
+    courses: 30, ringsMin: 4,   // hard
+    scales: [1, 1.25, 1.5, 2],  // the speed classes: a plan is made and judged at each spacing floor
+    sampleEvery: 4, stickSeconds: 60,          // every 4th circuit (all with --full) and every jet course
+    laps: 2, aiCount: 7, aiSkill: 0.6, raceSeed: 1,
+    corridorWrecks: 0, outsidePerLap: 0.1, bumpsPerLap: 1.5, hitsPerLap: 0.25, ringsPerLap: 4,   // soft
+    lapCircuits: [48, 60], lapCourses: [58, 76], vMax: 185, deflectPct: [5, 30],                  // soft
+  },
   balance: {                    // Stage 3, --balance: time trials and pack races of every build (prompt section 8.3)
     trackEvery: 3, trialLaps: 3,              // 40 tracks, laps 2 and 3 timed
     falls: 0, wallSeconds: 6, spreadMax: 3.0, fastestMin: -3.0, slowestMax: 0.75, slotGapMax: 1.0,   // soft
@@ -146,8 +155,10 @@ export const LIMITS = Object.freeze({
   // engine and are not promised to across engines: a fingerprint is hard on a major that has a row and a report on any
   // other. A row changes only in a commit whose purpose is to change how default cars drive, and that commit says so.
   physics: {
-    22: { laps: 0xb6503688, speed: 0xc1fa889b, combat: 0x15d02e75, fast: 0xf981d37b },
-    24: { laps: 0xb6503688, speed: 0xc1fa889b, combat: 0x15d02e75, fast: 0xf981d37b },
+    22: { laps: 0xb6503688, speed: 0xc1fa889b, combat: 0x15d02e75, fast: 0xf981d37b,
+      jetSpeed: 0x6e7c8ee2, jetCombat: 0x3e0083e7, jetCourseSpeed: 0xe120d453, jetCourseCombat: 0x47dca346 },
+    24: { laps: 0xb6503688, speed: 0xc1fa889b, combat: 0x15d02e75, fast: 0xf981d37b,
+      jetSpeed: 0x6e7c8ee2, jetCombat: 0x3e0083e7, jetCourseSpeed: 0xe120d453, jetCourseCombat: 0x47dca346 },
   },
 });
 
@@ -692,6 +703,7 @@ register('art', () => {
 // ---------------------------------------------------------------------------------------------------------------
 register('garage', () => garageCheck({ tracks: catalogTracks(), limits: LIMITS.garage, metric }));
 register('cars', () => carsCheck({ limits: LIMITS.cars, metric }));
+register('jets', () => jetsCheck({ tracks: catalogTracks(), limits: LIMITS.jets, metric, print: printMetric, flags: ctx.flags }));
 register('balance', () => balanceCheck({ tracks: catalogTracks(), limits: LIMITS.balance, metric }), { optIn: 'balance' });
 
 // ---------------------------------------------------------------------------------------------------------------

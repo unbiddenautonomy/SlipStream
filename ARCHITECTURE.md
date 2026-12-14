@@ -233,7 +233,62 @@ main.js
 **Left ready for Stages 4 and 5.** `resolveVehicleSpec` returns a non-car base unchanged and `createShipModel` returns `null` for `vehicleType !== 'car'` (the rig falls back to its stock model); the garage UI is built from `SLOTS` and `partsOf` and never names a part. Every card asks `isUnlocked(kind, id)` (`'part'`, `'livery'`, `'glow'`); `sanitizeLoadout(raw, isUnlocked)` replaces a locked item with its slot's starter and `STARTER` items are never locked; a locked card previews, does not fit, and reports `onAction('locked', id)`. A build is a `PartLoadout` with `toStored` / `fromStored` as its one serial form; `race.config.loadouts[0]` travels with the race and the ghost record. The garage scene is a plain scene and camera pair rendered through the pipeline (photo mode).
 
 ### Stage 4 — Jet flight
-`src/engine/jetPhysics.js`, `src/render/jetRig.js`, `src/engine/jetElements.js`, `src/tracks/jetCourses.js`.
+
+A second vehicle class, `vehicleType: 'jet'`, next to the car. Cars stay the primary vehicle: `carPhysics.js` is unchanged since Stage 3 and the four car fingerprints prove it.
+
+| File | What it does |
+|---|---|
+| `src/engine/jetPhysics.js` | `prepJet(tk)` (the corridor), `deckHeight` and `canopy` (the solid surfaces), `jetSolver` (registered as `jet`), `jetBumps`, `resetJet`, `createJetAux`, `jetToWorld`. |
+| `src/engine/jetElements.js` | `planJetElements` (rings and aerial hazards), `validateJetElements` (their fairness), `aerialBox`, `jetHazardHit`, `jetRowHit`, `jetElementsStep` (the per-step crossings). |
+| `src/engine/jetAi.js` | `prepJetAi` (line, cruise height, speed profile) and `jetDrive` (the stick, every step), called from `ai.js`. |
+| `src/tracks/jetCourses.js` | The six jet chunks, `buildJetCourse`, `jetSequenceIssues`, the 30 Jet-Extreme recipes and `buildCourse`. |
+| `src/engine/race.js`, `flowEnergy.js`, `combat.js`, `ai.js` | Jet branches, each guarded by `race.jetRace` or `aux.jet` (see the invariants). |
+| `src/engine/trackGrammar.js` | `finalize(recipe, attempt, chain, ret, ext)` exported; without `ext` it computes exactly what it did. |
+| `src/engine/ghost.js` | A jet's roll in five free flag bits (11 to 15); `createGhost(record, vehicleType)`. |
+| `src/tracks/catalog.js` | `recordKey(recipe, vehicleType)`. |
+| `src/ui/input.js` | Roll keys (`Z`, `X`, pad stick presses), the double tap of a steer key, `setDoubleTap`. |
+| `scripts/lib/jetChecks.mjs`, `scripts/golden/jetCourses.v1.json` | The `jets` check and the fixture of the 30 courses. |
+
+The render and interface files of Stage 4 (`jetRig.js`, `jetElementSkins.js`, the jet branches of `shipRig`, `cameraRig`, `worldScene`, `hud`, `audio`, `trackStudio`, `main.js`) are listed here as they land.
+
+#### The plain frame
+A car's `(t, x, y)` follows the road surface (`trackToWorld` bends `x` around a halfpipe or a tube). A jet's does not:
+
+```
+world(t, x, y) = P(t) + x · B(t) + y · N(t)        jetToWorld(track, t, x, y, out, frame)
+```
+
+with `P`, `B` (to the right) and `N` (up from the deck) of the `TrackFrame` at `t`. Every consumer that draws or measures a jet uses `jetToWorld`: the ship rig, both cameras, trails, weapon effects, targeting, shadows, the lock marker. `trackToWorld` for a jet is the bug to look for when a jet is drawn inside a halfpipe wall. `y` is measured along `N` from the deck's centre line, and there is no gravity in this frame: a jet with a centred stick holds its height above the track through loops, shafts and inverted pieces.
+
+#### One vehicle class per race
+The class of a race is `config.playerSpec.type`. In a jet race every racer is a jet (`createJetSpec()` when `rivalSpecs` gives none); a racer of the other class throws `createRace: racer <id> is a '<type>' in a '<type>' race`, and a car race on a jet course throws `a jet course needs a jet race`. `createRace` adds `race.jetRace` (boolean) and `race.jetElements` (the ring and hazard plan, or `null`); `race.aux[id].jet` is a jet's private state and `null` for a car. There is no mixed grid: a car and a jet share no collision model, racing line, obstacle set or fair lap time. A jet race's design speed is `speedScale · 110`, so its row spacing floor is 148.5 m.
+
+#### The corridor and its curvature rule
+`prepJet(tk)` writes `tk.jet = { xs, yh, tube }`: per frame, the soft corridor is `|x| ≤ xs`, `Y_MIN (1.5) ≤ y ≤ yh`, starting from `xs = 0.85 · W` and `yh = 48`.
+
+- **Curvature rule.** A metre flown at `(x, y)` covers `1 / (1 − kL·x − kV·y)` metres of track. The corridor keeps `1 − |kL|·xs − max(0, kV)·yh ≥ 0.5`: first the ceiling comes down (not below 14 m), then the sides come in (not narrower than 9 m). The solver still guards the division at 0.35 outside the soft bounds.
+- **Tubes.** In a tunnel the corridor lies inside the canopy's circle (`canopy(W, blend)`), 1.6 m clear of it and 0.8 m more for the soft bound; `tube[i] = 1`.
+- **No steps.** The corridor narrows ahead of a constriction by at most 0.06 m/m at the sides and 0.16 at the ceiling, and widens behind it by at most 0.12 and 0.32.
+- **Solid surfaces.** `deckHeight(profileType, W, blend, x, lift)` is the surface under plain-frame `x` (a flat road, a halfpipe wall, a tube, or on a vertical fork a ramp between the two decks, `−lift · clamp(x / 3, −1, 1)`). On every frame that is not a gap the jet stays at least `Y_MIN` above it. Over a gap there is no deck, and `Y_MIN` is the corridor's bottom: below it the jet is outside the corridor, and below `HARD_DOWN` it is lost (`wreck` `'gap'`). Elsewhere the deck is the floor: the lower deck of a vertical fork lies up to `splitLift` (7 m) below the centre line and is legal.
+- Outside the soft corridor the jet drains `wallScrapeDrain` (18 %/s), `isScraping` is true, `boundary` rises toward 1 (with a `boundary` event on leaving and on coming back) and the jet is pushed back; a side wall stands `SIDE_MARGIN` further out. Past the hard ceiling it is wrecked (`wreck` `'corridor'`). With the flight assist on (`RaceConfig.flightAssist`, missing or true) the envelope assist limits the climb and dive angle to the room left, read ahead, so the stick alone never takes the jet out of the top or the bottom.
+
+The barrel roll (0.45 s, 12 % charge, 1.8 s cooldown from its start, never when it would empty the Capacitor) side-steps the jet 5 m, deflects bolts and seekers that reach it (`deflect`; an Aegis Shield is not consumed), and ends with the Vortex burst (`boost` `'vortex'`). A car never rolls: the car solver does not read `input.roll`, and the race harness fails any car race with a jet event or a non-zero jet field.
+
+#### The element plan and its fairness rule
+`planJetElements` is a pure function of the track, the race's active rows and its spacing floor `F = max(135 m, 1.35 s · designSpeed)`, on the stream `hash32(recipe.seed, 0x4A455453)`. It returns `{ rings, hazards, planes, cursor }`; `cursor = { rows: planes, L }` lets `nextRowAfter` and `rowAfter` walk the planes like obstacle rows.
+
+- **Aerial hazards** (`AERIAL_KINDS`: `sky_net`, `drone_curtain`, `debris_block`, `shutter`) stand only on open, gap-free frames with the full corridor and `|kL| ≤ 1/140`, from 260 m after to 150 m before the start line, at the tier's spacing, and at least `F` from every active road row and every other hazard plane around the lap: the 1.35 s reaction spacing in three dimensions and across both obstacle sets. The validator checks at 64 moments of each cycle that every hazard leaves a free window at least 10 m wide or 7 m tall.
+- **Road rows** still count for a jet up to their height (`TUNING.jet.OBS_HEIGHT`, `jetRowHit`): the deck is not a safe lane.
+- **Rings** chain through the corridor every 230 to 330 m (110 to 150 m in `inverted_sky_rings`), never in a tunnel, never within 70 m of a hazard, at `y ∈ [8, 38]`, on the inside half of a turn. A pass within 4.6 m gives 15 % charge, a small boost (`boost` `'ring'`) and Flow, and emits `ring`. Rings are not consumed.
+
+#### Jet courses and `buildCourse`
+`src/tracks/jetCourses.js` builds a jet course with the grammar's own machinery, so it is an ordinary `TrackDef`: `buildJetChain` (curated sequence; car chunks from the chunk library, jet chunks from `JET_BUILD`), the grammar's closed-loop Hermite return, then `finalize(…, ext)` with `ext = { ids: JET_CHUNK_IDS, hazardFree, anchorKind }`, accepted by the grammar's gates with the pitch gate at 80° instead of 66°. `buildCourse(recipe)` is `buildJetCourse` for `recipe.vehicle === 'jet'` and `buildTrack` otherwise. The 30 Jet-Extreme recipes (`jet-<theme>-<tier>-0N`) are pinned by `scripts/golden/jetCourses.v1.json`; `node scripts/lib/jetChecks.mjs --write` rewrites it, only in a commit whose purpose is to change the jet courses. `GRAMMAR_VERSION` is unchanged: no chunk table, grammar constant or car track changed.
+
+#### `recordKey`
+`recordKey(recipe, vehicleType)` is `trackKey(recipe)` for a car and `trackKey(recipe) + '-jet'` for a jet. Best laps and ghosts are stored under it, so a jet lap of a car circuit never replaces the car's record and no stored car record moves. A ghost keeps a jet's roll in flag bits 11 to 15 (32 steps of 11.25°); for a car those bits are 0, as in every older recording, so the ghost format version is unchanged.
+
+#### The `jets` check
+`validate --only=jets` (about 40 s): the 30 courses against their fixture; 600 element plans (150 courses at four speed classes) with 0 faults; held-stick flights that must stay in the corridor; 8-jet races on every course in both modes with the harness's jet invariants; and four jet fingerprints (circuits and jet courses, Speed and Combat) next to the four car fingerprints. Soft limits cover time outside the corridor, bumps, hazard hits, rings taken, lap times, top speed and the share of shots a roll deflects.
 
 ### Stage 5 — Progression and sharing
 `src/meta/progression.js`, `cups.js`, `dailyChallenge.js`, `shareCodec.js`, `src/render/photoMode.js`.
@@ -248,7 +303,7 @@ main.js
 | `race.obstacles`, `race.projectiles`, `obstacles.blockedIntervals` | the active obstacle set and live projectiles of a race | Stage 2 skins and combat VFX (in use: `scene.setObstacles(race.obstacles)`; `obstaclePose.obstacleParts` poses from `blockedIntervals`) |
 | `race.designSpeed` (`speedScale ×` fastest `topSpeed`) | obstacle rows thin automatically for faster cars | Stage 3 parts (in use: `RaceConfig.designTopSpeed` from `fastestTopSpeed`), Stage 4 |
 | `PartLoadoutHooks.resolveVehicleSpec` | called by `main.js` before a race | Stage 3 (in use: `raceConfigFor`, with `rivalLoadouts` and `fastestTopSpeed`) |
-| Vehicle solver registry keyed by `vehicleType` | `race.registerSolver` (`car` registered in Stage 1) | Stage 4 registers `jet` |
+| Vehicle solver registry keyed by `vehicleType` | `race.registerSolver` (`car` registered in Stage 1) | Stage 4 (in use: `jet` registered by `race.js`) |
 | `ProgressionHooks` | called by `main.js` from the event drain and by `trackStudio.js` on Approve; the engine never calls a hook | Stage 5 |
 | `TrackRecipe` + `GRAMMAR_VERSION` | deterministic rebuild from a few bytes | Stage 5 share codec, daily seed |
 | `STORAGE_KEYS` | all persistence | Stages 3 and 5 (in use: `STORAGE_KEYS.garage`) |
@@ -270,7 +325,8 @@ main.js
 ## 6. Invariants
 
 - Cars have no roll degree of freedom. `VEHICLE_CAPABILITIES.car.barrelRoll` is `false` and `carPhysics.js` rejects any spec whose `type` is not `car`.
-- Jet mechanics live only in Stage 4 files. Nothing under `carPhysics.js` branches on `vehicleType`.
+- `carPhysics.js` contains no jet code and never reads `input.roll`. Jet branches in shared engine files (`race.js`, `flowEnergy.js`, `combat.js`, `ai.js`) are guarded by `race.jetRace` or `aux.jet` and do not run in a car race. The car fingerprints prove it.
+- One vehicle class per race: a jet race has only jets and a car race only cars; a jet course takes only a jet race.
 - Any change to chunk tables or generator constants bumps `GRAMMAR_VERSION` and regenerates the golden fixture in the same PR. A failing golden check is never fixed by regenerating the fixture alone. The only other way the fixture changes is curation: `npm run curate -- --write`, for the slots named in `CURATED_OVERRIDES`.
 - Generator files follow the arithmetic rule of section 1. `exactHash` fails on every track at once if that rule, or the pinned three.js vector arithmetic, is ever broken.
 - Nothing is retained by the fixed step: typed arrays per track, module-scope scratch vectors, a pooled projectile array, the ghost's double buffer, `out` parameters. `RaceEvent`s are plain objects that `main.js` drains every frame, so a consumer may keep one. `scripts/tests/alloc.test.mjs` runs 10 000 steps of an 8-car Combat race and allows under 1 MB of heap growth.
@@ -296,3 +352,4 @@ main.js
 | 2 (Stage 1, the eight adopted improvements) | `TrackDef.exactHash`; `RaceConfig.crestHops`; `RACE_EVENTS.PROJECTILE_BLOCK` (31st member); event details `jump_launch` `crest` and `jump_land` `hop`; `GAMEPAD_MAP`; `KEYMAP.musicToggle`; `STORAGE_KEYS.curation`. |
 | 4 (Stage 3) | Part (a): seven optional `VehicleSpec` fields neutral at 1 (`highSpeedGrip`, `bankedGrip`, `landingStability`, `landingBoost`, `driftScrub`, `siphonGain`, `padRecharge`), `VEHICLE_SPEC_OPTIONAL_RANGES`, `completeVehicleSpec`; optional `RaceConfig.rivalSpecs`, `loadouts`, `designTopSpeed`. Part (b): `CONTRACT_VERSION` 3; `KEYMAP.garage` (`KeyB`); `STORAGE_KEYS.garage`; `isUnlocked` kinds `livery` and `glow`; optional `PartLoadoutHooks.onLoadoutChanged(spec, loadout)`, `rivalLoadouts`, `fastestTopSpeed`; optional `ShipCue.bank`, `ShipModel.anchors`, `ShipModelRequest.racerId`, `envMap`, `envMapIntensity`. |
 | 3 (Stage 2) | `CONTRACT_VERSION` 2; `QUALITY_LEVELS`; `KEYMAP.qualityCycle` and `themeReset`; `ThemeBuildContext`; `ShipCue`, `ShipModel`, `ShipModelRequest`, `ShipModelFactory`; `PartLoadoutHooks.createShipModel` (optional, default `null`); the stored setting `quality`. |
+| 5 (Stage 4) | `CONTRACT_VERSION` 4; `JET_DIMENSIONS`, `JET_CHUNK_IDS`, `AERIAL_KINDS`; `RACE_EVENTS` `barrel_roll`, `deflect`, `ring`, `boundary` (35 members, the first 31 in their order); event details `boost` `'vortex'` and `'ring'`, `wreck` `'corridor'`, `hit` and `near_miss` with an aerial kind, a negative `projectile_block` value for an aerial hazard; `InputState.roll`; `RacerState.barrelTimer`, `barrelCooldown`, `boundary` (0 for a car); `DEFAULT_JET_SPEC` and `createJetSpec`; optional `TrackRecipe.vehicle` and `RaceConfig.flightAssist`; `KEYMAP.rollLeft` / `rollRight` (`KeyZ`, `KeyX`) and `GAMEPAD_MAP.rollLeft` / `rollRight` (10, 11). |

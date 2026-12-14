@@ -18,9 +18,9 @@ test('enums', () => {
     'countdown_tick', 'go', 'launch_result', 'lap', 'finish', 'boost', 'drift_start', 'drift_tier', 'drift_release', 'drift_cancel',
     'overdrive_on', 'overdrive_off', 'wall_scrape', 'bump', 'hit', 'shield_block', 'limp_enter', 'limp_exit', 'wreck', 'respawn',
     'jump_launch', 'jump_land', 'near_miss', 'flow_up', 'flow_reset', 'pad', 'weapon_pickup', 'weapon_fire', 'absorb', 'slipstream',
-    'projectile_block',
+    'projectile_block', 'barrel_roll', 'deflect', 'ring', 'boundary',
   ]);
-  assert.equal(Object.values(RACE_EVENTS).length, 31);
+  assert.equal(Object.values(RACE_EVENTS).length, 35);
   assert.equal(createRaceConfig().crestHops, true);
   assert.deepEqual(KEYMAP.musicToggle, ['KeyN']);
 });
@@ -29,7 +29,7 @@ test('GAMEPAD_MAP has the 02 section 2.2 entries', () => {
   const plain = JSON.parse(JSON.stringify(GAMEPAD_MAP));
   assert.deepEqual(plain, {
     steerAxis: 0, pitchAxis: 1, steerLeft: [14], steerRight: [15], throttle: 7, brake: 6, airBrake: [0, 5], overdrive: [1, 4],
-    fire: [2], absorb: [3], camera: [12], ghostToggle: [13], respawn: [8], pause: [9],
+    fire: [2], absorb: [3], camera: [12], ghostToggle: [13], respawn: [8], pause: [9], rollLeft: [10], rollRight: [11],
   });
 });
 

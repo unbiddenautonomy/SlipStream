@@ -186,3 +186,31 @@ test('no navigator or no getGamepads: polling does nothing', () => {
   assert.equal(a.padId, null); assert.equal(b.padId, null);
   assert.equal(a.sample(createInputState()).throttle, 0);
 });
+
+test('Stage 4 roll: the roll keys, a double tap of one steer key, pad stick presses; one step each, never from a held turn', () => {
+  const r = rig();
+  r.key('KeyX'); assert.equal(r.sample().roll, 1); assert.equal(r.sample().roll, 0);
+  r.key('KeyX', false); r.key('KeyZ'); assert.equal(r.sample().roll, -1); r.key('KeyZ', false);
+  // two short presses of the same key inside DOUBLE_TAP
+  r.key('KeyA', true, { timeStamp: 1000 }); r.key('KeyA', false, { timeStamp: 1080 });
+  assert.equal(r.sample().roll, 0);
+  r.key('KeyA', true, { timeStamp: 1200 });
+  const s = r.sample(); assert.equal(s.roll, -1); assert.equal(s.steer, -1);
+  assert.equal(r.sample().roll, 0);
+  r.key('KeyA', false, { timeStamp: 1300 });
+  // too slow, two different keys, a key repeat, and a held turn tapped again: no roll
+  r.key('KeyD', true, { timeStamp: 2000 }); r.key('KeyD', false, { timeStamp: 2080 }); r.key('KeyD', true, { timeStamp: 2300 }); assert.equal(r.sample().roll, 0); r.key('KeyD', false, { timeStamp: 2400 });
+  r.key('KeyD', true, { timeStamp: 3000 }); r.key('KeyD', false, { timeStamp: 3050 }); r.key('ArrowRight', true, { timeStamp: 3100 }); assert.equal(r.sample().roll, 0); r.key('ArrowRight', false, { timeStamp: 3900 });
+  r.key('KeyD', true, { timeStamp: 5000 }); r.key('KeyD', true, { timeStamp: 5100, repeat: true }); assert.equal(r.sample().roll, 0);
+  r.key('KeyD', false, { timeStamp: 5600 }); r.key('KeyD', true, { timeStamp: 5700 }); assert.equal(r.sample().roll, 0); r.key('KeyD', false, { timeStamp: 5750 });
+  // the next short pair still works, and the setting turns the double tap off but not the roll keys
+  r.key('ArrowRight', true, { timeStamp: 7000 }); r.key('ArrowRight', false, { timeStamp: 7060 }); r.key('ArrowRight', true, { timeStamp: 7150 }); assert.equal(r.sample().roll, 1); r.key('ArrowRight', false, { timeStamp: 7200 });
+  r.input.setDoubleTap(false);
+  r.key('KeyA', true, { timeStamp: 8000 }); r.key('KeyA', false, { timeStamp: 8060 }); r.key('KeyA', true, { timeStamp: 8150 }); assert.equal(r.sample().roll, 0); r.key('KeyA', false, { timeStamp: 8200 });
+  r.key('KeyZ'); assert.equal(r.sample().roll, -1); r.key('KeyZ', false);
+  // pad: stick presses, edge only
+  const p = pad(); r.nav.pads = [p];
+  press(p, 11); r.input.pollGamepad(); assert.equal(r.sample().roll, 1);
+  r.input.pollGamepad(); assert.equal(r.sample().roll, 0);
+  press(p, 11, 0); press(p, 10); r.input.pollGamepad(); assert.equal(r.sample().roll, -1);
+});

@@ -10,10 +10,12 @@ import { clamp, lerp, mulberry32, hash32 } from './prng.js';
 import { tilt } from './trackProfile.js';
 import { blockedIntervals } from './obstacles.js';
 import { sample, frameIdx, specGrip } from './carPhysics.js';
-import { seekerTarget, threatDistance, rowBlocker } from './combat.js';
+import { seekerTarget, threatDistance, rowBlocker, jetAim } from './combat.js';
+import { prepJetAi, jetDrive } from './jetAi.js';
 import { TUNING } from './tuning.js';
 
-const A = TUNING.ai, C = TUNING.car;
+const A = TUNING.ai, C = TUNING.car, J = TUNING.jet, JA = TUNING.jetAi;
+const COS_AIM = Math.cos(J.AIM_CONE);
 
 // ------------------------------------------------------------------------------------------------ per-rival data
 /**
@@ -285,6 +287,7 @@ export function create(race) {
     let launch = 'none';
     if (rival) { const u = rng(); launch = u < A.LAUNCH.PERFECT_BASE + A.LAUNCH.PERFECT_SKILL * skill ? 'perfect' : u < A.LAUNCH.PERFECT_BASE + A.LAUNCH.GOOD + A.LAUNCH.PERFECT_SKILL * skill ? 'good' : 'none'; }
     const data = prepAi(tk, pace, a.spec, branchPref, lineBias, config.speedScale);
+    if (a.jet) { Object.assign(data, prepJetAi(tk, pace, a.spec, lineBias, config.speedScale)); data.planeS = -Infinity; data.missAir = false; data.threat = false; data.dodge = false; }
     data.skill = skill; data.rng = rng; data.launch = launch;
     data.lineBias = lineBias; data.atFinishedPace = !rival;
     data.missS = -Infinity; data.miss = false;              // row misses (rule 2)
@@ -321,6 +324,7 @@ function toFinishedPace(race, id) {
   const a = race.aux[id], g = a.ai;
   const fin = prepAi(race.tk, A.FINISHED_PACE, a.spec, g.branchPref, g.lineBias, race.config.speedScale);
   g.vs = fin.vs; g.xl = fin.xl; g.dz = fin.dz; g.br = fin.br; g.pace = fin.pace; g.atFinishedPace = true;
+  if (a.jet) Object.assign(g, prepJetAi(race.tk, A.FINISHED_PACE, a.spec, g.lineBias, race.config.speedScale));
 }
 
 const damp = (a, b, lambda, dt) => a + (b - a) * (1 - Math.exp(-lambda * dt));
@@ -338,7 +342,12 @@ export function drive(race, id, out) {
   if (a.nextRowS !== g.missS) { g.missS = a.nextRowS; g.miss = a.nextRowK >= 0 && g.rng() < A.ROW_MISS * (1 - g.skill) * (1 - g.skill); }
   const cfg = DRIVE_CFG;
   cfg.drift = g.skill >= A.DRIFT_SKILL_MIN; cfg.avoid = !g.miss; cfg.others = g.others; cfg.padTarget = finished ? null : g.padTarget;
-  aiDrive(c, a, tk, time, cfg, out);
+  if (a.jet) {
+    // rule 2 in the air: a new plane ahead draws whether this rival misses its hazard
+    if (a.jet.nextPlaneS !== g.planeS) { g.planeS = a.jet.nextPlaneS; g.missAir = a.jet.nextPlaneK >= 0 && g.rng() < A.ROW_MISS * (1 - g.skill) * (1 - g.skill); }
+    cfg.avoidAir = !g.missAir; cfg.rings = !finished && g.skill >= JA.RING_SKILL_MIN; cfg.elements = race.jetElements;
+    jetDrive(c, a, tk, time, cfg, out);
+  } else aiDrive(c, a, tk, time, cfg, out);
   // rule 3: Overdrive on long straights
   const i0 = frameIdx(tk, a.s);
   if (finished || c.isLimpMode || g.skill < A.OVERDRIVE.SKILL_MIN) g.overdrive = false;
@@ -348,6 +357,21 @@ export function drive(race, id, out) {
   out.fire = false; out.absorb = false;
   // rule 4: weapons in Combat mode, each condition held for the reaction time; none after the finish (rule 7)
   if (config.mode === 'combat' && !finished) weapons(race, id, out, dt);
+  // jets: a barrel roll under a seeker (each new threat draws once whether this rival sees it coming), or for the
+  // Vortex burst on a long straight with charge to spare
+  out.roll = 0;
+  if (a.jet && !finished) {
+    const threat = config.mode === 'combat' && threatDistance(race, id) < JA.ROLL.THREAT;
+    if (threat && !g.threat) g.dodge = g.rng() < JA.ROLL.DODGE_BASE + JA.ROLL.DODGE_SKILL * g.skill;
+    g.threat = threat;
+  }
+  if (a.jet && !finished && g.skill >= JA.ROLL.SKILL_MIN && c.barrelTimer === 0 && c.barrelCooldown === 0 && !c.isLimpMode && c.capacitor > J.ROLL_COST) {
+    const burst = c.capacitor >= JA.ROLL.ABOVE && c.boostTimer === 0 && !c.isScraping && g.straightAhead[i0] >= JA.ROLL.STRAIGHT;
+    if ((g.threat && g.dodge) || burst) {
+      const side = c.x > 0 ? -1 : 1, lim = tk.jet.xs[i0] - JA.ROLL.ROOM;      // toward the middle of the corridor
+      if (Math.abs(c.x + side * J.ROLL_SIDE) <= lim) out.roll = side;
+    }
+  }
   // rule 5: rubber band toward the player (off when disabled or when the player is on autopilot)
   if (id > 0 && A.RUBBER.ENABLED && !race.playerAutopilot) {
     const gap = (racers[0].progress - c.progress) * tk.L;
@@ -363,7 +387,7 @@ export function drive(race, id, out) {
   } else g.stuckTime = 0;
   return out;
 }
-const DRIVE_CFG = { drift: true, avoid: true, others: null, padTarget: null };
+const DRIVE_CFG = { drift: true, avoid: true, others: null, padTarget: null, avoidAir: true, rings: false, elements: null };
 
 // ------------------------------------------------------------------------------------------------ rule 4: weapons
 const BLOCK_HALF = TUNING.combat.BLOCK_HALF;
@@ -371,6 +395,7 @@ const BLOCK_HALF = TUNING.combat.BLOCK_HALF;
 /** A racer a bolt would hit now: within 120 m ahead and 1.5 m across, same branch, no blocking row between (05 §5.8). */
 function boltTarget(race, id) {
   const { racers, aux, tk } = race, c = racers[id], a = aux[id], L = tk.L;
+  if (a.jet) return jetAim(race, id, A.BOLT.RANGE, COS_AIM) >= 0;          // a jet: a rival the bolt would be aimed at
   for (let j = 0; j < racers.length; j++) {
     const o = racers[j];
     if (j === id || o.respawnTimer > 0 || o.finished || o.isGhost) continue;
@@ -390,7 +415,7 @@ function mineVictim(race, id) {
     const o = racers[j];
     if (j === id || o.respawnTimer > 0 || o.finished || o.isGhost) continue;
     const d = (((a.s - aux[j].s) % L) + L) % L;
-    if (d > 0 && d <= A.MINE.BEHIND && Math.abs(o.x - c.x) < A.MINE.LATERAL) return true;
+    if (d > 0 && d <= A.MINE.BEHIND && Math.abs(o.x - c.x) < A.MINE.LATERAL && (!a.jet || Math.abs(o.y - c.y) < A.MINE.LATERAL)) return true;
   }
   return false;
 }
@@ -403,7 +428,7 @@ function weapons(race, id, out, dt) {
   let cond = false;
   if (w === 'PLASMA_BOLT') cond = boltTarget(race, id);
   else if (w === 'SEEKER_MISSILE') cond = seekerTarget(race, id) >= 0;
-  else if (w === 'SHOCK_MINE') cond = !c.isAirborne && (g.heldFor >= A.MINE.HOLD || mineVictim(race, id));
+  else if (w === 'SHOCK_MINE') cond = (!c.isAirborne || c.vehicleType === 'jet') && (g.heldFor >= A.MINE.HOLD || mineVictim(race, id));
   else if (w === 'AEGIS_SHIELD') cond = threatDistance(race, id) < A.AEGIS.THREAT || g.heldFor >= A.AEGIS.HOLD;
   g.condFor = cond ? g.condFor + dt : 0;
   if (g.condFor >= g.react - 1e-9) out.fire = true;
