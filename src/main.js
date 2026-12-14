@@ -20,7 +20,7 @@
 // the music; the volumes are set in the Studio. The Studio itself is silent.
 import { Color, PerspectiveCamera } from 'three';
 import {
-  THEME_IDS, FIXED_DT, MAX_SUBSTEPS, createStageHooks, createThemeHooks, createRaceConfig,
+  THEME_IDS, DIFFICULTY_TIERS, FIXED_DT, MAX_SUBSTEPS, createStageHooks, createThemeHooks, createRaceConfig,
   createInputState, createVehicleSpec, createJetSpec, validateVehicleSpec, deltaT, racerHeading, wrap01, STORAGE_KEYS, KEYMAP,
 } from './contracts.js';
 import { getRecipe as getCarRecipe, makeRandomRecipe, seedFromText, recordKey } from './tracks/catalog.js';
@@ -44,7 +44,9 @@ import { createThemeManager } from './themes/themeManager.js';
 import { resolveQuality, nextQuality } from './render/quality.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
-import { createHud, pauseItems } from './ui/hud.js';
+import { createHud, pauseItems, resultItems } from './ui/hud.js';
+import { createCupsScreen } from './ui/metaScreens.js';
+import { CUPS } from './meta/cups.js';
 import { createTrackStudio, vehicleOf } from './ui/trackStudio.js';
 
 const canvas = document.getElementById('view');
@@ -102,7 +104,7 @@ const infoLine = document.createElement('div');
 infoLine.className = 'info-line';
 ui.appendChild(infoLine);
 
-const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false, raceKind: 'studio', look: null, garageView: null, raceMeta: null };
+const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false, raceKind: 'studio', look: null, garageView: null, raceMeta: null, raceSpec: null, resultsData: null };
 const input = createInput(window, navigator);
 const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item) });
 const audio = createAudio();
@@ -174,6 +176,7 @@ const studio = createTrackStudio(ui, {
   showTrack: (track) => showBuiltTrack(track),
   testDrive: () => startRace('testDrive'),
   race: () => startRace('studio'),
+  cups: () => cupsScreen.open(),
   onApproved: (recipe) => { if (state.hooks) state.hooks.progression.onTrackApproved(recipe); },
   onSound: () => applySound(),
   garage: () => openGarage(),
@@ -188,6 +191,35 @@ const studio = createTrackStudio(ui, {
   },
 });
 metaViews.add(() => studio.refresh());
+
+// ---------------------------------------------------------------------------------------------------------------
+// Cups (Stage 5 prompt 8.1, 8.4): the cups screen over the Studio, and a cup race from meta.nextCupRace()
+// ---------------------------------------------------------------------------------------------------------------
+const cupsScreen = createCupsScreen(ui, {
+  state: () => meta.getState(), cupRun: () => meta.cupRun(), isUnlocked,
+  trackName: (id) => (getRecipe(id) || { name: id }).name,
+  defaultVehicle: () => (settings.vehicle === 'jet' ? 'jet' : 'car'),
+  onStart: (id, opts) => { if (meta.startCup(id, opts)) runCupRace(); },
+  onContinue: () => runCupRace(),
+  onAbandon: () => meta.abandonCup(),
+  onClose: () => studio.focus?.(),
+});
+metaViews.add(() => { if (cupsScreen.isOpen()) cupsScreen.refresh(); });
+/** Load and start the next race of the cup in progress. A race left before its finish is run again with the same seeds. */
+function runCupRace() {
+  const r = meta.nextCupRace();
+  if (!r) return;
+  const recipe = getRecipe(r.trackId), track = recipe ? buildCourse(recipe) : { error: 'unknown track' };
+  if (track.error) { infoLine.textContent = `${r.trackId}: ${track.error}`; return; }
+  cupsScreen.close();
+  if (state.app !== 'studio') toStudio();
+  showBuiltTrack(track); studio.adopt(track);
+  state.raceSpec = {
+    vehicle: r.vehicle, mode: r.mode, laps: r.laps, aiCount: r.aiCount, aiSkill: r.aiSkill,
+    raceSeed: r.raceSeed, rivalSeed: r.rivalSeed, speedScale: 1, crestHops: true, ghost: false,
+  };
+  startRace('cup');
+}
 metaViews.add(() => { if (state.garageView) state.garageView.ui.refresh(); });
 /** The lines the Studio shows about where progress is kept (critique item 12). */
 function metaNotices() {
@@ -278,6 +310,11 @@ window.addEventListener('resize', () => {
  * Studio's settings otherwise; the developer parameters (speedScale, hops, autopilot, raceSeed) always apply.
  */
 function raceOptions(kind) {
+  // Stage 5: a cup, daily or challenge race takes its own options; of the URL's developer parameters only autopilot
+  // applies (and then nothing is paid or recorded)
+  if (SPEC_KINDS.includes(kind) && state.raceSpec) {
+    return { ...state.raceSpec, autopilot: params.get('autopilot') === '1', flightAssist: params.get('assist') === '0' ? false : settings.flightAssist !== false };
+  }
   const num = (k, def, lo, hi, int = false) => {
     if (kind !== 'url' && ['laps', 'rivals', 'skill'].includes(k)) return def;
     if (!params.has(k)) return def;
@@ -301,6 +338,7 @@ function raceOptions(kind) {
     flightAssist: params.get('assist') === '0' ? false : settings.flightAssist !== false,
   };
 }
+const SPEC_KINDS = ['cup', 'daily', 'challenge'];
 const urlCam = params.get('cam') === 'fp' ? 'FIRST_PERSON' : params.get('cam') === 'chase' ? 'CHASE' : null;
 let cameraMode = urlCam || (settings.cameraMode === 'FIRST_PERSON' ? 'FIRST_PERSON' : 'CHASE');
 scene.setReducedMotion?.(params.get('reducedMotion') === '1' || settings.reducedMotion);
@@ -387,8 +425,10 @@ function raceConfigFor(track, hooks, raceOpts, raceSeed) {
   const playerSpec = hooks.parts.resolveVehicleSpec(loadout, base);
   const problems = validateVehicleSpec(playerSpec);
   if (problems.length) throw new Error(`player spec: ${problems.join('; ')}`);
+  // a cup passes rivalSeed, the same for its four races, so each rival keeps its car through the cup (Stage 5)
+  const cupSeed = typeof raceOpts.rivalSeed === 'number' ? raceOpts.rivalSeed : null;
   const rivals = raceOpts.aiCount
-    ? hooks.parts.rivalLoadouts({ seed: track.recipe ? track.recipe.seed : 0, raceSeed, count: raceOpts.aiCount, player: loadout })
+    ? hooks.parts.rivalLoadouts({ seed: cupSeed ?? (track.recipe ? track.recipe.seed : 0), raceSeed: cupSeed ?? raceSeed, count: raceOpts.aiCount, player: loadout })
     : [];
   return createRaceConfig({
     mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
@@ -414,7 +454,7 @@ function startRace(kind = state.raceKind) {
   state.trackKey = recordKey(state.recipe, raceOpts.vehicle);       // a jet's laps and ghosts never replace a car's
   state.standard = config.speedScale === 1 && config.crestHops;
   // Stage 5: what kind of race this is, for the progression (ctx.meta); a test drive never pays
-  state.raceMeta = meta.begin({ kind: kind === 'testDrive' ? 'testDrive' : 'single', recipe: state.recipe, vehicle: raceOpts.vehicle, standard: state.standard, autopilot: raceOpts.autopilot });
+  state.raceMeta = meta.begin({ kind: kind === 'testDrive' || SPEC_KINDS.includes(kind) ? kind : 'single', recipe: state.recipe, vehicle: raceOpts.vehicle, standard: state.standard, autopilot: raceOpts.autopilot });
   const ghost = loadGhost(storage, state.trackKey);
   if (ghost) touchGhostIndex(storage, state.trackKey);
   const race = createRace(track, config, { playerAutopilot: raceOpts.autopilot, ghost });
@@ -472,10 +512,15 @@ function resume() {
 }
 function showResults() {
   state.app = 'results'; loop.menuIndex = 0;
+  const opensBefore = openTiers();
   state.hooks.progression.onRaceFinish(state.race.results, hookCtx());      // Stage 5: pay first, then show the award
-  hud.show('results', { results: state.race.results, index: 0, summary: meta.lastSummary(), credits: meta.getState().credits });
+  const opened = openTiers().findIndex((on, k) => on && !opensBefore[k]);
+  state.resultsData = { results: state.race.results, summary: meta.lastSummary(), credits: meta.getState().credits, cupInfo: { opens: opened } };
+  hud.show('results', { ...state.resultsData, index: 0 });
   input.clearEdges();
 }
+/** Which cup difficulties are open: a cup of the tier is unlocked (Stage 5). */
+const openTiers = () => DIFFICULTY_TIERS.map((_, tier) => isUnlocked('cup', CUPS.find((c) => c.tier === tier).id));
 
 const JET_OPTIONS = ['flightAssist', 'invertPitch', 'doubleTapRoll', 'rollCamera'];
 const isJetRace = () => !!(state.race && state.race.jetRace);
@@ -496,6 +541,8 @@ function menuPick(menu, item) {
   } else if (menu === 'results') {
     if (item === 'restart') startRace();
     else if (item === 'studio') toStudio();
+    else if (item === 'next') runCupRace();
+    else if (item === 'cups') { toStudio(); cupsScreen.open(); }
   }
 }
 
@@ -589,20 +636,24 @@ function uiActions() {
     return;
   }
   a('camera'); a('ghostToggle');
-  const items = state.app === 'paused' ? pauseItems(isJetRace(), settings).map((x) => x[1]) : ['restart', 'studio'];
+  const items = state.app === 'paused' ? pauseItems(isJetRace(), settings).map((x) => x[1]) : resultItems(state.resultsData && state.resultsData.summary).map((x) => x[1]);
   const menu = state.app === 'paused' ? 'pause' : 'results';
   let moved = false;
   if (a('menuUp')) { loop.menuIndex = (loop.menuIndex + items.length - 1) % items.length; moved = true; }
   if (a('menuDown')) { loop.menuIndex = (loop.menuIndex + 1) % items.length; moved = true; }
-  if (moved) hud.show(menu, { index: loop.menuIndex, results: state.race && state.race.results, jet: isJetRace(), settings, summary: meta.lastSummary(), credits: meta.getState().credits });
+  if (moved) hud.show(menu, { ...(state.app === 'paused' ? {} : state.resultsData), index: loop.menuIndex, jet: isJetRace(), settings });
   if (state.app === 'paused') {
     if (a('pause') || a('menuBack')) { resume(); return; }
     if (a('restart')) { startRace(); return; }
     if (a('menuOk') || a('enter')) menuPick('pause', items[loop.menuIndex]);
   } else {
     a('pause');
-    if (a('restart') || a('menuOk')) { startRace(); return; }
-    if (a('enter') || a('menuBack')) toStudio();
+    // R and pad button 0 restart; Enter and pad button 1 return to the Studio. After a cup race the first item (Next
+    // race, or Cups after the fourth) takes R's and button 0's place, and Enter's: a booked race is never run again.
+    const cup = !items.includes('restart');
+    if (a('restart') || a('menuOk')) { menuPick('results', items[0]); return; }
+    if (a('enter')) { menuPick('results', cup ? items[0] : 'studio'); return; }
+    if (a('menuBack')) toStudio();
   }
 }
 
