@@ -12,11 +12,11 @@ const DT = FIXED_DT;
 let track = null;
 const novice = () => (track ??= buildTrack(getRecipe('cyber_grid-novice-01')));
 
-/** n racers on a real track; the solver never runs, so tests drive state by hand. */
-function rig(n = 1, config = {}) {
+/** n racers on a real track; the solver never runs, so tests drive state by hand. specs[i] overrides fields of racer i's spec. */
+function rig(n = 1, config = {}, specs = []) {
   const tr = novice(), tk = prepTrack(tr);
   const racers = [], aux = [], events = [];
-  for (let i = 0; i < n; i++) { racers.push(createRacerState(i)); aux.push(createAux(createVehicleSpec())); }
+  for (let i = 0; i < n; i++) { racers.push(createRacerState(i)); aux.push(createAux(createVehicleSpec(specs[i]))); }
   const env = createEnv(tr, tk, createRaceConfig(config), (type, racerId, value = 0, detail = '', otherId = -1) => events.push({ type, racerId, value, detail, otherId }), aux);
   // somewhere plain: mid-lap, no pad
   for (let i = 0; i < n; i++) aux[i].s = 200;
@@ -185,4 +185,32 @@ test('pre computes the solver modifiers', () => {
   pre(s, a, createInputState(), r.env, DT);
   assert.ok(Math.abs(a.speedBonus - (0.1 + 0.03)) < 1e-12);
   assert.equal(a.accelMul, 1.6 * 1.25); assert.equal(a.gripMul, 0.7); assert.equal(a.steerMul, 0.4); assert.equal(a.throttleLock, false);
+});
+
+// ------------------------------------------------------------------------------------------------ contract set 4
+test('padRecharge scales the charge of a recharge pad and of a weapon pad in Speed mode', () => {
+  const r = rig(1, {}, [{ padRecharge: 1.2 }]), s = r.racers[0], a = r.aux[0], inp = createInputState(), tr = r.tr, N = tr.frames.length;
+  const place = (type) => { const p = tr.pads.find((q) => q.type === type); a.s = Math.ceil(p.tStart * N - 1e-9) * r.tk.ds + 0.01; s.x = p.x; a.padId = -1; };
+  place('recharge'); s.capacitor = 10;
+  for (let i = 0; i < 60; i++) tick(r, 0, inp);
+  assert.ok(Math.abs(s.capacitor - (10 + 30 * 1.2 * 0.5 + 2.5 * 0.5)) < 1e-9, `capacitor ${s.capacitor}`);
+  place('weapon'); s.capacitor = 10;
+  for (let i = 0; i < 10; i++) tick(r, 0, inp);
+  assert.ok(Math.abs(s.capacitor - (10 + 12 * 1.2 + 2.5 * 10 * DT)) < 1e-9, `capacitor ${s.capacitor}`);
+});
+
+test('siphonGain scales what the drafting car gains; the leader loses what it always lost', () => {
+  const run = (siphonGain) => {
+    const r = rig(2, {}, [{ siphonGain }]), [c, o] = r.racers, [ca, oa] = r.aux;
+    c.speed = 80; o.speed = 80; ca.s = 300; oa.s = 320; c.x = 0; o.x = 1;
+    c.capacitor = 50; o.capacitor = 60;
+    for (let k = 0; k < 120; k++) slipstream(r.racers, r.aux, r.env, DT);
+    return [c.capacitor, o.capacitor];
+  };
+  const [gain, lead] = run(2.2), [gain1, lead1] = run(1), [gain0] = run(0);
+  assert.ok(Math.abs(gain - (50 + 3 * 2.2)) < 1e-9, `drafting car ${gain}`);
+  assert.ok(Math.abs(gain1 - 53) < 1e-9);
+  assert.equal(gain0, 50);
+  assert.equal(lead, lead1);
+  assert.ok(Math.abs(lead - 59) < 1e-9, `leader ${lead}`);
 });

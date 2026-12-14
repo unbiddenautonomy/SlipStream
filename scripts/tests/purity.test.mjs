@@ -146,6 +146,19 @@ test('purity: pure render modules are free of DOM, clocks and randomness; render
   assert.deepEqual(hits, []);
 });
 
+/** The garage's pure modules (Stage 3): they run under Node, so the unit tests and `npm run validate` can use them. */
+export const GARAGE_PURE = ['src/garage/carParts.js', 'src/garage/loadouts.js', 'src/garage/garageStats.js', 'src/garage/aeroFlow.js'];
+
+test('purity: the garage data modules are free of clocks, randomness, DOM, three.js and upward imports', () => {
+  let hits = [];
+  for (const f of GARAGE_PURE) {
+    const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    hits = hits.concat(scanEngine(f, src));
+    if (/\bfrom\s*['"]three(\/[^'"]*)?['"]/.test(src)) hits.push(`${f} imports three`);
+  }
+  assert.deepEqual(hits, []);
+});
+
 const ASSET_EXT = ['glb', 'gltf', 'obj', 'fbx', 'png', 'jpg', 'jpeg', 'webp', 'hdr', 'exr', 'mp3', 'wav', 'ogg', 'ttf', 'woff', 'woff2'];
 const ASSET_RE = new RegExp(`['"\`][^'"\`\\n]*\\.(${ASSET_EXT.join('|')})['"\`]`, 'i');
 

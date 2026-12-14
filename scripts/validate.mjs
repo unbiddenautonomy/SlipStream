@@ -23,6 +23,7 @@ import { createRoadAccumulator, measureTrack, ROAD_TYPES } from './lib/roadMeasu
 import { THEME_DEFS } from '../src/themes/themeManager.js';
 import { createArtAccumulator, measureObstacles, measureLandmarks, measureSigns, measureScenery, worstBeaconReach } from './lib/artMeasure.mjs';
 import { surfaceSteps } from './lib/synthTracks.mjs';
+import { garageCheck, balanceCheck } from './lib/garageChecks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Limits. Every limit lives here, so a changed limit is visible in a diff.
@@ -121,6 +122,20 @@ export const LIMITS = Object.freeze({
     badBoard: 0, turnBoards: 24, forkBoards: 6,                      // per track (reference 19, 4)
     propGap: 40, props: 300,                                         // m from a road edge; props per track at density 1 (reference 44.0; 258)
   },
+  garage: {                     // Stage 3: the part table, the rivals' builds, one solver lap per build on four tracks
+    topSpeed: 104.0375,         // soft: the fastest build (dart or any chassis + turbine + low-drag fin); main.js passes it as designTopSpeed
+    rivalRaces: 324,            // hard: grids drawn, the player's build walking through all 81 four times
+    lapTracks: [3, 41, 79, 116], pace: 0.9,   // one catalog track per theme and tier
+    falls: 0, wallSeconds: 1.0, spreadMax: 4.0,   // soft
+    ref: { wall: '0.11', spread: '2.94' },
+  },
+  balance: {                    // Stage 3, --balance: time trials and pack races of every build (prompt section 8.3)
+    trackEvery: 3, trialLaps: 3,              // 40 tracks, laps 2 and 3 timed
+    falls: 0, wallSeconds: 6, spreadMax: 3.0, fastestMin: -3.0, slowestMax: 0.75, slotGapMax: 1.0,   // soft
+    packSeeds: 9, packSeed: 5, packLaps: 2, packSkill: 0.8, packMode: 'speed', placeBand: [3.7, 5.3],   // soft
+    ref: { wall: '2.27', spread: '2.26', fastest: '-2.21', slowest: '0.05', slotGap: '0.73', placeBest: '4.02', placeWorst: '4.92',
+      fastestBuild: 'dart_mk1 + mag_claws + overdrive_turbine + low_drag_fin', slowestBuild: 'titan_rig + drift_slicks + slipstream_siphon + tri_wing_downforce' },
+  },
   // Physics fingerprints, one row per Node major. The solver uses Math.sin, cos and exp, which repeat exactly on one
   // engine and are not promised to across engines: a fingerprint is hard on a major that has a row and a report on any
   // other. A row changes only in a commit whose purpose is to change how default cars drive, and that commit says so.
@@ -134,12 +149,13 @@ export const LIMITS = Object.freeze({
 // Flags
 // ---------------------------------------------------------------------------------------------------------------
 function parseFlags(argv) {
-  const flags = { only: null, full: false, accept: false, verbose: false, speedScale: null };
+  const flags = { only: null, full: false, accept: false, balance: false, verbose: false, speedScale: null };
   for (const arg of argv) {
     const [k, v] = arg.replace(/^--/, '').split('=');
     if (k === 'only') flags.only = new Set(v.split(',').map((s) => s.trim()).filter(Boolean));
     else if (k === 'full') flags.full = true;
     else if (k === 'accept') flags.accept = true;
+    else if (k === 'balance') flags.balance = true;
     else if (k === 'verbose') flags.verbose = true;
     else if (k === 'speedScale') flags.speedScale = Number(v);
     else throw new Error(`validate: unknown flag ${arg}`);
@@ -663,6 +679,12 @@ register('art', () => {
     lines: acc.lines,
   };
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// garage, balance (--balance): the Stage 3 part table (scripts/lib/garageChecks.mjs)
+// ---------------------------------------------------------------------------------------------------------------
+register('garage', () => garageCheck({ tracks: catalogTracks(), limits: LIMITS.garage, metric }));
+register('balance', () => balanceCheck({ tracks: catalogTracks(), limits: LIMITS.balance, metric }), { optIn: 'balance' });
 
 // ---------------------------------------------------------------------------------------------------------------
 // accept (--accept): 480 recipes outside the catalog (reference run-accept.mjs)

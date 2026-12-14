@@ -17,14 +17,15 @@ const RESPAWN_SPEED = 35, ROLLING_START = 60, RESPAWN_AHEAD = 3;
 
 /**
  * @param {object} track  a built TrackDef with obstacles
- * @param {{pace?: number, drift?: boolean, avoid?: boolean, crestHops?: boolean, speedScale?: number}} [opts]
+ * @param {{pace?: number, drift?: boolean, avoid?: boolean, crestHops?: boolean, speedScale?: number,
+ *   spec?: import('../contracts.js').VehicleSpec}} [opts]   spec: the car that drives the lap (the default car when left out)
  * @returns {{finished: boolean, timeout: boolean, nonFinite: boolean, lapTime: number, meanSpeed: number, wall: number,
  *   rows: number, hits: number, hopHits: number, falls: number, clean: number, hard: number, hops: number, hopAirMax: number,
  *   t1: number, t2: number, crestEvents: number}}
  */
-export function runLap(track, { pace = 0.78, drift = true, avoid = true, crestHops = true, speedScale = 1 } = {}) {
+export function runLap(track, { pace = 0.78, drift = true, avoid = true, crestHops = true, speedScale = 1, spec = createVehicleSpec() } = {}) {
   const dt = FIXED_DT;
-  const spec = createVehicleSpec(), state = createRacerState(0), aux = createAux(spec);
+  const state = createRacerState(0), aux = createAux(spec);
   const config = createRaceConfig({ speedScale, crestHops });
   const tk = prepTrack(track, Math.max(MIN_SPACING, O.REACTION_TIME * speedScale * spec.topSpeed));
   const seed = track.recipe ? track.recipe.seed : 0;

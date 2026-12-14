@@ -157,3 +157,24 @@ test('a lap longer than 180 s is not recorded', () => {
   assert.ok(lapDone);
   assert.equal(race.ghost.lastLap, null);
 });
+
+// ------------------------------------------------------------------------------------------------ contract set 4
+test('the ghost carries the build of its lap: config.loadouts[0] goes into the record and comes back as race.ghost.loadout', () => {
+  const mine = { parts: { chassis: 'dart_mk1' }, liveryId: 'racing_red', glowId: 'ember' };
+  const race = stubRace({ laps: 1, loadouts: [mine] }, {}, 50);
+  let lap = null;
+  while (!race.results && race.time < 300) { race.step(null); race.drainEvents((e) => { if (e.type === 'lap' && e.racerId === 0) lap = race.ghost.lastLap; }); }
+  assert.equal(lap.loadout, mine);
+  const st = memStorage();
+  assert.equal(storeGhostLap(st, 'k', lap), true);
+  assert.deepEqual(loadGhost(st, 'k').loadout, mine);
+  assert.deepEqual(stubRace({ laps: 1 }, { ghost: loadGhost(st, 'k') }, 50).ghost.loadout, mine);
+  // a lap driven without loadouts, and a ghost stored before contract set 4, carry none
+  const plain = stubRace({ laps: 1 }, {}, 50);
+  let plainLap = null;
+  while (!plain.results && plain.time < 300) { plain.step(null); plain.drainEvents((e) => { if (e.type === 'lap' && e.racerId === 0) plainLap = plain.ghost.lastLap; }); }
+  assert.equal(plainLap.loadout, null);
+  assert.equal('loadout' in ghostRecord('k', plainLap), false);
+  assert.equal(stubRace({ laps: 1 }, { ghost: ghostRecord('k', plainLap) }, 50).ghost.loadout, null);
+  assert.equal(stubRace({ laps: 1 }, {}, 50).ghost.loadout, null);
+});

@@ -5,11 +5,11 @@
 // (src/engine/lapSim.js). create and drive are the game layer around it (pads, row misses, Overdrive, rubber band,
 // stuck detection, the finished pace). The controller allocates nothing per step.
 
-import { FIXED_DT } from '../contracts.js';
+import { FIXED_DT, completeVehicleSpec } from '../contracts.js';
 import { clamp, lerp, mulberry32, hash32 } from './prng.js';
 import { tilt } from './trackProfile.js';
 import { blockedIntervals } from './obstacles.js';
-import { sample, frameIdx } from './carPhysics.js';
+import { sample, frameIdx, specGrip } from './carPhysics.js';
 import { seekerTarget, threatDistance, rowBlocker } from './combat.js';
 import { TUNING } from './tuning.js';
 
@@ -21,6 +21,7 @@ const A = TUNING.ai, C = TUNING.car;
  * `pace` is the share of available grip the rival plans to use; `speedScale` is the race's config.speedScale.
  */
 export function prepAi(tk, pace, spec, branchPref = 1, lineBias = 0, speedScale = 1) {
+  spec = completeVehicleSpec(spec);
   const { N, ds } = tk, f = tk.track.frames;
   const muEff = spec.lateralGrip * lerp(C.MU_HOVER, C.MU_TACTILE, spec.surfaceGripFactor);
   const ls = lerp(C.LOADSENS_HOVER, C.LOADSENS_TACTILE, spec.surfaceGripFactor);
@@ -30,7 +31,8 @@ export function prepAi(tk, pace, spec, branchPref = 1, lineBias = 0, speedScale 
     const help = -C.G_LAT * tk.By[i] * Math.sign(tk.kL[i] || 1);   // > 0 when gravity pulls toward the inside of the turn
     let vi = A.PROFILE_V_REF;
     for (let it = 0; it < A.PROFILE_ITERS; it++) {                  // the load term depends on speed: fixed-point iteration
-      const aG = muEff * Math.max(C.LOAD_MIN, spec.magDownforce + ls * (C.G_LOAD * tk.Ny[i] + clamp(tk.kV[i] * vi * vi, C.LOAD_CURVE_MIN, C.LOAD_CURVE_MAX)));
+      const aG = muEff * Math.max(C.LOAD_MIN, spec.magDownforce + ls * (C.G_LOAD * tk.Ny[i] + clamp(tk.kV[i] * vi * vi, C.LOAD_CURVE_MIN, C.LOAD_CURVE_MAX)))
+        * specGrip(spec, vi / speedScale, tk.Ny[i]);
       const aAvail = Math.max(A.A_AVAIL_MIN, pace * aG + help);
       vi = Math.min(spec.topSpeed * speedScale * A.V_CAP, Math.sqrt(aAvail / Math.max(Math.abs(tk.kL[i]), 1e-5)));
     }

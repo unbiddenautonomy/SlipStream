@@ -6,7 +6,7 @@
 
 import {
   RACE_EVENTS, RACER_COUNT, FIXED_DT, createRacerState, createInputState, createVehicleSpec, validateVehicleSpec,
-  createRaceEvent, wrap01,
+  completeVehicleSpec, createRaceEvent, wrap01,
 } from '../contracts.js';
 import { mulberry32, hash32, randInt } from './prng.js';
 import { carSolver, prepTrack, frameIdx } from './carPhysics.js';
@@ -27,7 +27,7 @@ const SPEED_SCALE_RANGE = [0.8, 1.5];
  */
 export function createAux(spec) {
   return {
-    spec,
+    spec: completeVehicleSpec(spec),
     // solver
     s: 0, psiV: 0, beta: 0, driftVis: 0, pitchVel: 0, aLat: 0, aG: TUNING.ai.AG_DEFAULT, suspVel: 0, rollVis: 0,
     falling: false, fallCause: '', hop: false, hopTime: 0, hopArmed: true, lastGroundS: 0,
@@ -69,10 +69,15 @@ export function createRace(track, config, options = {}) {
   if (!(Number.isInteger(config.aiCount) && config.aiCount >= 0 && n <= RACER_COUNT)) throw new Error(`createRace: aiCount ${config.aiCount} is outside 0 to 7`);
   const dt = FIXED_DT, L = track.length, T0 = -(R.GRID_HOLD + R.COUNTDOWN);
   const specs = [config.playerSpec];
-  for (let id = 1; id < n; id++) specs.push(createVehicleSpec());
+  for (let id = 1; id < n; id++) {
+    const given = config.rivalSpecs ? config.rivalSpecs[id - 1] : null;       // contract set 4: a missing entry is the default car
+    if (given) { const bad = validateVehicleSpec(given); if (bad.length) throw new Error(`createRace: invalid spec of racer ${id}: ${bad.join('; ')}`); }
+    specs.push(given || createVehicleSpec());
+  }
 
   // row spacing for the design speed of this race
-  let top = 0; for (const sp of specs) top = Math.max(top, sp.topSpeed);
+  let top = config.designTopSpeed > 0 ? config.designTopSpeed : 0;         // contract set 4: one design speed for every grid
+  for (const sp of specs) top = Math.max(top, sp.topSpeed);
   const designSpeed = config.speedScale * top;
   const minSpacing = Math.max(MIN_SPACING, O.REACTION_TIME * designSpeed);
   const tk = prepTrack(track, minSpacing);

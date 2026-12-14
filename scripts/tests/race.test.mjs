@@ -399,3 +399,24 @@ test('createRace rejects an invalid player spec and an unknown solver type at st
   toGo(race);
   assert.throws(() => race.step(null), /no solver registered for 'jet'/);
 });
+
+// ------------------------------------------------------------------------------------------------ contract set 4
+test('rivalSpecs: racer k + 1 drives the given spec, a missing entry is the default car, an invalid one is rejected by id', () => {
+  const big = createVehicleSpec({ capacitorMax: 135, topSpeed: 97 }), fast = createVehicleSpec({ topSpeed: 104 });
+  const race = makeRace(novice(), { aiCount: 3, rivalSpecs: [big, undefined, fast] });
+  assert.deepEqual(race.racers.map((r) => r.capacitor), [100, 135, 100, 100]);
+  assert.equal(race.designSpeed, 104);
+  assert.equal(makeRace(novice(), { aiCount: 3 }).designSpeed, 100);
+  assert.throws(() => makeRace(novice(), { aiCount: 3, rivalSpecs: [big, createVehicleSpec({ mass: 10 })] }), /invalid spec of racer 2: mass/);
+});
+
+test('designTopSpeed: one design speed whoever is on the grid, never below the fastest car', () => {
+  const tr = catalogTrack('arctic_overdrive-hyper-01');
+  const a = makeRace(tr, { aiCount: 0, designTopSpeed: 104.0375 });
+  const b = makeRace(tr, { aiCount: 2, designTopSpeed: 104.0375, rivalSpecs: [createVehicleSpec({ topSpeed: 103 })] });
+  assert.equal(a.designSpeed, 104.0375); assert.equal(b.designSpeed, 104.0375);
+  assert.deepEqual(a.obstacles, b.obstacles);
+  assert.equal(makeRace(tr, { aiCount: 1, designTopSpeed: 101, rivalSpecs: [createVehicleSpec({ topSpeed: 104 })] }).designSpeed, 104);
+  assert.equal(makeRace(tr, { aiCount: 0, designTopSpeed: 104.0375, speedScale: 1.25 }).designSpeed, 1.25 * 104.0375);
+  assert.equal(makeRace(tr, { aiCount: 0 }).designSpeed, 100, 'without it the Stage 1 rule holds');
+});
