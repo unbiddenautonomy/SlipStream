@@ -195,7 +195,7 @@ Layer order: `contracts ← engine ← tracks ← render ← garage ← main`, w
 | `scripts/lib/garageChecks.mjs`, `carChecks.mjs` | The `garage` and `balance` checks; the `cars` check (all 81 builds as geometry at both detail levels, and their streamlines). |
 
 - **The kit owns geometry and materials.** A model never builds, clones or disposes a geometry; it takes its materials from the kit and hands them back on `dispose()`, so showing another build links no shader program.
-- **Identity.** With the seven optional spec fields at 1 and no `rivalSpecs`, `loadouts` or `designTopSpeed`, every car computes what it computed before Stage 3. `validate` holds four physics fingerprints as hard limits per Node major (`laps` `0xb6503688`, `race-speed` `0xc1fa889b`, `race-combat` `0x15d02e75`, `race-fast` `0xf981d37b` on Node 22 and 24), recorded before the engine edits.
+- **Identity.** With the seven optional spec fields at 1 and no `rivalSpecs`, `loadouts` or `designTopSpeed`, every car computes what it computed before Stage 3. `validate` holds four physics fingerprints as hard limits per Node major, recorded before the engine edits; since the hardening pass they are `laps` `0x6d82543b`, `race-speed` `0x4ec453ae`, `race-combat` `0x7e5220b1`, `race-fast` `0xe2a3e2cb` on Node 22 and 24 (the table under "Hardening pass").
 - **The engine's ghost record** gains an optional `loadout` (not a contract type); a stored ghost carries it back as `race.ghost.loadout`.
 - **Race start.** `main.js` makes one `createGarageHooks({ storage, isUnlocked })` per session and passes `parts: garage.hooks` to `createStageHooks`. `raceConfigFor(track, hooks, raceOpts, raceSeed)` builds every `RaceConfig`: the fitted build, `rivalLoadouts` for the track seed and race seed (the same race has the same grid), their specs and one `designTopSpeed` (the fastest build's top speed). With stock hooks it builds the Stage 1 race.
 - **Detail levels** (`kitLevel`): HIGH every car from the high kit; MEDIUM the player high, rivals and the ghost low; LOW every car low. The rig takes the level when a track loads.
@@ -329,9 +329,9 @@ main.js ── createMetaGame({ storage, today, officialKey }) ──► src/met
 
 | File | What it does |
 |---|---|
-| `src/meta/progression.js` | Medal times from a track's lengths by speed class and its turning (`medalTimes`, `medalFor`); `raceAward` (place, first-time medals, bonuses, the factors and caps); `UNLOCKS` and `priceOf` (23 priced things, 41,200 credits), `isUnlocked`, `buyUnlock`; the stored state, `migrateProgression` and `createProgression` (the one writer of the progression key). |
+| `src/meta/progression.js` | Medal times from a track's lengths by speed class and its turning (`medalTimes`, `medalFor`); `raceAward` (place, first-time medals, bonuses, the factors and caps); `UNLOCKS` and `priceOf` (23 priced things, 85,500 credits since the hardening pass), `isUnlocked`, `buyUnlock`; the stored state, `migrateProgression` and `createProgression` (the one writer of the progression key). |
 | `src/meta/cups.js` | The 16 cups (`cup-<theme>-<difficulty>`), seeds per cup race, points, `cupStandings`, `finishCup`, trophies, prizes and the difficulty that opens with two trophies below. |
-| `src/meta/dailyChallenge.js` | `dayKeyOf` (called from `main.js` only), `dailyChallenge` and `resolveDaily`, the bounties as shares of what a race offers, the ×3 rule and the streak on calendar day numbers. |
+| `src/meta/dailyChallenge.js` | `dayKeyOf` (the UTC date since the hardening pass; called from `main.js` only), `dailyChallenge` and `resolveDaily`, the bounties as shares of what a race offers, the ×3 rule and the streak on calendar day numbers. |
 | `src/meta/shareCodec.js` | The `#c=` code: `encodeShare`, the total `decodeShare` (never throws), `framesFromGhost`, `ghostRecordFromShare`. |
 | `src/meta/metaGame.js` | The one object `main.js` talks to: `hooks`, `begin` (the frozen `RaceMeta` of `ctx.meta`), `lastSummary`, the shop, the cup in progress and the day's card. |
 | `src/meta/officialTracks.js` | The 150 medal pairs (the catalog circuits as a car, the Jet-Extreme courses as a jet): `officialKeys`, `officialKey`, `shareCatalog`. |
@@ -349,7 +349,7 @@ main.js ── createMetaGame({ storage, today, officialKey }) ──► src/met
 One object under `STORAGE_KEYS.progression`: `{ v: 1, schema: 1, credits, earned, sandbox, owned: { part, livery, glow, jetTier }, medals: { [recordKey]: 0..3 }, cups, cupRun, daily, stats }`. `PROGRESSION_SCHEMA` is 1. `MIGRATIONS[n]` turns schema `n` into `n + 1`: a later change to the shape adds one entry and raises the constant, and never edits an old entry. `migrateProgression(raw)` is the only way a stored value becomes a state; it never throws and returns a fresh default for anything it cannot read. A value written by a newer build is neither used nor overwritten (the session plays in memory and the Studio says so). Another tab's write arrives through the `storage` event and `meta.reload()`, which writes nothing.
 
 #### Medals and the 150 official tracks
-`aceTime = ACE_K · (Σ Lc / V[c] + B · K)` over the lengths by speed class and the curvature integral; Gold, Silver and Bronze are 1.06, 1.15 and 1.28 times Ace. A medal is earned by the best lap of a standard race (speed scale 1, crest hops on) that the player finished and drove. It is stored and paid only on the 150 official pairs (`officialKey`); other tracks show medal times but keep none. `scripts/golden/medals.v1.json` freezes the 150 Ace times; `node scripts/lib/metaChecks.mjs --write` rewrites it, only in a commit whose purpose is to change the formula or the tracks.
+`aceTime = ACE_K · (Σ Lc / V[c] + B · K)` over the lengths by speed class and the curvature integral; Gold, Silver and Bronze are 1.04, 1.09 and 1.16 times Ace (the hardening pass re-fitted the constants to full-race laps: see below). A medal is earned by the best lap of a standard race (speed scale 1, crest hops on) that the player finished and drove. It is stored and paid only on the 150 official pairs (`officialKey`); other tracks show medal times but keep none. `scripts/golden/medals.v1.json` freezes the 150 Ace times; `node scripts/lib/metaChecks.mjs --write` rewrites it, only in a commit whose purpose is to change the formula or the tracks.
 
 #### Share links
 A link is `<origin><path>#c=<code>`; the code is `shareCodec.js`'s bit stream in base64url: 4 bits version, 1 vehicle, 1 catalog flag (then an 8-bit index into the 150, or theme, tier, 32-bit seed and an optional chunk list), 1 ghost flag (then rate, lap time, frame count, a raw first frame and blocks of up to 16 delta-coded frames per field), and a 16-bit FNV-1a checksum. A lap at 10 Hz is sent at 5 Hz when the link would pass 2,000 characters. `decodeShare` never throws: a damaged or foreign code shows "This challenge link is damaged or from another version" and the Studio opens as usual. A friend's ghost is raced, never stored.
@@ -361,6 +361,46 @@ The art check's part 8 (`photo`) steps a car race 8 s from the grid, freezes it 
 
 #### The `meta` check
 `validate --only=meta` (about 11 s; `--full` about 35 s): the Ace times against the fixture, the band of Ace over the reference lap, every day of 2028 builds a challenge, share codes come back exactly and the decoder refuses damage, the 16 cups, the 23 prices, and the pacing band of the economy.
+
+### Hardening pass — gameplay, automation and systems
+
+Not a stage: an audit of `main` after Stage 5 and its fixes. The package of tested code changed four engine files as one unit, the meta modules and the checks; the UI around it was written on top.
+
+| File | What it does |
+|---|---|
+| `src/meta/qrCode.js` | A QR generator (pure): byte mode, levels L and M, versions 1 to 40, all eight masks. `qrEncode`, `qrCapacity`, `qrVersionFor`, `qrScale`, `drawQr` (paints on a 2D context it is handed). Pinned by fixture hashes of 80 symbols; checked module for module against two independent programs. |
+| `src/meta/shareQr.js` | Which link a QR code carries: the lap at 10 Hz, at 5 Hz, or the track alone, whichever fits a version 25 symbol (117 modules, 1,273 characters at level L). |
+| `src/ui/shareLink.js` | `buildQrPlan`, `qrCaption`, `qrFileName`, `qrLayout`, `codeFromInput`; the share panel's QR block (Track / Track + my lap, the canvas, the caption, Save image). |
+| `src/ui/resumeHold.js` | The resume hold as a pure rule: `needsHold(phase)`, `holdCount(elapsed)`, `holdStep(app, elapsed, pauseKey)`. |
+| `src/ui/hud.js` | `WRECK_CAUSES` (car and jet), `lapDeltaText`, `toastFor(e, { jet, lapRef })`, `setHold(text)`. |
+| `src/ui/metaScreens.js` | The daily card on the UTC date: the track tag, the countdown to the next track (`msLeft`, `onNewDay`), today's best (`dailyBestText`), earlier days (`dailyLogLines`), Share today's track. |
+| `src/garage/loadouts.js` | `rivalBasis(loadout, daily)`: a daily's rivals are drawn around `DEFAULT_LOADOUT`. |
+| `scripts/lib/hardeningChecks.mjs` | The `seams` check (chunk joints against `adjacency` plus the two `STRUCTURAL_JOINTS`, width rate, curvature, pitch and banking steps, frame spacing, gap lengths and falls) and the `feel` check (random-stick races, the rail tap and hard hit, a lap without steering, falls from the open bridge). |
+
+#### The engine changes
+- **The rail.** A falling car is never clamped to a rail. The rail costs speed only while the car presses on it (the larger of its closing speed and `pen / dt`, so a narrowing road still costs); a real impact leaves the rail with 12 % of its closing speed (at most 2.5 m/s) and the body turns along the rail. `WALL_TOUCH 0.06`, `WALL_PRESS_REF 0.15`, `WALL_REBOUND 0.12`, `WALL_REBOUND_MAX 2.5`; `WALL_HEADING_KEEP` is gone.
+- **The tunnel mouth and the lip.** `tk.jet.mouth` names, for every frame within 250 m ahead of a tube, the tube's first frame; the canopy's radial clamp applies ahead of it as a cone (`MOUTH_FUNNEL` 0.2 m per m). A half-pipe lip that rises more than `WALL_RISE` 0.4 m in a step stops a jet sideways.
+- **Row rules at race time.** `prepRows` drops a row within the clear distance before a demanding chunk (110 m before `narrow_abyss_bridge`, 90 before `zero_g_launch_ramp`, 80 before a split, 70 before a corkscrew, Möbius or hairpin, 60 before a chicane, dive or spire, 50 before a half-pipe; scaled with the spacing floor; gauntlet rows exempt) and a timed gate (`crusher`, `pulse_ring`) where the road banks more than 15°. `track.obstacles` never changes; the Studio preview and the race both draw `activeObstacles(track)`.
+- **Steer keys.** With both held, the one pressed last wins.
+
+#### Fingerprints since the hardening pass (Node 22 and 24 alike)
+
+| Check | Value |
+|---|---|
+| laps | `0x6d82543b` |
+| race-speed | `0x4ec453ae` |
+| race-combat | `0x7e5220b1` |
+| race-fast | `0xe2a3e2cb` |
+| jets on circuits, speed | `0xc22a1b3a` |
+| jets on circuits, combat | `0x3b9e266c` |
+| jet courses, speed | `0xf11cf8e4` |
+| jet courses, combat | `0x547bfe6e` |
+
+#### Medals, prices and the daily
+`MEDAL.FACTORS` 1.16, 1.09, 1.04, 1; `MEDAL.V.car` 0, 98, 98, 104, 104; `MEDAL.V.jet` 0, 82, 98, 123, 138; `MEDAL.B` 0.67 (car), 1.07 (jet); `MEDAL.ACE_K` 0.970, 0.998, fitted to the fastest lap of full races at full skill on all 270 pairs. Prices: part 2,500, livery 1,500, glow 1,000, jet tiers 8,000, 16,000, 26,000 (85,500 in all). The day key is the UTC date; `daily.log` keeps the best lap, race time, place and runs of up to 14 days (fair runs only, no schema bump). A daily race counts for the day it started on.
+
+#### The resume hold
+Resuming a pause taken while racing enters the `'resuming'` app state for 1.2 s of wall-clock time (3, 2, 1 in the HUD's count). Nothing is stepped and the scene is drawn still; the pause key, a blur or a hidden tab go back to the pause menu. A pause on the grid, in the countdown or after the finish resumes at once. Leaving Photo Mode goes to the pause menu, so it resumes through the hold too.
 
 ## 5. Extension Seams for Later Stages
 
@@ -410,6 +450,10 @@ The art check's part 8 (`photo`) steps a car race 8 s from the grid, freezes it 
 - An obstacle skin is posed from `blockedIntervals`: the parts marked HIT are the engine's blocked intervals, checked at 96 moments of every obstacle's cycle by `validate`'s `art` check.
 - The ship rig adds no roll: a car's only lean is the physics `roll` (at most 0.21 rad).
 - Presentation never writes engine state.
+- The day key is the UTC date and is read in `main.js` only. A daily race is the same for every player (track, hazards, theme, vehicle, mode, rivals, bounties) and counts for the day it started on.
+- The race rules for rows act at race time and never change `track.obstacles`.
+- A falling car is never clamped to a rail. No physics step moves a racer by a metre sideways (the `feel` check).
+- A QR module is a whole number of canvas pixels, black on white, with a 4-module quiet zone.
 
 ## 7. Contract change log
 
@@ -423,3 +467,4 @@ The art check's part 8 (`photo`) steps a car race 8 s from the grid, freezes it 
 | 3 (Stage 2) | `CONTRACT_VERSION` 2; `QUALITY_LEVELS`; `KEYMAP.qualityCycle` and `themeReset`; `ThemeBuildContext`; `ShipCue`, `ShipModel`, `ShipModelRequest`, `ShipModelFactory`; `PartLoadoutHooks.createShipModel` (optional, default `null`); the stored setting `quality`. |
 | 5 (Stage 4) | `CONTRACT_VERSION` 4; `JET_DIMENSIONS`, `JET_CHUNK_IDS`, `AERIAL_KINDS`; `RACE_EVENTS` `barrel_roll`, `deflect`, `ring`, `boundary` (35 members, the first 31 in their order); event details `boost` `'vortex'` and `'ring'`, `wreck` `'corridor'`, `hit` and `near_miss` with an aerial kind, a negative `projectile_block` value for an aerial hazard; `InputState.roll`; `RacerState.barrelTimer`, `barrelCooldown`, `boundary` (0 for a car); `DEFAULT_JET_SPEC` and `createJetSpec`; optional `TrackRecipe.vehicle` and `RaceConfig.flightAssist`; `KEYMAP.rollLeft` / `rollRight` (`KeyZ`, `KeyX`) and `GAMEPAD_MAP.rollLeft` / `rollRight` (10, 11). |
 | 6 (Stage 5) | `CONTRACT_VERSION` 5; `RaceMeta` (`kind`, `recipe`, `vehicle`, `standard`, `autopilot`, `multiplier`, `dayKey`, `attempt`) and the optional `RaceContext.meta` and `RaceContext.race`; `ProgressionHooks.isUnlocked` kind `'jetTier'` (ids `jet-tier-0` to `jet-tier-3`); `KEYMAP.photoMode` (`KeyP`; `reservedPhotoMode` stays, deprecated). `TrackRecipe.source` `'daily'` and `'shared'` are produced for the first time; `STORAGE_KEYS.progression` is in use. |
+| — (hardening pass) | Comments only, `CONTRACT_VERSION` stays 5: `RaceMeta.dayKey` is the UTC date. Outside `contracts.js`: `TUNING.car` gains `WALL_TOUCH`, `WALL_PRESS_REF`, `WALL_REBOUND`, `WALL_REBOUND_MAX` and loses `WALL_HEADING_KEEP`; `TUNING.jet` gains `WALL_RISE`, `MOUTH_FUNNEL`, `MOUTH_LEAD`; `tk.jet.mouth`; the stored `daily.log`; `encodeShare({ compact })`; `dailyRun`'s fifth parameter. |

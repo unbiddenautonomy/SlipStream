@@ -165,6 +165,15 @@ export function createTrackStudio(root, deps) {
   if (deps.daily) btn(metaRow, 'Daily', () => deps.daily(), 'small');
   if (deps.share) btn(metaRow, 'Share', () => { if (S.recipe) deps.share(S.recipe); }, 'small');
   if (!metaRow.childElementCount) metaRow.classList.add('hidden');
+  // hardening pass: "Open a code", a pasted link or code goes through the same hash path as a link
+  if (deps.openCode) {
+    const codeRow = el('div', 'st-row st-coderow', panel);
+    const codeField = el('input', 'st-seed st-code', codeRow); codeField.type = 'text'; codeField.placeholder = 'Paste a link or code';
+    codeField.setAttribute('aria-label', 'Open a code');
+    const go = () => { if (deps.openCode(codeField.value)) codeField.value = ''; };
+    btn(codeRow, 'Open', go, 'small');
+    codeField.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  }
   const msgEl = el('div', 'st-msg', panel);
   const storageEl = el('div', 'st-warn hidden', panel, NO_STORAGE);
   const noticeEl = el('div', 'st-warn hidden', panel, '');

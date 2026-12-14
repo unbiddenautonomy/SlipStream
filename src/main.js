@@ -50,8 +50,9 @@ import { resolveQuality, nextQuality } from './render/quality.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
 import { createHud, pauseItems, resultItems, formatTime } from './ui/hud.js';
+import { needsHold, holdCount, holdStep } from './ui/resumeHold.js';
 import { createCupsScreen, createDailyCard, createChallengeBanner } from './ui/metaScreens.js';
-import { buildShareLink, createSharePanel } from './ui/shareLink.js';
+import { buildShareLink, buildQrPlan, codeFromInput, createSharePanel } from './ui/shareLink.js';
 import { decodeShare, ghostRecordFromShare } from './meta/shareCodec.js';
 import { shareCatalog } from './meta/officialTracks.js';
 import { CUPS } from './meta/cups.js';
@@ -197,6 +198,7 @@ const studio = createTrackStudio(ui, {
   cups: () => cupsScreen.open(),
   daily: () => openDaily(),
   share: (recipe) => openShare(recipe, vehicleOf(recipe, settings.vehicle)),
+  openCode: (text) => openCode(text),
   onApproved: (recipe) => { if (state.hooks) state.hooks.progression.onTrackApproved(recipe); },
   onSound: () => applySound(),
   garage: () => openGarage(),
@@ -249,7 +251,7 @@ const dailyCard = createDailyCard(ui, {
   onStart: () => startDaily(), onClose: () => {},
   msLeft: () => msToNextDay(new Date()), onNewDay: () => redrawDaily(),
   // the daily's link opens as a challenge on that track, not as the receiver's daily (hardening prompt 5.3 e)
-  onShare: () => { const c = shownDaily && shownDaily.challenge; if (c) openShare(c.track.recipe, c.vehicle); },
+  onShare: () => { const c = shownDaily && shownDaily.challenge; if (c) openShare(c.track.recipe, c.vehicle, c.track); },
 });
 let shownDaily = null;                                // the card on screen: its day is the day its race is for
 function openDaily() { cupsScreen.close(); dailyCard.open((shownDaily = dailyCardView())); }
@@ -281,8 +283,26 @@ const sharePanel = createSharePanel(ui, {
     const link = buildShareLink({ recipe, vehicle, ghost: includeGhost ? stored : null, base: location.origin + location.pathname });
     return { ...link, hasGhost: !!stored };
   },
+  qr: (withLap) => {                                    // hardening pass: the QR code carries the track, or the track and the lap
+    const { recipe, vehicle } = shareTarget, stored = withLap ? loadGhost(storage, recordKey(recipe, vehicle)) : null;
+    return buildQrPlan({ recipe, vehicle, ghost: stored, base: location.origin + location.pathname, withLap });
+  },
+  fileTag: () => shareTarget.tag,
 });
-function openShare(recipe, vehicle) { if (!recipe) return; shareTarget = { recipe, vehicle }; sharePanel.open(); }
+function openShare(recipe, vehicle, track = null) {
+  if (!recipe) return;
+  const t = track || (state.track && state.track.recipe === recipe ? state.track : null);
+  shareTarget = { recipe, vehicle, tag: t ? trackTag(t) : '' };
+  sharePanel.open();
+}
+/** "Open a code" (hardening prompt 5.3 d): the hash path does the rest, so decodeShare stays the only way in. */
+function openCode(text) {
+  const code = codeFromInput(text);
+  if (!code) { infoLine.textContent = LINK_DAMAGED; return false; }
+  if (location.hash === `#c=${code}`) readChallengeLink();      // the same code again: no hashchange
+  else location.hash = `#c=${code}`;
+  return true;
+}
 
 const challengeBanner = createChallengeBanner(ui, { onRace: () => { clearHash(); raceChallenge(); }, onDismiss: () => { clearHash(); state.challenge = null; } });
 const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
@@ -517,7 +537,7 @@ function interpolate(alpha) {
 }
 
 const playerInput = createInputState();
-const loop = { acc: 0, alpha: 0, stepMs: 0, fps: 60, lastPad: null, menuIndex: 0 };
+const loop = { acc: 0, alpha: 0, stepMs: 0, fps: 60, lastPad: null, menuIndex: 0, dtHold: 0 };
 
 /** The RaceConfig of a race on `track`: the fitted build, the rivals' builds for this track and race seed, one design speed. */
 function raceConfigFor(track, hooks, raceOpts, raceSeed) {
@@ -613,6 +633,7 @@ function toStudio() {
 }
 
 function pause() {
+  if (state.app === 'resuming') { hud.setHold(''); state.app = 'race'; }   // a blur, a hidden tab or the pause key in the hold
   if (state.app !== 'race') return;
   state.app = 'paused'; loop.menuIndex = 0;
   hud.show('pause', { index: 0, jet: isJetRace(), settings });
@@ -620,9 +641,23 @@ function pause() {
 }
 function resume() {
   if (state.app !== 'paused') return;
-  state.app = 'race';
   hud.hide('pause');
   input.clearEdges();
+  // hardening (prompt 9.2 a): a pause taken while racing resumes through 3, 2, 1 of real time; the grid, the race's own
+  // countdown and after the finish resume at once
+  if (state.race && needsHold(state.race.phase)) { state.app = 'resuming'; holdT = 0; hud.setHold(String(holdCount(0))); return; }
+  state.app = 'race';
+}
+let holdT = 0;
+/** One frame of the resume hold: the count, then the race; nothing is stepped meanwhile. */
+function resumeFrame(dt, pauseKey) {
+  holdT += dt;
+  const next = holdStep('resuming', holdT, pauseKey);
+  if (next === 'resuming') { hud.setHold(String(holdCount(holdT))); return; }
+  hud.setHold('');
+  if (next === 'paused') { state.app = 'race'; pause(); return; }
+  state.app = 'race'; loop.acc = 0;
+  input.clearEdges();                                  // held keys apply from the first step
 }
 function showResults() {
   state.app = 'results'; loop.menuIndex = 0;
@@ -771,6 +806,12 @@ function uiActions() {
     disposeGarageView();                             // the next open builds the view with or without the floor mirror
   }
   const garageKey = a('garage'), photoKey = a('photoMode');
+  if (state.app === 'resuming') {                    // the resume hold: the pause key returns to the menu, the rest waits
+    const back = a('pause');
+    for (const n of ['camera', 'ghostToggle', 'menuUp', 'menuDown', 'menuOk', 'menuBack', 'enter', 'restart']) a(n);
+    resumeFrame(loop.dtHold, back);
+    return;
+  }
   if (state.app === 'photo') {                       // Photo Mode owns its keys (photoMode.js); drain the race and menu actions
     for (const n of ['camera', 'ghostToggle', 'pause', 'menuUp', 'menuDown', 'menuOk', 'menuBack', 'enter', 'restart']) a(n);
     return;
@@ -866,7 +907,8 @@ if (params.get('verify') === '1') {
 // ---------------------------------------------------------------------------------------------------------------
 let last = performance.now();
 renderer.setAnimationLoop((now) => {
-  const dtReal = Math.min((now - last) / 1000, 0.1) * (import.meta.env.DEV ? state.timeScale : 1);
+  loop.dtHold = Math.min((now - last) / 1000, 0.1);   // the resume hold runs on wall-clock time, never scaled
+  const dtReal = loop.dtHold * (import.meta.env.DEV ? state.timeScale : 1);
   last = now;
   if (dtReal > 0) loop.fps += (1 / Math.max(dtReal, 1e-3) - loop.fps) * 0.05;
   input.pollGamepad();
@@ -902,7 +944,7 @@ renderer.setAnimationLoop((now) => {
   }
   if (state.race && state.app !== 'studio') {
     const still = state.app === 'photo';             // Photo Mode: a still frame at dt 0, drawn with the photo camera
-    const dtScene = still ? 0 : dtReal;
+    const dtScene = still || state.app === 'resuming' ? 0 : dtReal;   // the resume hold is drawn still too
     previewOffset(false);
     interpolate(loop.alpha);
     if (still) { view.hidePlayer = false; photo.update(dtReal); }
@@ -912,11 +954,11 @@ renderer.setAnimationLoop((now) => {
       render: pipeline.info(), memory: sceneInfo() });
     view.cameraRoll = cameraRig.jetRoll || 0;           // the jet camera's roll of the last frame (the pitch ladder shows the rest)
     scene.update(state.race, view, dtScene);
-    if (!still) cameraRig.update(view, state.app === 'paused' ? 0 : dtReal);
+    if (!still) cameraRig.update(view, state.app === 'paused' || state.app === 'resuming' ? 0 : dtReal);
     hud.update(state.race, view);
     const player = state.race.racers[0], laps = state.race.config.laps;
     audio.update(player, view.track, dtReal, {
-      phase: state.race.phase, paused: state.app === 'paused' || still,
+      phase: state.race.phase, paused: state.app === 'paused' || state.app === 'resuming' || still,
       finalLap: laps >= 2 && player.lap >= laps && !player.finished,
       jet: !!state.race.jetRace, airBrake: !!playerInput.airBrake,
     });

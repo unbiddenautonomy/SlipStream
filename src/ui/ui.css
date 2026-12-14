@@ -249,3 +249,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; col
 .daily-card .daily-pb { margin: 8px 0 2px; font-size: 12px; }
 .daily-card .daily-log { list-style: none; margin: 4px 0 6px; padding: 0; font-size: 11px; opacity: 0.7; font-variant-numeric: tabular-nums; }
 .daily-summary .daily-best, .results .daily-best { margin-top: 4px; }
+/* Hardening pass: the QR block of the share panel. The panel scrolls on a short window; the code is never shrunk. */
+.share-panel { max-height: calc(100vh - 48px); overflow-y: auto; }
+.share-qr { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.share-qr-canvas { image-rendering: pixelated; flex: none; max-width: none; display: block; }
+.studio .st-coderow { gap: 6px; }
+.studio .st-coderow .st-code { flex: 1 1 auto; min-width: 0; }
