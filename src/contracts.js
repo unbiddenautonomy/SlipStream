@@ -1057,7 +1057,7 @@ export function createRaceEvent(type, racerId, time, value = 0, detail = '', oth
  * @property {boolean} standard    speedScale 1 and crest hops on: the only races that count for medals
  * @property {boolean} autopilot   the developer autopilot drove: nothing is paid or recorded
  * @property {number} multiplier   3 for the day's first Daily Challenge run, else 1
- * @property {string} dayKey       'YYYY-MM-DD' of the day a daily run started on, else ''
+ * @property {string} dayKey       'YYYY-MM-DD', the UTC date of the day a daily run started on, else ''
  * @property {number} attempt      which seed of the day built the daily track (0 for the first), else 0
  */
 

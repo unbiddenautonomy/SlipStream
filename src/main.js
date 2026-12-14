@@ -28,7 +28,7 @@ import { buildCourse, getJetRecipe } from './tracks/jetCourses.js';
 import { createMetaGame } from './meta/metaGame.js';
 import { medalTimes, priceOf, medalFor } from './meta/progression.js';
 import { officialKey } from './meta/officialTracks.js';
-import { dayKeyOf } from './meta/dailyChallenge.js';
+import { dayKeyOf, msToNextDay, trackTag } from './meta/dailyChallenge.js';
 import { shortRoll } from './render/jetPose.js';
 import { createPhotoMode } from './render/photoMode.js';
 import { jetToWorld } from './engine/jetPhysics.js';
@@ -39,6 +39,7 @@ import { storage, loadSettings, saveSettings, loadBest, recordBest } from './eng
 import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
 import { createAudio } from './engine/audio.js';
 import { createGarageHooks } from './garage/garageHooks.js';
+import { rivalBasis } from './garage/loadouts.js';
 import { createAeroLabScene } from './garage/aeroLabScene.js';
 import { createGarageUi } from './garage/garageUi.js';
 import { createDebugScene } from './render/debugScene.js';
@@ -240,10 +241,16 @@ function dailyCardView() {
     ...d, challenge: c, ticks: held,
     bountyTexts: c ? c.bounties.map((b) => b.text(raceOfferFor(c))) : [],
     themeName: c ? c.themeId.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ') : '',
+    tag: c ? trackTag(c.track) : '',
   };
 }
 const raceOfferFor = (c) => raceOffer(c.track, c.laps, c.vehicle, 0);
-const dailyCard = createDailyCard(ui, { onStart: () => startDaily(), onClose: () => {} });
+const dailyCard = createDailyCard(ui, {
+  onStart: () => startDaily(), onClose: () => {},
+  msLeft: () => msToNextDay(new Date()), onNewDay: () => redrawDaily(),
+  // the daily's link opens as a challenge on that track, not as the receiver's daily (hardening prompt 5.3 e)
+  onShare: () => { const c = shownDaily && shownDaily.challenge; if (c) openShare(c.track.recipe, c.vehicle); },
+});
 let shownDaily = null;                                // the card on screen: its day is the day its race is for
 function openDaily() { cupsScreen.close(); dailyCard.open((shownDaily = dailyCardView())); }
 const redrawDaily = () => { if (dailyCard.isOpen()) dailyCard.show((shownDaily = dailyCardView())); };
@@ -530,7 +537,7 @@ function raceConfigFor(track, hooks, raceOpts, raceSeed) {
   // a cup passes rivalSeed, the same for its four races, so each rival keeps its car through the cup (Stage 5)
   const cupSeed = typeof raceOpts.rivalSeed === 'number' ? raceOpts.rivalSeed : null;
   const rivals = raceOpts.aiCount
-    ? hooks.parts.rivalLoadouts({ seed: cupSeed ?? (track.recipe ? track.recipe.seed : 0), raceSeed: cupSeed ?? raceSeed, count: raceOpts.aiCount, player: loadout })
+    ? hooks.parts.rivalLoadouts({ seed: cupSeed ?? (track.recipe ? track.recipe.seed : 0), raceSeed: cupSeed ?? raceSeed, count: raceOpts.aiCount, player: rivalBasis(loadout, !!raceOpts.dayKey) })
     : [];
   return createRaceConfig({
     mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
@@ -623,7 +630,10 @@ function showResults() {
   state.hooks.progression.onRaceFinish(state.race.results, hookCtx());      // Stage 5: pay first, then show the award
   const opened = openTiers().findIndex((on, k) => on && !opensBefore[k]);
   const summary = meta.lastSummary(), d = summary && summary.daily;
-  const dailyInfo = d ? { texts: dailyChallenge(d.dayKey, state.raceMeta.attempt).bounties.map((b) => b.text(d.offer)), held: dailyView(meta.getState(), d.dayKey).bounties } : null;
+  const counted = state.raceMeta.standard === true && state.raceMeta.autopilot !== true;     // the rule of a medal
+  const myLap = (state.race.results.find((r) => r.isPlayer) || {}).bestLapTime;
+  const dailyInfo = d ? { texts: dailyChallenge(d.dayKey, state.raceMeta.attempt).bounties.map((b) => b.text(d.offer)), held: dailyView(meta.getState(), d.dayKey).bounties, counted, thisLap: Number.isFinite(myLap) ? myLap : null }
+    : state.raceKind === 'daily' ? { counted: false } : null;
   const me = state.race.results.find((r) => r.isPlayer), friendLap = state.raceKind === 'challenge' && state.raceSpec && state.raceSpec.ghostRecord ? state.raceSpec.ghostRecord.lapTime : null;
   const challengeLine = friendLap === null ? '' : !me || me.bestLapTime === null ? 'No lap to compare with the ghost'
     : me.bestLapTime < friendLap ? `You beat the ghost by ${(friendLap - me.bestLapTime).toFixed(2)} s` : `The ghost was ${(me.bestLapTime - friendLap).toFixed(2)} s faster`;

@@ -165,7 +165,7 @@ export function renderCupSummary(parent, cup, results, { opens = -1 } = {}) {
  * @param {{bounties: boolean[], streak: number, streakCredits: number, firstOfDay: boolean}} daily  lastSummary().daily
  * @param {{texts: string[], held: boolean[]}} info  the bounties' lines and the day's ticks after this run
  */
-export function renderDailySummary(parent, daily, { texts = [], held = [] } = {}) {
+export function renderDailySummary(parent, daily, { texts = [], held = [], counted = true, thisLap = null } = {}) {
   const box = el('div', 'daily-summary', parent);
   el('div', 'cup-head', box, `Daily Challenge · ${daily.dayKey}`);
   const list = el('ul', 'daily-bounties', box);
@@ -178,5 +178,25 @@ export function renderDailySummary(parent, daily, { texts = [], held = [] } = {}
   });
   if (daily.firstOfDay) el('div', 'award-note', box, `Streak ${daily.streak}: +${creditsText(daily.streakCredits)}`);
   else el('div', 'award-note', box, `Streak ${daily.streak}`);
+  const best = dailyBestLine(daily, { counted: counted !== false, lapS: thisLap });
+  if (best) el('div', 'award-note daily-best', box, best);
   return box;
 }
+
+/**
+ * The results screen's line about today's personal best (hardening prompt 4.2 b), from lastSummary().daily.
+ * `counted` false: the run did not count (autopilot or changed rules). `lapS`: this run's best lap in seconds, or null.
+ */
+export function dailyBestLine(daily, { counted = true, lapS = null } = {}) {
+  if (!counted) return "This run does not count for today's best";
+  if (!daily) return '';
+  const best = daily.best, t = (ms) => formatTime(ms / 1000);
+  if (daily.newBestLap && best && best.lapMs > 0) {
+    if (daily.previousLapMs > 0) return `New best lap today ${t(best.lapMs)} (${signedSeconds((best.lapMs - daily.previousLapMs) / 1000)})`;
+    return `Best lap today ${t(best.lapMs)}`;
+  }
+  if (best && best.lapMs > 0) return `Best lap today ${t(best.lapMs)}` + (Number.isFinite(lapS) ? ` · this run ${formatTime(lapS)}` : '');
+  return '';
+}
+/** A difference in seconds with a true minus sign and three decimals: −0.412, +0.394. */
+export const signedSeconds = (d) => `${d < 0 ? '\u2212' : '+'}${Math.abs(d).toFixed(3)}`;

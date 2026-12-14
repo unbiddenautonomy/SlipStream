@@ -243,3 +243,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; col
 .photo-panel .st-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 .photo-panel .ms-note { margin-top: 8px; font-size: 12px; opacity: 0.8; min-height: 1em; }
 .photo-panel .photo-keys { opacity: 0.6; line-height: 1.4; }
+/* Hardening pass: the daily card's tag line, personal best and earlier days */
+.daily-card .daily-tag { margin: 6px 0 2px; }
+.daily-card .daily-clock { font-variant-numeric: tabular-nums; }
+.daily-card .daily-pb { margin: 8px 0 2px; font-size: 12px; }
+.daily-card .daily-log { list-style: none; margin: 4px 0 6px; padding: 0; font-size: 11px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.daily-summary .daily-best, .results .daily-best { margin-top: 4px; }
