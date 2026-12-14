@@ -13,6 +13,7 @@ import { carSolver, prepTrack, frameIdx } from './carPhysics.js';
 import { MIN_SPACING, O, activeObstacles, nextRowAfter, rowAfter, blockedIntervals } from './obstacles.js';
 import { pre, post, slipstream, addFlow, resetFlow, launchRev, launchGrade, applyLaunch, onRoad } from './flowEnergy.js';
 import { applyHeavyHit, createCombat, grant, step as combatStep, threatDistance } from './combat.js';
+import { createGhost, ghostStep } from './ghost.js';
 import { create as aiCreate, drive as aiDriveRacer } from './ai.js';
 import { TUNING } from './tuning.js';
 
@@ -56,7 +57,7 @@ export function createEnv(track, tk, config, emit, auxList) {
 /**
  * @param {object} track    a built TrackDef
  * @param {import('../contracts.js').RaceConfig} config
- * @param {{playerAutopilot?: boolean}} [options]
+ * @param {{playerAutopilot?: boolean, ghost?: object}} [options]   ghost: the stored ghost of this track (06 section 6.7)
  */
 export function createRace(track, config, options = {}) {
   const problems = validateVehicleSpec(config.playerSpec);
@@ -108,6 +109,7 @@ export function createRace(track, config, options = {}) {
   race.env = env;
   createCombat(race);                                  // race.projectiles (never used in Speed mode) and the grant stream
   if (config.mode === 'combat') env.grantWeapon = (state) => grant(race, state);
+  race.ghost = createGhost(config.ghostEnabled ? options.ghost || null : null);   // recorder; player when a ghost is given
   race.threatDistance = (id) => threatDistance(race, id);
 
   const solvers = { car: carSolver };
@@ -334,8 +336,9 @@ export function createRace(track, config, options = {}) {
     if (config.mode === 'combat') combatStep(race, inputs, dt);
     // 9. laps, finish, respawn timers
     for (let id = 0; id < n; id++) { if (racers[id].respawnTimer === 0) laps(id, timePrev); else { if (!racers[id].finished) racers[id].totalTime = Math.max(0, time); } respawnTick(id); }
-    // 10. ranking ; 11. ghost (slice 10) ; 12. race end
+    // 10. ranking ; 11. ghost record and playback ; 12. race end
     rank();
+    ghostStep(race);
     if (race.playerFinishTime !== null) {
       let all = true; for (let id = 0; id < n; id++) if (!racers[id].finished) { all = false; break; }
       if (all || time >= race.playerFinishTime + R.FINISH_TIMEOUT) finalize();

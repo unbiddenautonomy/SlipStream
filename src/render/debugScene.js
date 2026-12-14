@@ -294,6 +294,7 @@ export function createDebugScene() {
   let carParts = null;          // shared geometries and materials, built once
   let cars = [];                // one record per racer of the current race
   let carsRace = null;
+  let ghostCar = null;          // the best-lap ghost (06 section 6.7): palette.ghostCar at 35% opacity
   const fwd0 = new Vector3(), carFwd = new Vector3(), carUp = new Vector3(), carRight = new Vector3();
 
   /** A wedge for the nose: full hull width, tapering from the hull's height to a blade, nose toward -Z. */
@@ -333,6 +334,7 @@ export function createDebugScene() {
   function disposeCars() {
     for (const c of cars) { scene.remove(c.group); c.hullMat.dispose(); }
     cars = []; carsRace = null;
+    if (ghostCar) { scene.remove(ghostCar.group); ghostCar.hullMat.dispose(); ghostCar.flameMat.dispose(); ghostCar = null; }
     if (shots) shots.mesh.visible = false;
   }
 
@@ -392,6 +394,21 @@ export function createDebugScene() {
       scene.add(group);
       cars.push({ group, hullMat, base: new Color(body), flame, drone, aegis });
     }
+    if (race.ghost && race.ghost.state) {
+      const hullMat = new MeshBasicMaterial({ color: palette.ghostCar, transparent: true, opacity: 0.35, depthWrite: false });
+      const flameMat = new MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.35, depthWrite: false });
+      const group = new Group();
+      group.matrixAutoUpdate = false;
+      const add = (geo, mat, x, y, z) => { const m = new Mesh(geo, mat); m.position.set(x, y, z); group.add(m); return m; };
+      add(P.hull, hullMat, 0, 0, 0);
+      add(P.cabin, hullMat, 0, 0.47, 0.5);
+      add(P.nose, hullMat, 0, 0, -2.1);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(P.pod, hullMat, sx * 1.05, -0.08, sz * 1.5);
+      const flame = add(P.flame, flameMat, 0, 0.05, 2.75);
+      group.visible = false;
+      scene.add(group);
+      ghostCar = { group, hullMat, flameMat, flame };
+    }
     carsRace = race;
   }
 
@@ -427,6 +444,14 @@ export function createDebugScene() {
       car.drone.visible = hanging;
       const red = r.isLimpMode && flashOn;
       car.hullMat.color.set(red ? 0xff2020 : car.base);
+    }
+    if (ghostCar) {
+      ghostCar.group.visible = !!view.ghost;
+      if (view.ghost) {
+        poseCar(ghostCar, view.ghost, 0);
+        const g = race.ghost.state;
+        ghostCar.flame.visible = g.boostTimer > 0 || g.isOverdrive;
+      }
     }
   }
 

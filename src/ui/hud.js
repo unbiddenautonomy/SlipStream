@@ -5,7 +5,7 @@
 //
 // DOM over the canvas, styled in ui.css, system fonts, no images. DOM writes happen only when a displayed text, width or
 // class changes; the speed readout updates at most 10 times a second. Reads RacerState, TrackDef and RaceEvent only.
-// Everything in the table of 06 section 6.5 except the ghost dot (slice 10).
+// Everything in the table of 06 section 6.5. BEST is the better of this race's best lap and the stored record.
 import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
 
 const TOAST_TIME = 1.2;        // s
@@ -143,12 +143,19 @@ export function createHud(root, handlers = {}) {
     mapBase = off;
   }
   const P = { x: 0, y: 0, z: 0 };
-  function drawMap(race) {
+  function drawMap(race, view) {
     if (!mapCtx || !mapBase) return;
     const { k, ox, oz, x0, z0, dpr } = mapXf;
     mapCtx.clearRect(0, 0, map.width, map.height);
     mapCtx.drawImage(mapBase, 0, 0);
     const pal = THEME_PALETTES[race.track.recipe ? race.track.recipe.themeId : 'cyber_grid'] || THEME_PALETTES.cyber_grid;
+    const frames = race.track.frames;
+    if (view && view.ghost) {                       // the ghost: translucent, under the racers
+      const f = frames[Math.floor(view.ghost.t * frames.length) % frames.length];
+      mapCtx.globalAlpha = 0.55; mapCtx.fillStyle = hex(pal.ghostCar);
+      mapCtx.beginPath(); mapCtx.arc(ox + (f.position.x - x0) * k, oz + (f.position.z - z0) * k, 4 * dpr, 0, 2 * Math.PI); mapCtx.fill();
+      mapCtx.globalAlpha = 1;
+    }
     const order = race.racers.slice().sort((a, b) => (a.isPlayer ? 1 : 0) - (b.isPlayer ? 1 : 0));   // the player on top
     for (const r of order) {
       const f = race.track.frames[Math.floor(r.t * race.track.frames.length) % race.track.frames.length];
@@ -182,7 +189,8 @@ export function createHud(root, handlers = {}) {
       lastLap = me.lap;
     }
     setText(tLap, formatTime(me.lap >= 1 && !me.finished ? me.lapTime : null));
-    setText(tBest, formatTime(me.bestLapTime));
+    const stored = view && Number.isFinite(view.storedBestLap) ? view.storedBestLap : null;   // the track's record (slice 10)
+    setText(tBest, formatTime(me.bestLapTime !== null && (stored === null || me.bestLapTime < stored) ? me.bestLapTime : stored));
     setText(tTotal, formatTime(Math.max(0, me.totalTime)));
     const t = nowS();
     if (t - lastSpeedAt >= 1 / SPEED_HZ) { lastSpeedAt = t; setText(speedEl, String(Math.round(me.speed * 3.6))); }
@@ -224,7 +232,7 @@ export function createHud(root, handlers = {}) {
       setClass(reticle, 'brackets', me.heldWeapon === 'SEEKER_MISSILE' && lock);
       setClass(reticle, 'solid', me.heldWeapon === 'PLASMA_BOLT' && line);
     }
-    drawMap(race);
+    drawMap(race, view);
     ageToasts();
     if (shown.has('debug') && t >= debugNext) { debugNext = t + 1 / DEBUG_HZ; writeDebug(race); }
   }

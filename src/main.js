@@ -6,14 +6,18 @@
 //   ?view=1 | ?verify=1                                          open the viewer instead (verify: the in-browser golden check)
 //   race: mode=speed|combat laps=1..99 rivals=0..7 skill=0..1 raceSeed=<int> autopilot=1 cam=chase|fp
 //         speedScale=0.8..1.5 hops=0 reducedMotion=1
+// Settings, best laps and ghosts live in storage.js (04 section 4.3); a URL parameter overrides a stored setting for
+// this page only. Without raceSeed each race takes the next settings.raceCounter, so repeat races vary.
 import { ACESFilmicToneMapping, Color, PerspectiveCamera, SRGBColorSpace, WebGLRenderer } from 'three';
 import {
   DIFFICULTY_TIERS, THEME_IDS, FIXED_DT, MAX_SUBSTEPS, createStageHooks, createThemeHooks, createRaceConfig,
   createInputState, createVehicleSpec, validateVehicleSpec, deltaT, racerHeading, wrap01,
 } from './contracts.js';
-import { buildCatalog, getRecipe, makeRandomRecipe, seedFromText } from './tracks/catalog.js';
+import { buildCatalog, getRecipe, makeRandomRecipe, seedFromText, trackKey } from './tracks/catalog.js';
 import { buildTrack } from './engine/trackGrammar.js';
 import { createRace } from './engine/race.js';
+import { storage, loadSettings, saveSettings, loadBest, recordBest } from './engine/storage.js';
+import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
 import { createDebugScene } from './render/debugScene.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
@@ -46,7 +50,8 @@ const infoLine = document.createElement('div');
 infoLine.className = 'info-line';
 ui.appendChild(infoLine);
 
-const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio' };
+const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false };
+const settings = loadSettings();
 const input = createInput(window, navigator);
 const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item) });
 if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, debugScene, renderer, input, hud, timeScale: 1 });
@@ -57,7 +62,7 @@ function recipeFromUrl() {
     const tier = Math.max(0, Math.min(3, Math.floor(Number(params.get('tier') ?? 1)) || 0));
     return makeRandomRecipe(theme, tier, seedFromText(params.get('seed')));
   }
-  return getRecipe(params.get('track') || 'cyber_grid-novice-01') || getRecipe('cyber_grid-novice-01');
+  return getRecipe(params.get('track') || settings.lastRecipeId) || getRecipe('cyber_grid-novice-01');
 }
 
 function showTrack(recipe) {
@@ -88,12 +93,8 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// Race setup (06 section 6.1; URL parameters of 07 slice 8). Settings are in-memory defaults until slice 10.
+// Race setup (06 section 6.1; URL parameters of 07 slice 8; settings of 04 section 4.3)
 // ---------------------------------------------------------------------------------------------------------------
-const settings = {
-  camera: params.get('cam') === 'fp' ? 'FIRST_PERSON' : 'CHASE',
-  reducedMotion: params.get('reducedMotion') === '1',
-};
 function raceOptionsFromUrl() {
   const num = (k, def, lo, hi, int = false) => {
     if (!params.has(k)) return def;
@@ -103,18 +104,26 @@ function raceOptionsFromUrl() {
     return Math.max(lo, Math.min(hi, v));
   };
   return {
-    mode: params.get('mode') === 'combat' ? 'combat' : 'speed',
-    laps: num('laps', 3, 1, 99, true),
-    aiCount: num('rivals', 7, 0, 7, true),
-    aiSkill: num('skill', 0.6, 0, 1),
-    raceSeed: num('raceSeed', 1, 0, 0xffffffff, true),
+    mode: params.has('mode') ? (params.get('mode') === 'combat' ? 'combat' : 'speed') : settings.mode,
+    laps: num('laps', settings.laps, 1, 99, true),
+    aiCount: num('rivals', settings.aiCount, 0, 7, true),
+    aiSkill: num('skill', settings.aiSkill, 0, 1),
+    raceSeed: num('raceSeed', null, 0, 0xffffffff, true),            // null: the next raceCounter
     speedScale: num('speedScale', 1, 0.8, 1.5),
     crestHops: params.get('hops') !== '0',
     autopilot: params.get('autopilot') === '1',
   };
 }
 const raceOpts = raceOptionsFromUrl();
-cameraRig.setReducedMotion(settings.reducedMotion);
+const urlCam = params.get('cam') === 'fp' ? 'FIRST_PERSON' : params.get('cam') === 'chase' ? 'CHASE' : null;
+let cameraMode = urlCam || (settings.cameraMode === 'FIRST_PERSON' ? 'FIRST_PERSON' : 'CHASE');
+cameraRig.setReducedMotion(params.get('reducedMotion') === '1' || settings.reducedMotion);
+/** Flip a stored setting and save it; the toast says what happened. */
+function toggleSetting(name, on, off) {
+  settings[name] = !settings[name];
+  saveSettings(settings);
+  hud.toast(settings[name] ? on : off);
+}
 
 // render interpolation (06 section 6.1): the pose before and after the latest step
 const POSE_KEYS = ['t', 'x', 'y', 'heading', 'pitch', 'roll', 'suspension'];
@@ -122,13 +131,19 @@ const newPose = () => ({ t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspen
 const view = {
   track: null, time: 0, cameraMode: 'CHASE', hidePlayer: false,
   prev: [], racers: [],
+  ghost: null, ghostPrev: newPose(), ghostCur: newPose(), ghostOut: newPose(), ghostWas: false, storedBestLap: null,
   player: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0, speed: 0, vx: 0, yawSlip: 0, boostTimer: 0 },
 };
 function poseOf(r, out) {
   out.t = r.t; out.x = r.x; out.y = r.y; out.heading = racerHeading(r); out.pitch = r.pitch; out.roll = r.roll; out.suspension = r.suspension;
   return out;
 }
-function capturePrev() { const rs = state.race.racers; for (let i = 0; i < rs.length; i++) poseOf(rs[i], view.prev[i]); }
+function capturePrev() {
+  const rs = state.race.racers, g = state.race.ghost;
+  for (let i = 0; i < rs.length; i++) poseOf(rs[i], view.prev[i]);
+  view.ghostWas = !!(g && g.visible);
+  if (view.ghostWas) poseOf(g.state, view.ghostPrev);
+}
 function interpolate(alpha) {
   const rs = state.race.racers;
   for (let i = 0; i < rs.length; i++) {
@@ -138,6 +153,17 @@ function interpolate(alpha) {
     v.heading = p.heading + (racerHeading(r) - p.heading) * alpha;
     v.pitch = p.pitch + (r.pitch - p.pitch) * alpha; v.roll = p.roll + (r.roll - p.roll) * alpha;
     v.suspension = p.suspension + (r.suspension - p.suspension) * alpha;
+  }
+  // the ghost: interpolated like a racer, shown while it plays and G has not hidden it; it snaps when it appears
+  const g = state.race.ghost;
+  view.ghost = null;
+  if (g && g.visible && settings.ghost) {
+    const c = poseOf(g.state, view.ghostCur), p = view.ghostWas ? view.ghostPrev : c, v = view.ghostOut;
+    v.t = wrap01(p.t + deltaT(p.t, c.t) * alpha);
+    v.x = p.x + (c.x - p.x) * alpha; v.y = p.y + (c.y - p.y) * alpha;
+    v.heading = p.heading + (c.heading - p.heading) * alpha; v.pitch = p.pitch + (c.pitch - p.pitch) * alpha;
+    v.roll = 0; v.suspension = 0;
+    view.ghost = v;
   }
   const me = rs[0], vp = view.player;
   for (const k of POSE_KEYS) vp[k] = view.racers[0][k];
@@ -155,19 +181,31 @@ function startRace() {
   const playerSpec = hooks.parts.resolveVehicleSpec(loadout, createVehicleSpec());
   const problems = validateVehicleSpec(playerSpec);
   if (problems.length) throw new Error(`player spec: ${problems.join('; ')}`);
+  // raceCounter increments each time a race starts and is the raceSeed unless the URL names one (04 section 4.3)
+  settings.raceCounter = (settings.raceCounter + 1) >>> 0;
+  if (state.recipe && getRecipe(state.recipe.id)) settings.lastRecipeId = state.recipe.id;
+  saveSettings(settings);
   const config = createRaceConfig({
-    mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill, raceSeed: raceOpts.raceSeed,
-    speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec,
+    mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
+    raceSeed: raceOpts.raceSeed ?? settings.raceCounter, speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec,
   });
-  const race = createRace(track, config, { playerAutopilot: raceOpts.autopilot });
+  // best laps and ghosts are kept per trackKey, and only for the standard rules (05 section 5.9, "Race end")
+  state.trackKey = trackKey(state.recipe);
+  state.standard = config.speedScale === 1 && config.crestHops;
+  const ghost = loadGhost(storage, state.trackKey);
+  if (ghost) touchGhostIndex(storage, state.trackKey);
+  const race = createRace(track, config, { playerAutopilot: raceOpts.autopilot, ghost });
   state.race = race;
+  const best = loadBest(state.trackKey);
+  view.storedBestLap = best ? best.lapTime : null;
+  view.ghost = null; view.ghostWas = false;
   debugScene.setObstacles(race.obstacles);
   view.track = track;
   view.prev = race.racers.map((r) => poseOf(r, newPose()));
   view.racers = race.racers.map((r) => poseOf(r, newPose()));
   loop.acc = 0; loop.alpha = 0;
   interpolate(0);
-  cameraRig.setMode(settings.camera);
+  cameraRig.setMode(cameraMode);
   cameraRig.snap(view);
   hud.hide('pause'); hud.hide('results'); hud.show('race');
   infoLine.classList.add('hidden');
@@ -216,11 +254,18 @@ function menuPick(menu, item) {
 
 const hookCtx = () => ({ track: state.track, race: state.race, config: state.race ? state.race.config : null });
 
-/** Bookkeeping that belongs to no single view (06 section 6.1, "main.onEvent"). Ghost and best laps arrive in slice 10. */
+/** Bookkeeping that belongs to no single view (06 section 6.1, "main.onEvent"): best laps, totals and the ghost. */
 function onEvent(e) {
-  const ctx = hookCtx(), p = state.hooks.progression;
+  const ctx = hookCtx(), p = state.hooks.progression, race = state.race;
   if (e.type === 'countdown_tick' && e.value === 3) p.onRaceStart(ctx);
-  if (e.type === 'lap') p.onLapComplete(state.race.racers[e.racerId], e.value, ctx);
+  if (e.type === 'lap') p.onLapComplete(race.racers[e.racerId], e.value, ctx);
+  if (e.racerId === 0 && state.standard && (e.type === 'lap' || e.type === 'finish')) {
+    if (e.type === 'lap') {
+      view.storedBestLap = recordBest(state.trackKey, { lapTime: e.value }).lapTime;
+      const lap = race.ghost && race.ghost.lastLap;     // recorded by the engine on the step of this crossing
+      if (lap && lap.lapTime === e.value) storeGhostLap(storage, state.trackKey, lap);
+    } else recordBest(state.trackKey, { totalTime: e.value });
+  }
   if ((e.type === 'respawn' || e.type === 'wreck') && view.prev[e.racerId]) poseOf(state.race.racers[e.racerId], view.prev[e.racerId]);   // no slide across the map
 }
 function fanOut(e) {
@@ -238,15 +283,20 @@ function uiActions() {
     if (on) hud.show('debug'); else hud.hide('debug');
     debugScene.setDebugVisible(on);
   }
-  a('mute'); a('musicToggle');                       // audio and music arrive in slice 12
+  if (a('mute')) toggleSetting('muted', 'MUTED', 'SOUND ON');   // audio arrives in slice 12; the choice is kept now
+  a('musicToggle');                                  // music arrives in slice 12
   if (state.app === 'studio') {
     a('camera'); a('ghostToggle'); a('pause'); a('menuUp'); a('menuDown'); a('menuOk'); a('menuBack'); a('restart');
     if (a('enter')) startRace();
     return;
   }
   if (state.app === 'race') {
-    a('ghostToggle');                                // the ghost arrives in slice 10
-    if (a('camera')) { settings.camera = cameraRig.mode === 'CHASE' ? 'FIRST_PERSON' : 'CHASE'; cameraRig.setMode(settings.camera); cameraRig.snap(view); }
+    if (a('ghostToggle')) toggleSetting('ghost', 'GHOST ON', 'GHOST OFF');
+    if (a('camera')) {
+      cameraMode = cameraRig.mode === 'CHASE' ? 'FIRST_PERSON' : 'CHASE';
+      settings.cameraMode = cameraMode; saveSettings(settings);
+      cameraRig.setMode(cameraMode); cameraRig.snap(view);
+    }
     if (a('pause')) pause();
     a('menuUp'); a('menuDown'); a('menuOk'); a('menuBack'); a('enter'); a('restart');
     return;
@@ -328,7 +378,7 @@ renderer.setAnimationLoop((now) => {
   }
   if (state.race && state.app !== 'studio') {
     interpolate(loop.alpha);
-    hud.setDebugInfo({ fps: loop.fps, msPerStep: loop.stepMs, padId: input.padId });
+    hud.setDebugInfo({ fps: loop.fps, msPerStep: loop.stepMs, padId: input.padId, storage: storage.isPersistent() ? 'persistent' : 'memory only (not saved)' });
     debugScene.update(state.race, view, dtReal);
     cameraRig.update(view, state.app === 'paused' ? 0 : dtReal);
     hud.update(state.race, view);
