@@ -9,8 +9,10 @@
 //
 // A racer's model is built the first time update sees it: hooks.parts.createShipModel?.(request) ?? the stock car. The rig
 // owns root.matrix; the model owns everything below. Racers, the ghost and the interpolated poses are read exactly where
-// debugScene.js reads them (race.racers, race.ghost.state, view.racers, view.ghost). No barrel rolls: the only roll is the
-// physics value. Nothing in update allocates.
+// debugScene.js reads them (race.racers, race.ghost.state, view.racers, view.ghost). A car has no barrel roll: its only
+// roll is the physics value. Nothing in update allocates.
+// Stage 4: a jet (vehicleType 'jet') is posed in the plain frame (jetPose.js), with its whole roll; its shadow lies on
+// the deck under it and never fades out at height, and there is none over a gap (prompt 8.2).
 // Stage 3: a request carries the racer's build (RaceConfig.loadouts, race.ghost.loadout), its id and the cars' own
 // reflection capture (themeManager's assets(id).carEnv); getTrail hands the trail anchors of a garage model to carTrails.js.
 import {
@@ -24,6 +26,11 @@ import { surfaceBasis } from '../engine/trackProfile.js';
 import { contactOffset } from './roadProfile.js';
 import { GLOW, RENDER_ORDER, glowColor, bloomGuard } from './glow.js';
 import { CAR_ENV } from './carEnv.js';
+import { jetBasis } from './jetPose.js';
+import { createJetKit, buildJetModel } from './jetRig.js';
+import { deckHeight } from '../engine/jetPhysics.js';
+import { sample } from '../engine/carPhysics.js';
+import { TUNING } from '../engine/tuning.js';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The stock car (port of reference/web/ship.js). Nose toward -Z, up +Y, origin on the hull floor (0.35 m above the road
@@ -150,6 +157,8 @@ const BOOST_RATE = 8, FLAME_RATE = 12, WHEEL_RATE_GROUND = 30, WHEEL_RATE_AIR = 
 const WHEEL_DROOP = -0.14, STEER_ANGLE = 0.35, SPIN_MAX = 40, LIMP_HZ = 5;
 const SHADOW_W = 2.6, SHADOW_L = 5.2, SHADOW_FADE = 0.55, SHADOW_TOP = 6, SHADOW_LIFT = 0.03;
 const DRONE_Y = 1.6, TAU = Math.PI * 2;
+const JET_SHADOW_W = 4.8, JET_SHADOW_L = 5.4, JET_SHADOW_GROW = 60, JET_SHADOW_FADE = 0.55, JET_SHADOW_THIN = 0.75, JET_SHADOW_TOP = 48;
+const ALPHA_VIS = TUNING.jet.ALPHA_VIS;
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smooth = (e0, e1, v) => { const u = clamp01((v - e0) / (e1 - e0)); return u * u * (3 - 2 * u); };
@@ -176,6 +185,7 @@ export function createShipRig({ track, prep, def, hooks, quality, carEnv = null 
   const group = new Group();
   group.name = 'ships';
   const kit = createStockKit();
+  let jetKit = null;                                  // only when the hooks give no jet model (debug scenes)
   let palette = def.palette, firstPerson = false, clock = 0, race = null;
   const slots = [];                                   // racer id -> { model, cue, glow, boost, flame, limp, shown } (id 8: the ghost)
   const trail = { anchors: null, glow: 0 };           // getTrail's reused record
@@ -224,16 +234,25 @@ export function createShipRig({ track, prep, def, hooks, quality, carEnv = null 
       vehicleType: r.vehicleType || 'car', role: ghost ? 'ghost' : player ? 'player' : 'rival', body, glow, loadout, quality,
       racerId: id, envMap: carEnv ? carEnv.texture : null, envMapIntensity: CAR_ENV.intensity,
     };
-    const model = (hooks.parts.createShipModel && hooks.parts.createShipModel(request)) || buildStockModel(request, kit);
+    const jet = request.vehicleType === 'jet';
+    const model = (hooks.parts.createShipModel && hooks.parts.createShipModel(request))
+      || (jet ? buildJetModel(jetKit || (jetKit = createJetKit({ quality: quality === 'HIGH' ? 'high' : 'low' })), request) : buildStockModel(request, kit));
     model.root.matrixAutoUpdate = false;
     group.add(model.root);
-    const cue = { speed: 0, steer: 0, throttle: 0, suspension: 0, isAirborne: false, boost: 0, driftDir: 0, driftTier: 0, isLimpMode: false, time: 0 };
-    return { model, cue, glow, boost: 0, flame: 0, limp: false, shown: false };
+    const cue = { speed: 0, steer: 0, throttle: 0, suspension: 0, isAirborne: false, boost: 0, driftDir: 0, driftTier: 0, isLimpMode: false, time: 0, overdrive: false, pitchIn: 0, roll: 0 };
+    return { model, cue, glow, boost: 0, flame: 0, limp: false, shown: false, jet };
   }
 
   /** Writes the root matrix from an interpolated pose; returns the height the drone holds it at. */
-  function pose(model, p, respawnTimer) {
+  function pose(model, p, respawnTimer, jet) {
     const hang = respawnTimer > 0 ? HANG * smooth(0, HANG_LOWER, respawnTimer) : 0;
+    if (jet) {
+      jetBasis(track, p, P, fwd, up, fr, true, hang);
+      right.crossVectors(fwd, up); back.copy(fwd).negate();
+      model.root.matrix.makeBasis(right, up, back).setPosition(P);
+      model.root.matrixWorldNeedsUpdate = true;
+      return;
+    }
     const lift = contactOffset(track, prep, p.t, p.x, 0.9) * (1 - clamp01(p.y / 0.5));
     track.getFrameAt(p.t, fr);
     surfaceBasis(fr, p.x, eX, nL);
@@ -253,6 +272,9 @@ export function createShipRig({ track, prep, def, hooks, quality, carEnv = null 
     const cue = s.cue, model = s.model;
     cue.speed = r.speed; cue.steer = r.steer; cue.throttle = r.throttle; cue.suspension = r.suspension; cue.isAirborne = r.isAirborne;
     cue.driftDir = r.driftDir; cue.driftTier = r.driftTier; cue.isLimpMode = r.isLimpMode; cue.time = clock;
+    cue.overdrive = r.isOverdrive; cue.roll = p.roll;
+    // a jet's stick, recovered from pitch = gamma + ALPHA_VIS x pitchIn (prompt 8.1); 0 for a car
+    cue.pitchIn = s.jet ? Math.max(-1, Math.min(1, (r.pitch - Math.asin(Math.max(-1, Math.min(1, r.vy / Math.max(r.speed, 1))))) / ALPHA_VIS)) : 0;
     s.boost += ((r.boostTimer > 0 || r.isOverdrive ? 1 : 0) - s.boost) * damp(BOOST_RATE, dt);
     cue.boost = s.boost;
     if (model.update) { model.update(cue, dt); return; }
@@ -280,6 +302,24 @@ export function createShipRig({ track, prep, def, hooks, quality, carEnv = null 
       for (const mat of model.glowMaterials) mat.color.copy(col);
     }
     s.limp = limp;
+  }
+
+  /** A jet's shadow: on the deck under it, growing and fading with height but never gone; none over a gap. */
+  function jetShadow(n, p, out) {
+    track.getFrameAt(p.t, fr);
+    const tk = race.tk;
+    if (out || fr.isGap || !tk) return n;
+    const q = (p.t * tk.L) / tk.ds, floor = deckHeight(fr.profileType, sample(tk.W, q), sample(tk.blend, q), p.x, sample(tk.lift, q));
+    P.copy(fr.position).addScaledVector(fr.binormal, p.x).addScaledVector(fr.normal, floor + SHADOW_LIFT);
+    const h = Math.max(0, p.y - floor), k = 1 + h / JET_SHADOW_GROW, sx = JET_SHADOW_W * k, sz = JET_SHADOW_L * k;
+    const T = fr.tangent, B = fr.binormal, N = fr.normal;
+    m.set(B.x * sx, N.x, -T.x * sz, P.x,
+      B.y * sx, N.y, -T.y * sz, P.y,
+      B.z * sx, N.z, -T.z * sz, P.z,
+      0, 0, 0, 1);
+    shadows.setMatrixAt(n, m);
+    fade.array[n] = JET_SHADOW_FADE * (1 - JET_SHADOW_THIN * Math.min(1, h / JET_SHADOW_TOP));
+    return n + 1;
   }
 
   /** One blob shadow on the drawn deck under (t, x); returns the next free instance. */
@@ -327,9 +367,9 @@ export function createShipRig({ track, prep, def, hooks, quality, carEnv = null 
       s.shown = !hidden;
       s.model.root.visible = !hidden;
       if (hidden) continue;
-      pose(s.model, p, rs.respawnTimer);
+      pose(s.model, p, rs.respawnTimer, s.jet);
       animate(s, rs, p, dt);
-      ns = shadow(ns, p, rs.respawnTimer > 0);
+      ns = s.jet ? jetShadow(ns, p, rs.respawnTimer > 0) : shadow(ns, p, rs.respawnTimer > 0);
       if (rs.respawnTimer > 0 && nd < 8) nd = drone(nd, s.model);
     }
     const g = race.ghost && race.ghost.state;
@@ -338,7 +378,7 @@ export function createShipRig({ track, prep, def, hooks, quality, carEnv = null 
       if (!s) s = slots[GHOST_ID] = build(GHOST_ID, g);
       s.shown = !!view.ghost;
       s.model.root.visible = s.shown;
-      if (s.shown) { pose(s.model, view.ghost, 0); animate(s, g, view.ghost, dt); }
+      if (s.shown) { pose(s.model, view.ghost, 0, s.jet); animate(s, g, view.ghost, dt); }
     } else if (slots[GHOST_ID]) { slots[GHOST_ID].model.root.visible = false; slots[GHOST_ID].shown = false; }
     shadows.count = ns; shadows.instanceMatrix.needsUpdate = true; fade.needsUpdate = true;
     for (const im of drones) { im.count = nd; im.instanceMatrix.needsUpdate = true; }
@@ -377,6 +417,7 @@ export function createShipRig({ track, prep, def, hooks, quality, carEnv = null 
       shadowGeo.dispose(); shadowMat.dispose(); rotorMat.dispose(); tetherMat.dispose();
       for (const g of droneGeos) g.dispose();
       kit.dispose();
+      if (jetKit) jetKit.dispose();
     },
   };
 }

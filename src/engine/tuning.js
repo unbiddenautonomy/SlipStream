@@ -243,6 +243,13 @@ const camera = {
   THUMP_OMEGA: 14, THUMP_ZETA: 0.55, THUMP_KICK: 0.35, THUMP_MAX: 0.45,
   // trauma added by player events (06 section 6.3, "Shake and thump")
   TRAUMA: { SCRAPE_K: 0.06, SCRAPE_MAX: 0.35, HIT: 0.6, SHIELD: 0.3, BUMP: 0.15, BOOST: 0.15, LAND_DIV: 40, LAND_MIN: 0.1, LAND_MAX: 0.4, WRECK: 0.8 },
+  // Stage 4 (prompt 8.4): the jet's cameras, placed in track coordinates and clamped inside the corridor's solids
+  JET: {
+    BACK: 9.0, RISE: 2.6, LOOK_AHEAD: 14, LOOK_UP: 0.6, PITCH_SHARE: 0.6, OFFSET_LAMBDA: 8,
+    DECK_CLEAR: 1.0, TUBE_CLEAR: 0.8, SIDE_IN: 0.5,
+    BANK_SHARE: 0.25, BANK_LAMBDA: 5, BANK_MAX: 16 * DEG, FP_BANK_SHARE: 0.6, FP_BANK_LAMBDA: 6,
+    SPEED_REF: 110 * 1.4,          // speedFrac = v / (speedScale x SPEED_REF)
+  },
 };
 
 // ------------------------------------------------------------------------------------------------ sound effects (06 §6.8)

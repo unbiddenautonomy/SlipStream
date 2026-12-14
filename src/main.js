@@ -21,10 +21,11 @@
 import { Color, PerspectiveCamera } from 'three';
 import {
   THEME_IDS, FIXED_DT, MAX_SUBSTEPS, createStageHooks, createThemeHooks, createRaceConfig,
-  createInputState, createVehicleSpec, validateVehicleSpec, deltaT, racerHeading, wrap01, STORAGE_KEYS, KEYMAP,
+  createInputState, createVehicleSpec, createJetSpec, validateVehicleSpec, deltaT, racerHeading, wrap01, STORAGE_KEYS, KEYMAP,
 } from './contracts.js';
-import { getRecipe, makeRandomRecipe, seedFromText, trackKey } from './tracks/catalog.js';
-import { buildTrack } from './engine/trackGrammar.js';
+import { getRecipe as getCarRecipe, makeRandomRecipe, seedFromText, recordKey } from './tracks/catalog.js';
+import { buildCourse, getJetRecipe } from './tracks/jetCourses.js';
+import { shortRoll } from './render/jetPose.js';
 import { createRace } from './engine/race.js';
 import { storage, loadSettings, saveSettings, loadBest, recordBest } from './engine/storage.js';
 import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
@@ -109,11 +110,20 @@ function applySound() {
   audio.setMusic(settings.music); audio.setMusicVolume(settings.musicVolume);
 }
 applySound();
+input.setDoubleTap(settings.doubleTapRoll !== false);            // Stage 4: a double tap of a steer key rolls a jet
 // browsers allow audio only after a user gesture, and a gamepad button is not one (01 item F6)
 const unlockAudio = () => audio.unlock();
 window.addEventListener('keydown', unlockAudio, true);
 window.addEventListener('pointerdown', unlockAudio, true);
 if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, scene, themes, renderer, pipeline, input, hud, audio, garage, timeScale: 1 });
+
+/** A recipe by id: the 120 circuits, then the 30 Jet-Extreme courses (Stage 4). */
+const getRecipe = (id) => getCarRecipe(id) || getJetRecipe(id);
+/**
+ * The vehicle of the next race (Stage 4): a jet course takes a jet; otherwise ?vehicle=jet, then the stored setting.
+ * Until the Studio's Car | Jet switch lands, a jet is reachable only from the URL.
+ */
+const vehicleFor = (recipe) => (recipe && recipe.vehicle === 'jet') || params.get('vehicle') === 'jet' || (params.get('vehicle') !== 'car' && settings.vehicle === 'jet') ? 'jet' : 'car';
 
 function recipeFromUrl() {
   if (params.has('seed')) {
@@ -234,6 +244,7 @@ function raceOptions(kind) {
   };
   const mode = kind === 'url' && params.has('mode') ? params.get('mode') : settings.mode;
   return {
+    vehicle: vehicleFor(state.recipe),
     mode: mode === 'combat' ? 'combat' : 'speed',
     laps: kind === 'testDrive' ? 99 : num('laps', Math.max(1, Math.min(99, settings.laps)), 1, 99, true),
     aiCount: kind === 'testDrive' ? 0 : num('rivals', Math.max(0, Math.min(7, settings.aiCount)), 0, 7, true),
@@ -243,6 +254,7 @@ function raceOptions(kind) {
     speedScale: num('speedScale', 1, 0.8, 1.5),
     crestHops: params.get('hops') !== '0',
     autopilot: params.get('autopilot') === '1',
+    flightAssist: params.get('assist') === '0' ? false : settings.flightAssist !== false,
   };
 }
 const urlCam = params.get('cam') === 'fp' ? 'FIRST_PERSON' : params.get('cam') === 'chase' ? 'CHASE' : null;
@@ -264,12 +276,14 @@ function toggleSetting(name, on, off) {
 
 // render interpolation (06 section 6.1): the pose before and after the latest step
 const POSE_KEYS = ['t', 'x', 'y', 'heading', 'pitch', 'roll', 'suspension'];
+const PLAYER_KEYS = ['speed', 'vx', 'vy', 'yawSlip', 'boostTimer', 'steer', 'barrelTimer', 'boundary'];
 const newPose = () => ({ t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0 });
 const view = {
   track: null, time: 0, cameraMode: 'CHASE', hidePlayer: false, alpha: 1,
   prev: [], racers: [],
   ghost: null, ghostPrev: newPose(), ghostCur: newPose(), ghostOut: newPose(), ghostWas: false, storedBestLap: null,
-  player: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0, speed: 0, vx: 0, yawSlip: 0, boostTimer: 0 },
+  player: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0, speed: 0, vx: 0, yawSlip: 0, boostTimer: 0, vy: 0, steer: 0, barrelTimer: 0, boundary: 0, jet: false },
+  corridor: null, speedScale: 1,                      // a jet race: the race's per-track data (tk.jet) for the camera
 };
 function poseOf(r, out) {
   out.t = r.t; out.x = r.x; out.y = r.y; out.heading = racerHeading(r); out.pitch = r.pitch; out.roll = r.roll; out.suspension = r.suspension;
@@ -289,7 +303,7 @@ function interpolate(alpha) {
     v.t = wrap01(p.t + deltaT(p.t, r.t) * alpha);
     v.x = p.x + (r.x - p.x) * alpha; v.y = p.y + (r.y - p.y) * alpha;
     v.heading = p.heading + (racerHeading(r) - p.heading) * alpha;
-    v.pitch = p.pitch + (r.pitch - p.pitch) * alpha; v.roll = p.roll + (r.roll - p.roll) * alpha;
+    v.pitch = p.pitch + (r.pitch - p.pitch) * alpha; v.roll = shortRoll(p.roll, r.roll, alpha);   // a barrel roll ends with a 2π step
     v.suspension = p.suspension + (r.suspension - p.suspension) * alpha;
   }
   // the ghost: interpolated like a racer, shown while it plays and G has not hidden it; it snaps when it appears
@@ -300,12 +314,13 @@ function interpolate(alpha) {
     v.t = wrap01(p.t + deltaT(p.t, c.t) * alpha);
     v.x = p.x + (c.x - p.x) * alpha; v.y = p.y + (c.y - p.y) * alpha;
     v.heading = p.heading + (c.heading - p.heading) * alpha; v.pitch = p.pitch + (c.pitch - p.pitch) * alpha;
-    v.roll = 0; v.suspension = 0;
+    v.roll = g.state.vehicleType === 'jet' ? shortRoll(p.roll, c.roll, alpha) : 0; v.suspension = 0;   // a jet ghost replays its roll
     view.ghost = v;
   }
   const me = rs[0], vp = view.player;
   for (const k of POSE_KEYS) vp[k] = view.racers[0][k];
-  vp.speed = me.speed; vp.vx = me.vx; vp.yawSlip = me.yawSlip; vp.boostTimer = me.boostTimer;
+  for (const k of PLAYER_KEYS) vp[k] = me[k];
+  vp.jet = me.vehicleType === 'jet';
   view.time = state.race.time; view.cameraMode = cameraRig.mode; view.hidePlayer = cameraRig.mode === 'FIRST_PERSON';
 }
 
@@ -314,6 +329,14 @@ const loop = { acc: 0, alpha: 0, stepMs: 0, fps: 60, lastPad: null, menuIndex: 0
 
 /** The RaceConfig of a race on `track`: the fitted build, the rivals' builds for this track and race seed, one design speed. */
 function raceConfigFor(track, hooks, raceOpts, raceSeed) {
+  if (raceOpts.vehicle === 'jet') {
+    // a jet has no parts and no build in Stage 4: every racer gets the jet's spec (createRace fills the rivals in)
+    return createRaceConfig({
+      mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
+      raceSeed, speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec: createJetSpec(),
+      ghostEnabled: raceOpts.ghost, flightAssist: raceOpts.flightAssist,
+    });
+  }
   const base = createVehicleSpec();
   const loadout = hooks.parts.getDefaultLoadout();
   const playerSpec = hooks.parts.resolveVehicleSpec(loadout, base);
@@ -343,7 +366,7 @@ function startRace(kind = state.raceKind) {
   saveSettings(settings);
   const config = raceConfigFor(track, hooks, raceOpts, raceOpts.raceSeed ?? settings.raceCounter);
   // best laps and ghosts are kept per trackKey, and only for the standard rules (05 section 5.9, "Race end")
-  state.trackKey = trackKey(state.recipe);
+  state.trackKey = recordKey(state.recipe, raceOpts.vehicle);       // a jet's laps and ghosts never replace a car's
   state.standard = config.speedScale === 1 && config.crestHops;
   const ghost = loadGhost(storage, state.trackKey);
   if (ghost) touchGhostIndex(storage, state.trackKey);
@@ -354,8 +377,10 @@ function startRace(kind = state.raceKind) {
   view.storedBestLap = best ? best.lapTime : null;
   view.ghost = null; view.ghostWas = false;
   scene.setObstacles(race.obstacles);
+  scene.setJetRace?.(race.jetRace ? { elements: race.jetElements, corridor: race.tk.jet } : null);
   scene.setFogScale?.(1);
   view.track = track;
+  view.corridor = race.jetRace ? race.tk : null; view.speedScale = config.speedScale;
   view.prev = race.racers.map((r) => poseOf(r, newPose()));
   view.racers = race.racers.map((r) => poseOf(r, newPose()));
   loop.acc = 0; loop.alpha = 0;
@@ -376,6 +401,8 @@ function toStudio() {
   audio.endRace();
   hud.hide('race'); hud.hide('pause'); hud.hide('results');
   infoLine.classList.remove('hidden');
+  scene.setJetRace?.(null);
+  view.corridor = null;
   if (state.track) { scene.setObstacles(state.track.obstacles); scene.setFogScale?.(0.35); cameraRig.setMode('ORBIT'); cameraRig.setOrbitTrack(state.track); }
   input.clearEdges();
   state.app = 'studio';
@@ -534,7 +561,7 @@ window.addEventListener('blur', () => pause());
   const direct = params.has('track') || params.has('seed');
   const wantStudio = !direct || ['view', 'verify', 'curate'].some((k) => params.get(k) === '1');
   if (direct) {
-    const recipe = recipeFromUrl(), track = buildTrack(recipe);
+    const recipe = recipeFromUrl(), track = buildCourse(recipe);
     if (track.error) { infoLine.textContent = `${recipe.id}: ${track.error} ${JSON.stringify(track.problems || track.reasons)}`; studio.open(); }
     else { showBuiltTrack(track); studio.adopt(track); if (wantStudio) studio.open(recipe); else startRace('url'); }
   } else studio.open(getRecipe(settings.lastRecipeId) || getRecipe('cyber_grid-novice-01'));
@@ -582,6 +609,7 @@ renderer.setAnimationLoop((now) => {
     while (loop.acc >= FIXED_DT && steps < maxSteps) {
       capturePrev();
       input.sample(playerInput);
+      if (settings.invertPitch === true && race.jetRace) playerInput.pitch = -playerInput.pitch;
       const t0 = performance.now();
       race.step(playerInput);
       loop.stepMs += (performance.now() - t0 - loop.stepMs) * 0.02;
@@ -622,7 +650,7 @@ renderer.setAnimationLoop((now) => {
 // 6.15 item 10: the in-browser art check (/?artcheck=1, world scene only). The dynamic import keeps it out of the main chunk.
 if (params.has('artcheck') && useWorld) {
   const loadTrackById = (id, patch) => {
-    const track = buildTrack(getRecipe(id));
+    const track = buildCourse(getRecipe(id));
     if (track.error) throw new Error(`${id}: ${track.error}`);
     showBuiltTrack(track, patch);
   };
