@@ -174,7 +174,7 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 
 ### Stage 3 — Garage and aero lab
 
-Layer order: `contracts ← engine ← tracks ← render ← garage ← main`, with `ui` beside `render`. `src/garage/` may import `contracts.js`, `engine/prng.js`, `engine/tuning.js`, `render/glow.js` and three; nothing under `engine/`, `tracks/`, `render/`, `themes/` or `ui/` imports `garage/`: cars reach the race through `hooks.parts`. In place after pull request B (the garage screen and the lab follow in C):
+Layer order: `contracts ← engine ← tracks ← render ← garage ← main`, with `ui` beside `render`. `src/garage/` may import `contracts.js`, `engine/prng.js`, `engine/tuning.js`, `render/glow.js` and three; nothing under `engine/`, `tracks/`, `render/`, `themes/` or `ui/` imports `garage/`: cars reach the race through `hooks.parts`. `src/dev/artCheck.js` (development only) may import the garage for its part 6.
 
 | File | Responsibility |
 |---|---|
@@ -184,7 +184,12 @@ Layer order: `contracts ← engine ← tracks ← render ← garage ← main`, w
 | `src/garage/aeroFlow.js` | The wind tunnel and drift test numbers: seeds, silhouette, streamlines, forces, tyre temperatures. Pure. |
 | `src/garage/carGeo.js`, `carMaterial.js`, `carVisuals.js` | Geometry helpers; the one bloom-guarded car material (paint and lamps by uniform, `CAR_GLOW`); the twelve parts as geometry (`ENV`, `QUALITY`, `REACTOR_ZONE`). three, no DOM. |
 | `src/garage/carAssembler.js` | `RIG`, `createCarKit` (every car geometry, built once per part and detail level, and the recycled car materials), `buildCarModel` (a `ShipModel` that owns only its scene nodes). three, no DOM. |
-| `src/garage/garageHooks.js` | `createGarageHooks`: the `PartLoadoutHooks` implementation, the fitted build under `STORAGE_KEYS.garage`, the two kits; `kitLevel`. |
+| `src/garage/garageHooks.js` | `createGarageHooks`: the `PartLoadoutHooks` implementation, the fitted build under `STORAGE_KEYS.garage`, the two kits; `kitLevel`. The only Stage 3 file that touches storage. |
+| `src/garage/showroom.js` | `STUDIO`, the floor shader, `createStudio`: an infinity cove in neutral grey, a polished floor (three's `Reflector`, dropped at LOW), two lights and the studio's own reflection capture through `pipeline.makeEnvironment`. The only Stage 3 file that needs the pipeline. |
+| `src/garage/aeroLab.js` | `LAB`, `heatSkin`, `createAeroLab`: streamlines (on a layer of their own, so not in the floor mirror), three force arrows, tyre heat skins and the drift test's marks. Every emitter below the bloom threshold. |
+| `src/garage/aeroLabScene.js` | `GARAGE_CAM`, `RIDE`, `fitDistance`, `createAeroLabScene`: the studio, the shown car, the lab and the camera, fitted to the free rectangle the panels leave open. No DOM. |
+| `src/garage/garageUi.js` | `GARAGE_UI`, `withItem`, `buildName`, `createGarageUi`: the overlay (tabs, cards, stats, modes, readout, labels), plain DOM with `data-own-keys`. The only Stage 3 file that touches the DOM. |
+| `src/ui/garage.css` | Every style of the overlay: flat neutral panels, one green and one red, no glow. |
 | `src/render/carEnv.js` | `CAR_ENV`, `carEnvPanels(theme)`: the three neutral light panels the cars reflect in a race. `themes.assets(id).carEnv` is the cars' own capture of each look (the look's sky and panels plus these three); the world scene hands it to the rig at load and at a look change. |
 | `src/render/carTrails.js` | `TRAIL`, `createCarTrails({ parent, ships })`: two thin ribbons per racer (ids 0 to 7, never the ghost) from a garage model's trail anchors, in its palette colour at level 0.30, while it is on the road at 30 m/s or more, in play and drifting at tier 1, boosting or in Overdrive. One ribbon pool of its own. |
 | `scripts/lib/garageChecks.mjs`, `carChecks.mjs` | The `garage` and `balance` checks; the `cars` check (all 81 builds as geometry at both detail levels, and their streamlines). |
@@ -196,6 +201,36 @@ Layer order: `contracts ← engine ← tracks ← render ← garage ← main`, w
 - **Detail levels** (`kitLevel`): HIGH every car from the high kit; MEDIUM the player high, rivals and the ghost low; LOW every car low. The rig takes the level when a track loads.
 - **Art check part 5** (`cars`): the grid of `gridRace(seed)` under every look; nothing above the bloom threshold with every emitter off, the glow budget with them on, and memory and the program list unchanged over grid changes.
 - **Build.** `vite.config.js` puts three.js in a chunk of its own, which keeps the game's chunk under the 900 kB warning limit.
+
+#### Garage
+
+`state.app` has a fourth value, `'garage'`, reached from the Studio only (the **Garage** button, or `KEYMAP.garage` `B` inside or outside the Studio panel). Two scenes exist and one is drawn per frame, both through the one pipeline: in the garage the frame loop updates the garage scene, hands its readout and labels to the overlay, renders it and returns, so the world is neither updated nor drawn. The look keys and the quality key are consumed and ignored there; Escape or `B` closes it; `T` starts a test drive in the fitted build, and leaving that test drive returns to the garage. A quality change drops the kept view (the floor mirror exists only above LOW). The first open links every garage program, the lab's included, so no mode switch and no other build links a shader.
+
+```
+main.js
+├─ garage = createGarageHooks({ storage, isUnlocked })      one per session
+│    ├─ hooks                     PartLoadoutHooks, handed to createStageHooks({ parts })
+│    ├─ the fitted loadout        STORAGE_KEYS.garage
+│    └─ kit('high'), kit('low')   own every car geometry and car material of the session
+├─ themes → assets(id).carEnv     the cars' reflection capture of a look
+├─ scene (world)
+│    ├─ ships → a ShipModel per racer (owns its scene nodes; geometry and materials are the kit's)
+│    └─ trails = createCarTrails({ parent, ships })
+└─ state.garageView               built at the first open, then kept
+     ├─ scene = createAeroLabScene({ pipeline, kit: garage.kit('high'), reflect, base })
+     │    ├─ studio, lab, the shown car (swapped when a part changes, recoloured in place)
+     └─ ui = createGarageUi({ parent: #ui, ... })
+```
+
+| `PartLoadoutHooks` member (implemented by `garage/garageHooks.js`) | Called by |
+|---|---|
+| `getDefaultLoadout`, `resolveVehicleSpec`, `rivalLoadouts`, `fastestTopSpeed` | `main.js` (`raceConfigFor`) |
+| `createShipModel`, `describeLivery` | `render/shipRig.js` (and `debugScene.js` for the livery) |
+| `onLoadoutChanged(spec, loadout)` | the garage hooks, after a fitted build was stored (Stage 5 listens) |
+
+**Validation.** `garage` (the part table inside the spec ranges, 324 rival grids, a lap of every build on four tracks), `cars` (all 81 builds as geometry at both detail levels: faults, the envelope, tyre and fender clearance, the reactor zone, counts, a kit that builds nothing twice; and their streamlines) and, with `--balance`, `balance` (3,240 time trials and 360 pack races). The four physics fingerprints prove that a car with no parts drives exactly as before Stage 3. The in-browser art check (`/?artcheck=1`, a local gate) adds part 5 (`cars`) and part 6 (`garage`: glow in the three views, no shader link for another build, memory over two builds of the view, a locked card, the overlay's keys).
+
+**Left ready for Stages 4 and 5.** `resolveVehicleSpec` returns a non-car base unchanged and `createShipModel` returns `null` for `vehicleType !== 'car'` (the rig falls back to its stock model); the garage UI is built from `SLOTS` and `partsOf` and never names a part. Every card asks `isUnlocked(kind, id)` (`'part'`, `'livery'`, `'glow'`); `sanitizeLoadout(raw, isUnlocked)` replaces a locked item with its slot's starter and `STARTER` items are never locked; a locked card previews, does not fit, and reports `onAction('locked', id)`. A build is a `PartLoadout` with `toStored` / `fromStored` as its one serial form; `race.config.loadouts[0]` travels with the race and the ghost record. The garage scene is a plain scene and camera pair rendered through the pipeline (photo mode).
 
 ### Stage 4 — Jet flight
 `src/engine/jetPhysics.js`, `src/render/jetRig.js`, `src/engine/jetElements.js`, `src/tracks/jetCourses.js`.
@@ -211,13 +246,13 @@ Layer order: `contracts ← engine ← tracks ← render ← garage ← main`, w
 | `TrackDef.anchors`, `TrackFrame.profileBlend`, `engine/trackProfile.js` | road and surroundings data | Stage 2 (in use: the road is drawn from `getFrameAt` and `trackProfile.js`) |
 | `RaceEvent` stream | `race.events` | Stage 2 VFX (in use: `scene.onEvent` → `combatVfx`), Stage 5 progression |
 | `race.obstacles`, `race.projectiles`, `obstacles.blockedIntervals` | the active obstacle set and live projectiles of a race | Stage 2 skins and combat VFX (in use: `scene.setObstacles(race.obstacles)`; `obstaclePose.obstacleParts` poses from `blockedIntervals`) |
-| `race.designSpeed` (`speedScale ×` fastest `topSpeed`) | obstacle rows thin automatically for faster cars | Stage 3 parts, Stage 4 |
+| `race.designSpeed` (`speedScale ×` fastest `topSpeed`) | obstacle rows thin automatically for faster cars | Stage 3 parts (in use: `RaceConfig.designTopSpeed` from `fastestTopSpeed`), Stage 4 |
 | `PartLoadoutHooks.resolveVehicleSpec` | called by `main.js` before a race | Stage 3 (in use: `raceConfigFor`, with `rivalLoadouts` and `fastestTopSpeed`) |
 | Vehicle solver registry keyed by `vehicleType` | `race.registerSolver` (`car` registered in Stage 1) | Stage 4 registers `jet` |
 | `ProgressionHooks` | called by `main.js` from the event drain and by `trackStudio.js` on Approve; the engine never calls a hook | Stage 5 |
 | `TrackRecipe` + `GRAMMAR_VERSION` | deterministic rebuild from a few bytes | Stage 5 share codec, daily seed |
-| `STORAGE_KEYS` | all persistence | Stages 3 and 5 |
-| `PartLoadoutHooks.createShipModel(request)` → `ShipModel` (`null` or missing: the stock car) | the ship rig talks only to the `ShipModel` shape (in use: `shipRig.js`; `ShipCue` per frame, `model.update` replaces the rig's animation) | Stage 3 liveries and parts, Stage 4 jets (`request.vehicleType`) |
+| `STORAGE_KEYS` | all persistence | Stages 3 and 5 (in use: `STORAGE_KEYS.garage`) |
+| `PartLoadoutHooks.createShipModel(request)` → `ShipModel` (`null` or missing: the stock car) | the ship rig talks only to the `ShipModel` shape (in use: `shipRig.js`; `ShipCue` per frame, `model.update` replaces the rig's animation) | Stage 3 liveries and parts (in use: `garageHooks.js`), Stage 4 jets (`request.vehicleType`) |
 | `ThemeHooks.skinObstacle(def, ctx)`, `buildAnchor(anchor, ctx)` returning an `Object3D` | replaces the kit's parts for one obstacle (skip set) or anchor (landmark rebuild) | Stage 3 and 5 themed sets |
 | `ThemeDef.scenery` (a kit of three props) and `PROP_SHAPES` | macro scenery | new themes |
 | `pipeline.makeEnvironment(envScene, sigma)`, `themes.assets(id).env` | reflection captures | Stage 3 showroom (in use: `assets(id).carEnv`, the cars' capture in a race) |
@@ -226,6 +261,11 @@ Layer order: `contracts ← engine ← tracks ← render ← garage ← main`, w
 | `createCockpitVisor({ camera, scene, layout })` with `CAR_VISOR` | every size and position comes from the layout | Stage 4 jet canopy |
 | `pipeline.setBloomStrength`, `getBloomStrength`; a frame can be read from the canvas in the task of `pipeline.render` | photo mode | Stage 5 |
 | `main.setLook(themeId)` asks `hooks.progression.isUnlocked('theme', id)` | the one place a look changes | Stage 5 unlockable themes |
+| `isUnlocked(kind, id)` with kinds `'part'`, `'livery'`, `'glow'`; `sanitizeLoadout(raw, isUnlocked)`; `onAction('locked', id)` of the garage overlay | every garage card and every stored or shared build | Stage 5 unlocks and prices |
+| `PartLoadoutHooks.onLoadoutChanged(spec, loadout)`; `toStored` / `fromStored` | the fitted build after it was stored; the one serial form of a build | Stage 5 progression and share codes |
+| `rivalLoadouts({ seed, raceSeed, count, player, allow })` | deterministic rival grids, limited by `allow` | Stage 5 cups |
+| `race.config.loadouts[0]`, `race.ghost.loadout` | the build that drove a race or a ghost lap | Stage 5 medals and best laps per build |
+| The garage scene (`state.garageView.scene.scene`, `.camera`) through `pipeline.render` | a plain scene and camera pair | Stage 5 photo mode |
 
 ## 6. Invariants
 
