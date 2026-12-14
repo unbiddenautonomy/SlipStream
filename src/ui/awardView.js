@@ -158,3 +158,25 @@ export function renderCupSummary(parent, cup, results, { opens = -1 } = {}) {
   }
   return box;
 }
+
+/**
+ * The daily part of the results screen (prompt 8.3): the three bounties, each marked earned in this run, earlier today
+ * or not yet; the streak and its bonus.
+ * @param {{bounties: boolean[], streak: number, streakCredits: number, firstOfDay: boolean}} daily  lastSummary().daily
+ * @param {{texts: string[], held: boolean[]}} info  the bounties' lines and the day's ticks after this run
+ */
+export function renderDailySummary(parent, daily, { texts = [], held = [] } = {}) {
+  const box = el('div', 'daily-summary', parent);
+  el('div', 'cup-head', box, `Daily Challenge · ${daily.dayKey}`);
+  const list = el('ul', 'daily-bounties', box);
+  texts.forEach((t, k) => {
+    const now = daily.bounties[k] === true, before = !now && held[k] === true;
+    const li = el('li', now || before ? 'done' : '', list);
+    el('span', 'tick', li, now || before ? '✓' : '');
+    el('span', '', li, t);
+    el('span', 'award-x3', li, now ? 'this run' : before ? 'earlier today' : '');
+  });
+  if (daily.firstOfDay) el('div', 'award-note', box, `Streak ${daily.streak}: +${creditsText(daily.streakCredits)}`);
+  else el('div', 'award-note', box, `Streak ${daily.streak}`);
+  return box;
+}

@@ -3,7 +3,7 @@
 //
 //   createCupsScreen(root, deps) -> { open(), close(), isOpen(), refresh(), dispose() }
 //     deps = { state() (the progression state), cupRun(), isUnlocked(kind, id), trackName(id), defaultVehicle(),
-//              onStart(cupId, { mode, vehicle }), onContinue(), onAbandon() }
+//              onStart(cupId, { mode, vehicle }), onContinue(), onAbandon(), onOpen(), onClose() }
 //
 // A 4 x 4 grid, themes across and difficulties down. A cell shows the cup's name, its four circuits, the trophy held, or
 // a lock with what opens it. Starting asks for the mode and the vehicle. A cup in progress shows Continue and Abandon.
@@ -78,9 +78,50 @@ export function createCupsScreen(root, deps) {
     if (deps.onClose) deps.onClose();
   }
   return {
-    open() { open = true; panel.classList.remove('hidden'); render(); panel.focus(); },
+    open() { if (deps.onOpen) deps.onOpen(); open = true; panel.classList.remove('hidden'); render(); panel.focus(); },
     close, isOpen: () => open,
     refresh: () => render(),
+    dispose() { panel.remove(); },
+  };
+}
+
+/**
+ * The Daily Challenge card (prompt 8.4).
+ *   createDailyCard(root, { onStart(), onClose() }) -> { open(view), close(), isOpen(), show(view), dispose() }
+ *   view = { dayKey, valid, challenge (resolveDaily's answer or null), bountyTexts: [3 strings], ticks: [3 booleans],
+ *            multiplier, streak, bestStreak, themeName, vehicleName }
+ */
+export function createDailyCard(root, deps) {
+  const panel = el('div', 'meta-screen daily-card hidden', root);
+  panel.dataset.ownKeys = '1'; panel.tabIndex = -1;
+  let open = false, view = null;
+  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+  function render() {
+    if (!open || !view) return;
+    panel.textContent = '';
+    const head = el('div', 'ms-head', panel);
+    el('div', 'ms-title', head, `DAILY CHALLENGE · ${view.dayKey}`);
+    btn(head, 'Close', () => close(), 'small');
+    const c = view.challenge;
+    if (!view.valid) { el('div', 'st-warn', panel, 'The date on this device is earlier than your last challenge.'); }
+    if (!c) { el('div', 'ms-note', panel, 'There is no challenge today.'); return; }
+    const facts = el('div', 'daily-facts', panel);
+    for (const [k, v] of [['Theme', view.themeName], ['Difficulty', DIFFICULTY_TIERS[c.tier]], ['Vehicle', c.vehicle === 'jet' ? 'Jet' : 'Car'], ['Mode', c.mode === 'combat' ? 'Combat' : 'Speed'], ['Race', `${c.laps} laps · ${c.aiCount} rivals`]]) {
+      const f = el('div', 'daily-fact', facts); el('span', 'st-label', f, k); el('span', '', f, v);
+    }
+    const list = el('ul', 'daily-bounties', panel);
+    view.bountyTexts.forEach((t, k) => { const li = el('li', view.ticks[k] ? 'done' : '', list); el('span', 'tick', li, view.ticks[k] ? '✓' : ''); el('span', '', li, t); el('span', 'ms-note', li, '+250'); });
+    el('div', 'ms-note', panel, view.multiplier > 1 ? '×3 credits on your first finish today' : 'Bonus claimed');
+    el('div', 'ms-note', panel, `Streak ${view.streak} · best ${view.bestStreak}`);
+    const go = btn(panel, 'Start daily race', () => deps.onStart(), 'st-race');
+    go.disabled = !view.valid;
+    go.focus();
+  }
+  function close() { if (!open) return; open = false; panel.classList.add('hidden'); if (deps.onClose) deps.onClose(); }
+  return {
+    open(v) { view = v; open = true; panel.classList.remove('hidden'); render(); panel.focus(); },
+    show(v) { view = v; render(); },
+    close, isOpen: () => open,
     dispose() { panel.remove(); },
   };
 }

@@ -45,8 +45,9 @@ import { resolveQuality, nextQuality } from './render/quality.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
 import { createHud, pauseItems, resultItems } from './ui/hud.js';
-import { createCupsScreen } from './ui/metaScreens.js';
+import { createCupsScreen, createDailyCard } from './ui/metaScreens.js';
 import { CUPS } from './meta/cups.js';
+import { resolveDaily, dailyChallenge, dailyView, raceOffer } from './meta/dailyChallenge.js';
 import { createTrackStudio, vehicleOf } from './ui/trackStudio.js';
 
 const canvas = document.getElementById('view');
@@ -177,6 +178,7 @@ const studio = createTrackStudio(ui, {
   testDrive: () => startRace('testDrive'),
   race: () => startRace('studio'),
   cups: () => cupsScreen.open(),
+  daily: () => openDaily(),
   onApproved: (recipe) => { if (state.hooks) state.hooks.progression.onTrackApproved(recipe); },
   onSound: () => applySound(),
   garage: () => openGarage(),
@@ -196,6 +198,7 @@ metaViews.add(() => studio.refresh());
 // Cups (Stage 5 prompt 8.1, 8.4): the cups screen over the Studio, and a cup race from meta.nextCupRace()
 // ---------------------------------------------------------------------------------------------------------------
 const cupsScreen = createCupsScreen(ui, {
+  onOpen: () => dailyCard.close(),
   state: () => meta.getState(), cupRun: () => meta.cupRun(), isUnlocked,
   trackName: (id) => (getRecipe(id) || { name: id }).name,
   defaultVehicle: () => (settings.vehicle === 'jet' ? 'jet' : 'car'),
@@ -205,6 +208,44 @@ const cupsScreen = createCupsScreen(ui, {
   onClose: () => studio.focus?.(),
 });
 metaViews.add(() => { if (cupsScreen.isOpen()) cupsScreen.refresh(); });
+// ---------------------------------------------------------------------------------------------------------------
+// The Daily Challenge (Stage 5 prompt 8.1, 8.4): the day's track is built once per day key; the clock is read when the
+// card is drawn and when a race begins, never per frame
+// ---------------------------------------------------------------------------------------------------------------
+const dailyCache = { dayKey: '', challenge: null };
+function todaysChallenge(dayKey) {
+  if (dailyCache.dayKey !== dayKey) { dailyCache.dayKey = dayKey; dailyCache.challenge = resolveDaily(dayKey, (r) => buildCourse(r)); }
+  return dailyCache.challenge;
+}
+function dailyCardView() {
+  const d = meta.daily(), c = todaysChallenge(d.dayKey), held = dailyView(meta.getState(), d.dayKey).bounties;
+  return {
+    ...d, challenge: c, ticks: held,
+    bountyTexts: c ? c.bounties.map((b) => b.text(raceOfferFor(c))) : [],
+    themeName: c ? c.themeId.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ') : '',
+  };
+}
+const raceOfferFor = (c) => raceOffer(c.track, c.laps, c.vehicle, 0);
+const dailyCard = createDailyCard(ui, { onStart: () => startDaily(), onClose: () => {} });
+let shownDaily = null;                                // the card on screen: its day is the day its race is for
+function openDaily() { cupsScreen.close(); dailyCard.open((shownDaily = dailyCardView())); }
+const redrawDaily = () => { if (dailyCard.isOpen()) dailyCard.show((shownDaily = dailyCardView())); };
+metaViews.add(redrawDaily);
+// a tab left open overnight shows the new day
+document.addEventListener('visibilitychange', () => { if (!document.hidden) redrawDaily(); });
+function startDaily() {
+  const view = shownDaily, c = view && view.challenge;
+  if (!c || !view.valid) { redrawDaily(); return; }
+  dailyCard.close();
+  if (state.app !== 'studio') toStudio();
+  showBuiltTrack(c.track); studio.adopt(c.track);
+  state.raceSpec = {
+    vehicle: c.vehicle, mode: c.mode, laps: c.laps, aiCount: c.aiCount, aiSkill: c.aiSkill, raceSeed: c.seed,
+    speedScale: 1, crestHops: true, ghost: true, dayKey: c.dayKey, attempt: c.attempt,
+  };
+  startRace('daily');
+}
+
 /** Load and start the next race of the cup in progress. A race left before its finish is run again with the same seeds. */
 function runCupRace() {
   const r = meta.nextCupRace();
@@ -454,7 +495,11 @@ function startRace(kind = state.raceKind) {
   state.trackKey = recordKey(state.recipe, raceOpts.vehicle);       // a jet's laps and ghosts never replace a car's
   state.standard = config.speedScale === 1 && config.crestHops;
   // Stage 5: what kind of race this is, for the progression (ctx.meta); a test drive never pays
-  state.raceMeta = meta.begin({ kind: kind === 'testDrive' || SPEC_KINDS.includes(kind) ? kind : 'single', recipe: state.recipe, vehicle: raceOpts.vehicle, standard: state.standard, autopilot: raceOpts.autopilot });
+  state.raceMeta = meta.begin({
+    kind: kind === 'testDrive' || SPEC_KINDS.includes(kind) ? kind : 'single', recipe: state.recipe, vehicle: raceOpts.vehicle,
+    standard: state.standard, autopilot: raceOpts.autopilot, attempt: raceOpts.attempt | 0, dayKey: raceOpts.dayKey ?? null,
+  });
+  if (!state.raceMeta) { if (state.app !== 'studio') toStudio(); openDaily(); return; }     // a daily card of another day: show today's
   const ghost = loadGhost(storage, state.trackKey);
   if (ghost) touchGhostIndex(storage, state.trackKey);
   const race = createRace(track, config, { playerAutopilot: raceOpts.autopilot, ghost });
@@ -515,7 +560,9 @@ function showResults() {
   const opensBefore = openTiers();
   state.hooks.progression.onRaceFinish(state.race.results, hookCtx());      // Stage 5: pay first, then show the award
   const opened = openTiers().findIndex((on, k) => on && !opensBefore[k]);
-  state.resultsData = { results: state.race.results, summary: meta.lastSummary(), credits: meta.getState().credits, cupInfo: { opens: opened } };
+  const summary = meta.lastSummary(), d = summary && summary.daily;
+  const dailyInfo = d ? { texts: dailyChallenge(d.dayKey, state.raceMeta.attempt).bounties.map((b) => b.text(d.offer)), held: dailyView(meta.getState(), d.dayKey).bounties } : null;
+  state.resultsData = { results: state.race.results, summary, credits: meta.getState().credits, cupInfo: { opens: opened }, dailyInfo };
   hud.show('results', { ...state.resultsData, index: 0 });
   input.clearEdges();
 }

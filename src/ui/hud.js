@@ -19,7 +19,7 @@ import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
 import { JE } from '../engine/jetElements.js';
 import { medalFor } from '../meta/progression.js';
-import { renderAward, renderCupSummary, MEDAL_NAMES } from './awardView.js';
+import { renderAward, renderCupSummary, renderDailySummary, MEDAL_NAMES } from './awardView.js';
 
 const TOAST_TIME = 1.2;        // s
 const TOAST_MAX = 3;
@@ -399,6 +399,7 @@ export function createHud(root, handlers = {}) {
     }
     // Stage 5: the award; it counts up only the first time this summary is shown (a menu move redraws the screen)
     if (data.summary && data.summary.cup) renderCupSummary(resultsEl, data.summary.cup, data.results, data.cupInfo || {});
+    if (data.summary && data.summary.daily) renderDailySummary(resultsEl, data.summary.daily, data.dailyInfo || {});
     renderAward(resultsEl, data.summary || null, { credits: data.credits || 0, animate: data.summary !== lastSummary });
     lastSummary = data.summary || null;
     const box = el('div', 'menu-items', resultsEl);

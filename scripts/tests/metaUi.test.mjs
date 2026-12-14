@@ -31,3 +31,11 @@ test('award view: every line id raceAward can produce has a label', () => {
   assert.equal(creditsText(41200), '41,200');
   assert.equal(creditsText(-5), '0');
 });
+
+test('results menu: a cup race goes on to the next race and never offers a restart of a booked race', async () => {
+  const { resultItems, RESULT_ITEMS } = await import('../../src/ui/hud.js');
+  assert.equal(resultItems(null), RESULT_ITEMS);
+  assert.equal(resultItems({ award: null, daily: null, cup: null }), RESULT_ITEMS);
+  assert.deepEqual(resultItems({ cup: { done: false } }).map((x) => x[1]), ['next', 'cups']);
+  assert.deepEqual(resultItems({ cup: { done: true } }).map((x) => x[1]), ['cups', 'studio']);
+});
