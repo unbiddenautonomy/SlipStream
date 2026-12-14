@@ -1,0 +1,242 @@
+// src/engine/audio.js — the WebAudio synthesizer (plan 06 sections 6.8 and 6.9). No audio files.
+//
+// createAudio() -> { unlock, setMuted, setVolume, setMusic, setMusicVolume, startRace, endRace, update, onEvent, dispose }
+// It reads public state only (RacerState, TrackFrame, RaceEvent) and owns the AudioContext, which it creates in
+// unlock(): browsers block audio until a key or pointer press, so there is no sound before the first one. Without an
+// AudioContext (Node, or blocked) every method is a silent no-op. No other engine module imports this one.
+//
+// Graph:
+//   continuous voices ─┐
+//   one-shot voices  ──┴─► bus ─► tunnelFilter (lowpass) ─► master ─► DynamicsCompressor ─► destination
+//                                    ▲            │             ▲
+//                                    └─ fbGain ◄─ tunnelDelay   └── music bus (music.js): the tunnel never muffles the music
+import { TUNING } from './tuning.js';
+import { mulberry32, clamp } from './prng.js';
+import { buildSong } from './musicPattern.js';
+import { createMusic, musicIntensity, MUSIC } from './music.js';
+
+const A = TUNING.audio;
+const ONE_SHOT_RELEASE = 0.02;    // s an oscillator runs past its envelope before it stops
+const SHOT_ATTACK = 0.005;        // 5 ms attack of every one-shot
+
+/**
+ * @param {{AudioContext?: Function|null}} [options]  Tests pass a fake constructor; null means "no audio".
+ */
+export function createAudio(options = {}) {
+  let Ctor = 'AudioContext' in options ? options.AudioContext : (globalThis.AudioContext || globalThis.webkitAudioContext || null);
+  const prefs = { muted: false, volume: 0.8, music: true, musicVolume: 0.6 };
+  /** @type {any} */ let ctx = null;
+  /** @type {any} */ let n = null;          // the nodes, once the context exists
+  /** @type {any} */ let music = null;
+  let song = null, raceOn = false, burstOffset = 0;
+
+  const masterLevel = () => (prefs.muted ? 0 : A.MASTER * prefs.volume);
+
+  function build() {
+    try { ctx = new Ctor(); } catch { Ctor = null; ctx = null; return; }
+    const gain = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; };
+    const filter = (type, f, q) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q !== undefined) b.Q.value = q; return b; };
+    const osc = (type, f = 0) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
+
+    const master = gain(masterLevel()), comp = ctx.createDynamicsCompressor();
+    master.connect(comp); comp.connect(ctx.destination);
+    const T = A.TUNNEL;
+    const tunnelFilter = filter('lowpass', T.OPEN_CUTOFF, 0.7), tunnelDelay = ctx.createDelay(0.5), fbGain = gain(0);
+    tunnelDelay.delayTime.value = T.DELAY;
+    tunnelFilter.connect(master); tunnelFilter.connect(tunnelDelay); tunnelDelay.connect(fbGain); fbGain.connect(tunnelFilter);
+    const bus = gain(1); bus.connect(tunnelFilter);
+
+    // one 2 s white-noise buffer from mulberry32(1), looped (06 section 6.8)
+    const sr = ctx.sampleRate, noiseBuffer = ctx.createBuffer(1, Math.round(A.NOISE_SECONDS * sr), sr), d = noiseBuffer.getChannelData(0), r = mulberry32(1);
+    for (let i = 0; i < d.length; i++) d[i] = r() * 2 - 1;
+    const noise = ctx.createBufferSource(); noise.buffer = noiseBuffer; noise.loop = true; noise.start();
+
+    // continuous voices: every node made once; update() only moves parameters
+    const E = A.ENGINE;
+    const eSaw = osc('sawtooth', E.F0), eSquare = osc('square', E.F0 / 2), eSquareMix = gain(0.5), eHigh = osc('sawtooth', 1.5 * E.F0 + 3), eHighMix = gain(0);
+    const eFilter = filter('lowpass', E.LP0), eTrem = gain(1), eLfo = osc('sine', E.LIMP_TREMOLO_HZ), eLfoDepth = gain(0), engine = gain(0);
+    eSaw.connect(eFilter); eSquare.connect(eSquareMix); eSquareMix.connect(eFilter); eHigh.connect(eHighMix); eHighMix.connect(eFilter);
+    eFilter.connect(eTrem); eLfo.connect(eLfoDepth); eLfoDepth.connect(eTrem.gain); eTrem.connect(engine); engine.connect(bus);
+    const whineOsc = osc('sine', A.WHINE.F0), whine = gain(0); whineOsc.connect(whine); whine.connect(bus);
+    const noiseVoice = (type, f, q) => { const b = filter(type, f, q), g = gain(0); noise.connect(b); b.connect(g); g.connect(bus); return { filter: b, level: g }; };
+    const wind = noiseVoice('bandpass', A.WIND.F0, A.WIND.Q);
+    const tyres = noiseVoice('bandpass', A.TYRES.F, A.TYRES.Q);
+    const scrape = noiseVoice('highpass', A.SCRAPE.F);
+    const slip = noiseVoice('bandpass', A.SLIPSTREAM.F, A.SLIPSTREAM.Q);
+
+    n = {
+      master, comp, bus, tunnelFilter, tunnelDelay, fbGain, noiseBuffer,
+      eSaw, eSquare, eHigh, eHighMix, eFilter, eTrem, eLfoDepth, whineOsc, wind, tyres, scrape, slip,
+      levels: { engine, whine, wind: wind.level, tyres: tyres.level, scrape: scrape.level, slipstream: slip.level },
+    };
+    music = createMusic(ctx, master, noiseBuffer);
+    if (raceOn && song) { music.setSong(song); music.setIntensity(0.05); music.hold(); }
+  }
+
+  const running = () => ctx && ctx.state === 'running';
+  const target = (param, v, tau = A.PARAM_TAU) => param.setTargetAtTime(v, ctx.currentTime, tau);
+
+  function silence() {
+    if (!n) return;
+    for (const k in n.levels) target(n.levels[k].gain, 0);
+  }
+
+  /** An oscillator sweeping f0 -> f1 exponentially, 5 ms attack, linear release to 0 at the end. */
+  function tone(type, f0, f1, dur, level, delay = 0) {
+    const t = ctx.currentTime + delay, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level, t + SHOT_ATTACK); g.gain.linearRampToValueAtTime(0, t + dur);
+    o.connect(g); g.connect(n.bus);
+    o.onended = () => { o.disconnect(); g.disconnect(); };
+    o.start(t); o.stop(t + dur + ONE_SHOT_RELEASE);
+  }
+  /** Noise through a filter sweeping f0 -> f1, with the same envelope as tone(). */
+  function burst(type, f0, f1, dur, level, delay = 0) {
+    const t = ctx.currentTime + delay, s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = n.noiseBuffer; b.type = type;
+    b.frequency.setValueAtTime(f0, t);
+    if (f1 !== f0) b.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level, t + SHOT_ATTACK); g.gain.linearRampToValueAtTime(0, t + dur);
+    s.connect(b); b.connect(g); g.connect(n.bus);
+    s.onended = () => { s.disconnect(); b.disconnect(); g.disconnect(); };
+    burstOffset = (burstOffset + 0.37) % (A.NOISE_SECONDS - 1);     // a different stretch of the noise each time
+    s.start(t, burstOffset); s.stop(t + dur + ONE_SHOT_RELEASE);
+  }
+
+  /** One-shot sounds (06 section 6.8): the player's events and race-wide events. */
+  function play(e) {
+    switch (e.type) {
+      case 'countdown_tick': tone('sine', 440, 440, 0.12, 0.3); break;
+      case 'go': tone('sine', 880, 880, 0.35, 0.35); break;
+      case 'boost': burst('bandpass', 400, 3000, 0.4, 0.3); tone('sine', 220, 660, 0.3, 0.2); break;
+      case 'drift_tier':
+        if (e.value >= 2) { tone('square', 990, 990, 0.06, 0.2); tone('square', 990, 990, 0.06, 0.2, 0.08); }
+        else tone('square', 660, 660, 0.06, 0.2);
+        break;
+      case 'overdrive_on': tone('sine', 500, 900, 0.15, 0.2); break;
+      case 'jump_launch':
+        if (e.detail === 'crest') tone('sine', 240, 420, 0.12, 0.12); else tone('sine', 300, 600, 0.2, 0.2);
+        break;
+      case 'jump_land':
+        if (e.detail === 'hop') { tone('sine', 90, 50, 0.15, clamp(e.value / 30, 0.1, 0.25)); break; }
+        tone('sine', 90, 40, 0.25, clamp(e.value / 20, 0.2, 0.6));
+        if (e.detail === 'perfect') tone('triangle', 1320, 1320, 0.08, 0.2);
+        break;
+      case 'near_miss': burst('bandpass', 2000, 500, 0.18, 0.3); break;
+      case 'wall_scrape': burst('highpass', 3000, 3000, 0.1, 0.3); break;
+      case 'bump': tone('sine', 140, 80, 0.1, 0.3); break;
+      case 'hit': burst('lowpass', 800, 800, 0.3, 0.5); tone('sine', 120, 50, 0.3, 0.4); break;
+      case 'shield_block': tone('sine', 1500, 700, 0.15, 0.3); break;
+      case 'projectile_block': burst('highpass', 2500, 800, 0.12, 0.25); tone('square', 700, 300, 0.08, 0.15); break;
+      case 'limp_enter': tone('sawtooth', 400, 80, 0.5, 0.3); break;
+      case 'limp_exit': tone('sine', 300, 700, 0.25, 0.25); break;
+      case 'wreck': burst('lowpass', 2000, 100, 0.6, 0.5); break;
+      case 'respawn': tone('sine', 200, 800, 0.3, 0.25); break;
+      case 'weapon_pickup': [660, 880, 1100].forEach((f, k) => tone('triangle', f, f, 0.05, 0.2, 0.05 * k)); break;
+      case 'weapon_fire':
+        if (e.detail === 'PLASMA_BOLT') tone('square', 1200, 200, 0.15, 0.3);
+        else if (e.detail === 'SEEKER_MISSILE') tone('sawtooth', 300, 900, 0.4, 0.25);
+        else if (e.detail === 'SHOCK_MINE') { tone('sine', 150, 150, 0.1, 0.3); tone('sine', 1000, 1000, 0.04, 0.2, 0.13); tone('sine', 1000, 1000, 0.04, 0.2, 0.21); }
+        else if (e.detail === 'AEGIS_SHIELD') burst('bandpass', 600, 1800, 0.4, 0.25);
+        break;
+      case 'absorb': tone('sine', 500, 1000, 0.2, 0.25); break;
+      case 'flow_up': { const f = 500 + 100 * e.value; tone('triangle', f, f, 0.1, 0.2); break; }
+      case 'flow_reset': tone('sawtooth', 300, 150, 0.2, 0.2); break;
+      case 'lap': tone('sine', 880, 880, 0.08, 0.25); tone('sine', 1175, 1175, 0.08, 0.25, 0.09); break;
+      case 'finish': [660, 880, 990, 1320].forEach((f, k) => tone('sine', f, f, 0.12, 0.25, 0.09 * k)); break;
+      default: break;
+    }
+  }
+
+  return {
+    /** From the first keydown or pointerdown: creates the context if needed and resumes it. */
+    unlock() {
+      if (!Ctor) return;
+      if (!ctx) build();
+      if (ctx && ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(() => {});
+    },
+    setMuted(b) { prefs.muted = !!b; if (n) target(n.master.gain, masterLevel(), 0.02); },
+    setVolume(v) { prefs.volume = clamp(+v || 0, 0, 1); if (n) target(n.master.gain, masterLevel(), 0.02); },
+    /** Music on or off; the next update() sends the level. `M` (setMuted) still silences everything. */
+    setMusic(on) { prefs.music = !!on; },
+    setMusicVolume(v) { prefs.musicVolume = clamp(+v || 0, 0, 1); },
+
+    /** A race was created (from the Studio, a URL or Restart): its song holds the first chord until GO. */
+    startRace(track, config) {
+      if (!Ctor) return;
+      const rc = track && track.recipe;
+      song = buildSong(rc ? rc.seed : 0, rc ? rc.themeId : 'cyber_grid');
+      raceOn = true;
+      if (music) { music.setSong(song); music.setIntensity(0.05); music.hold(); }
+      silence();
+    },
+    /** Back to the Studio: the Studio is silent. */
+    endRace() {
+      if (!Ctor) return;
+      raceOn = false;
+      if (music) music.stop();
+      silence();
+    },
+
+    /**
+     * Once per rendered frame while a race exists. `player` is the player's RacerState, `info` = { phase, finalLap, paused }.
+     * @param {any} player @param {any} track @param {number} dt @param {{phase: string, finalLap: boolean, paused: boolean}} info
+     */
+    update(player, track, dt, info) {
+      if (!n || !player) return;
+      const quiet = !raceOn || info.paused;
+      const r = clamp(player.speed / A.SPEED_REF, 0, 1), th = clamp(player.throttle, 0, 1), limp = player.isLimpMode;
+      const E = A.ENGINE, f1 = E.F0 + E.F_SPEED * r;
+      target(n.eSaw.frequency, f1); target(n.eSquare.frequency, f1 / 2); target(n.eHigh.frequency, 1.5 * f1 + 3);
+      target(n.eHighMix.gain, 0.25 * th);
+      target(n.eFilter.frequency, (E.LP0 + E.LP_SPEED * r + E.LP_THROTTLE * th) * (limp ? 0.5 : 1));
+      target(n.eTrem.gain, limp ? 1 - E.LIMP_TREMOLO_DEPTH / 2 : 1);           // 9 Hz tremolo between 0.5 and 1
+      target(n.eLfoDepth.gain, limp ? E.LIMP_TREMOLO_DEPTH / 2 : 0);
+      target(n.whineOsc.frequency, (A.WHINE.F0 + A.WHINE.F_SPEED * r) * (player.capacitor < 15 ? 1 - A.WHINE.LOW_DROP : 1));
+      target(n.wind.filter.frequency, A.WIND.F0 + A.WIND.F_SPEED * r);
+      const L = n.levels;
+      target(L.engine.gain, quiet ? 0 : E.LEVEL + E.LEVEL_THROTTLE * th);
+      target(L.whine.gain, quiet || !player.isOverdrive ? 0 : A.WHINE.LEVEL);
+      target(L.wind.gain, quiet ? 0 : A.WIND.LEVEL * r * r);
+      target(L.tyres.gain, quiet || player.isAirborne ? 0 : A.TYRES.LEVEL * clamp(Math.abs(player.yawSlip) / A.TYRES.SLIP_REF, 0, 1));
+      target(L.scrape.gain, quiet || !player.isScraping ? 0 : A.SCRAPE.LEVEL);
+      target(L.slipstream.gain, quiet ? 0 : A.SLIPSTREAM.LEVEL * clamp(player.slipstream, 0, 1));
+
+      // tunnel acoustics at the player's frame (nearest sample)
+      const fr = track.frames, N = fr.length, f = fr[Math.min(N - 1, Math.floor((((player.t % 1) + 1) % 1) * N))];
+      const inTunnel = f.profileType === 'tunnel' && f.profileBlend > A.TUNNEL.BLEND;
+      target(n.tunnelFilter.frequency, inTunnel ? A.TUNNEL.CUTOFF : A.TUNNEL.OPEN_CUTOFF, A.TUNNEL.TAU);
+      target(n.fbGain.gain, inTunnel ? A.TUNNEL.FEEDBACK : 0, A.TUNNEL.TAU);
+
+      if (!music || !raceOn) return;
+      if (music.mode === 'hold' && (info.phase === 'racing' || info.phase === 'finished')) {   // unlocked after GO
+        music.setIntensity(Math.max(music.intensity, 0.3)); music.start(ctx.currentTime + 0.03);
+      }
+      music.setTempoScale(info.finalLap ? MUSIC.FINAL_LAP_TEMPO : 1);
+      const want = musicIntensity({ phase: info.phase, speedFrac: player.speed / MUSIC.SPEED_REF, flowMult: player.flowMultiplier,
+        isOverdrive: player.isOverdrive, finalLap: info.finalLap });
+      music.update(want, prefs.music ? prefs.musicVolume : 0, info.paused ? 'paused' : limp ? 'limp' : 'open', dt);
+    },
+
+    /** Player events and race-wide events become one-shots; GO starts the music on the beat. */
+    onEvent(e) {
+      if (!n) return;
+      if (e.type === 'go' && music && raceOn) { music.setIntensity(Math.max(music.intensity, 0.3)); music.start(ctx.currentTime + 0.03); }
+      if (e.racerId !== 0 && e.racerId !== -1) return;
+      if (!running()) return;                       // a suspended clock would pile the sounds up for later
+      play(e);
+    },
+
+    dispose() {
+      if (ctx && ctx.close) ctx.close().catch(() => {});
+      ctx = null; n = null; music = null; raceOn = false; Ctor = null;
+    },
+
+    /** Read-only, for tests and the debug overlay. */
+    get nodes() { return n; },
+    get music() { return music; },
+    get context() { return ctx; },
+  };
+}
