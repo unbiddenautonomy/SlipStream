@@ -134,6 +134,10 @@ export const PURE_RENDER_FILES = ['src/render/quality.js', 'src/render/glow.js',
 test('purity: pure render modules are free of DOM, clocks and randomness; render and themes never call Math.random', () => {
   let hits = [];
   for (const f of PURE_RENDER_FILES) hits = hits.concat(scanEngine(f, fs.readFileSync(path.join(ROOT, f), 'utf8')));
+  // proceduralTextures.js: the generators are pure; only toTexture and toMaps (at the end of the file) touch the DOM
+  const tex = fs.readFileSync(path.join(ROOT, 'src/render/proceduralTextures.js'), 'utf8'), cut = tex.indexOf('export function toTexture');
+  assert.ok(cut > 0, 'toTexture is the first DOM function');
+  hits = hits.concat(scanEngine('src/render/proceduralTextures.js (generators)', tex.slice(0, cut)));
   for (const f of [...listJs(path.join(ROOT, 'src/render')), ...listJs(path.join(ROOT, 'src/themes'))]) {
     stripCommentsAndStrings(fs.readFileSync(f, 'utf8')).split('\n').forEach((line, k) => {
       if (/\bMath\s*\.\s*random\b/.test(line)) hits.push(`${path.relative(ROOT, f)}:${k + 1} Math.random`);

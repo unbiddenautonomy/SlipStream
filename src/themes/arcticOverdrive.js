@@ -1,0 +1,24 @@
+// src/themes/arcticOverdrive.js — the ARCTIC OVERDRIVE theme table (Stage 2, 6.10). Port of reference/web/themes.js, value for value.
+// Mode 3: aurora curtains overhead, stars and a pale moon, a cloud floor below.
+import { Vector3 } from 'three';
+import { THEME_PALETTES } from '../contracts.js';
+
+const dir = (x, y, z) => Object.freeze(new Vector3(x, y, z).normalize());
+const panel = (p) => Object.freeze({ pos: Object.freeze(p.pos), size: Object.freeze(p.size), color: p.color, power: p.power });
+
+/** @type {Readonly<Object>} ThemeDef */
+export default Object.freeze({
+  id: 'arctic_overdrive', label: 'ARCTIC OVERDRIVE', mode: 3,
+  palette: THEME_PALETTES.arctic_overdrive,
+  fog: 0x10293a, fogDensity: 0.00040,
+  zenith: 0x030a12, nadir: 0x020c12, horizon: 0x10293a, floor: 0x8fd6e8, accent: 0x5cffc9, accent2: 0x9be7ff, featureDir: dir(0.0, 0.5, -0.87),
+  sunDir: dir(-0.45, 0.7, 0.55), sunColor: 0xd8f1ff, sunI: 2.3, hemiSky: 0x7fb6d6, hemiGround: 0x10293a, hemiI: 1.0, envI: 1.0,
+  deck: Object.freeze({ base: 0x2a4a5f, alt: 0x356078, line: 0xe9f7ff, glow: 0x9be7ff, panelsV: 4, plateU: 4, wear: 0.3, seed: 41 }),
+  trim: Object.freeze({ metal: 0xa9c0cc, dark: 0x0c1a24, glow: 0x9be7ff, seed: 42 }),
+  envPanels: Object.freeze([
+    panel({ pos: [0, 30, 0], size: [30, 1, 30], color: 0xd8f1ff, power: 3 }),
+    panel({ pos: [-32, 14, -16], size: [1, 18, 26], color: 0x5cffc9, power: 4 }),
+    panel({ pos: [34, 6, 12], size: [1, 8, 24], color: 0x9be7ff, power: 4 }),
+  ]),
+  signColor: 0xffc857, landmarkGlow: 0x5cffc9,
+});
