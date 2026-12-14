@@ -25,6 +25,10 @@ import {
 } from './contracts.js';
 import { getRecipe as getCarRecipe, makeRandomRecipe, seedFromText, recordKey } from './tracks/catalog.js';
 import { buildCourse, getJetRecipe } from './tracks/jetCourses.js';
+import { createMetaGame } from './meta/metaGame.js';
+import { medalTimes, priceOf } from './meta/progression.js';
+import { officialKey } from './meta/officialTracks.js';
+import { dayKeyOf } from './meta/dailyChallenge.js';
 import { shortRoll } from './render/jetPose.js';
 import { createRace } from './engine/race.js';
 import { storage, loadSettings, saveSettings, loadBest, recordBest } from './engine/storage.js';
@@ -98,12 +102,20 @@ const infoLine = document.createElement('div');
 infoLine.className = 'info-line';
 ui.appendChild(infoLine);
 
-const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false, raceKind: 'studio', look: null, garageView: null };
+const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false, raceKind: 'studio', look: null, garageView: null, raceMeta: null };
 const input = createInput(window, navigator);
 const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item) });
 const audio = createAudio();
-const isUnlocked = (kind, id) => (state.hooks ? state.hooks.progression.isUnlocked(kind, id) : true);
-const garage = createGarageHooks({ storage, isUnlocked });     // Stage 5 passes its onLoadoutChanged here
+// Stage 5 (prompt 8.1): the progression. Medals are stored and paid only on the 150 official pairs: the catalog circuits
+// as a car and the Jet-Extreme courses as a jet. The clock is read here, never under src/meta/.
+const meta = createMetaGame({ storage, today: () => dayKeyOf(new Date()), officialKey, onChange: () => refreshMetaUi() });
+const isUnlocked = (kind, id) => meta.hooks.isUnlocked(kind, id);
+const garage = createGarageHooks({ storage, isUnlocked });
+/** Redraw what shows the progression (credits, medals, prices). Filled in by the screens as they are created. */
+const metaViews = new Set();
+function refreshMetaUi() { for (const f of metaViews) f(); }
+// two tabs, one save (critique item 11): another tab wrote the progression, read it again (nothing is written)
+window.addEventListener('storage', (e) => { if (e.key === STORAGE_KEYS.progression) meta.reload(); });
 /** Hand the stored sound settings to the synthesizer. */
 function applySound() {
   audio.setMuted(settings.muted); audio.setVolume(settings.volume);
@@ -123,7 +135,7 @@ function applyJetOption(key) {
 const unlockAudio = () => audio.unlock();
 window.addEventListener('keydown', unlockAudio, true);
 window.addEventListener('pointerdown', unlockAudio, true);
-if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, scene, themes, renderer, pipeline, input, hud, audio, garage, timeScale: 1 });
+if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, scene, themes, renderer, pipeline, input, hud, audio, garage, meta, timeScale: 1 });
 
 /** A recipe by id: the 120 circuits, then the 30 Jet-Extreme courses (Stage 4). */
 const getRecipe = (id) => getCarRecipe(id) || getJetRecipe(id);
@@ -146,7 +158,7 @@ function recipeFromUrl() {
 function showBuiltTrack(track, patch) {
   if (state.hooks && !useWorld) scene.dispose();       // the world scene disposes the previous track itself
   state.look = track.recipe.themeId;
-  const hooks = createStageHooks({ theme: themes ? themes.hooksFor(state.look) : createThemeHooks(state.look), parts: garage.hooks });
+  const hooks = createStageHooks({ theme: themes ? themes.hooksFor(state.look) : createThemeHooks(state.look), parts: garage.hooks, progression: meta.hooks });
   if (patch) hooks.theme = patch(hooks.theme);
   scene.loadTrack(track, hooks);
   scene.setObstacles(track.obstacles);
@@ -166,7 +178,29 @@ const studio = createTrackStudio(ui, {
   onSound: () => applySound(),
   garage: () => openGarage(),
   onJetOptions: (key) => applyJetOption(key),
+  meta: {                                             // Stage 5: credits, medals, the jet tiers, Reset progress
+    credits: () => meta.getState().credits,
+    medalOf: (key) => meta.medalOf(key),
+    isUnlocked, priceOf,
+    buy: (kind, id) => meta.buy(kind, id),
+    notices: () => metaNotices(),
+    resetProgress: () => { storage.remove(STORAGE_KEYS.progression); meta.reload(); resanitizeLoadout(); },
+  },
 });
+metaViews.add(() => studio.refresh());
+metaViews.add(() => { if (state.garageView) state.garageView.ui.refresh(); });
+/** The lines the Studio shows about where progress is kept (critique item 12). */
+function metaNotices() {
+  if (meta.isNewerSave()) return ['Your progress was saved by a newer version of Slipstream: this session is not saved.'];
+  if (!storage.isPersistent()) return ['Storage unavailable: progress will not be kept after this page closes.'];
+  return [];
+}
+/** After the Sandbox goes off or progress is reset: a borrowed part, paint or glow falls back to the starter one. */
+function resanitizeLoadout() {
+  const fitted = garage.setLoadout(garage.getLoadout());
+  const v = state.garageView;
+  if (v) { v.ui.setLoadout(fitted); v.scene.show(fitted); }
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The garage (Stage 3 prompt 6.15): its own scene, drawn instead of the world while state.app is 'garage'
@@ -187,7 +221,11 @@ function ensureGarageView() {
       if (name === 'back') closeGarage();
       else if (name === 'test') { if (state.track) { garageReturn = true; hideGarage(); startRace('testDrive'); } }
       else if (name === 'reset') { const fitted = garage.reset(); panel.setLoadout(fitted); lab.show(fitted); }
-      else if (name === 'locked') hud.toast('LOCKED');          // Stage 5 replaces this line
+    },
+    shop: {                                           // Stage 5: prices, Buy and the Sandbox switch
+      priceOf, credits: () => meta.getState().credits, sandbox: () => meta.getState().sandbox,
+      buy: (kind, id) => meta.buy(kind, id),
+      setSandbox: (on) => { meta.setSandbox(on); if (!on) resanitizeLoadout(); },
     },
     onOrbit: (dx, dy) => lab.drag(dx, dy), onZoom: (f) => lab.zoom(f), onHold: (on) => lab.hold(on),
   });
@@ -375,6 +413,8 @@ function startRace(kind = state.raceKind) {
   // best laps and ghosts are kept per trackKey, and only for the standard rules (05 section 5.9, "Race end")
   state.trackKey = recordKey(state.recipe, raceOpts.vehicle);       // a jet's laps and ghosts never replace a car's
   state.standard = config.speedScale === 1 && config.crestHops;
+  // Stage 5: what kind of race this is, for the progression (ctx.meta); a test drive never pays
+  state.raceMeta = meta.begin({ kind: kind === 'testDrive' ? 'testDrive' : 'single', recipe: state.recipe, vehicle: raceOpts.vehicle, standard: state.standard, autopilot: raceOpts.autopilot });
   const ghost = loadGhost(storage, state.trackKey);
   if (ghost) touchGhostIndex(storage, state.trackKey);
   const race = createRace(track, config, { playerAutopilot: raceOpts.autopilot, ghost });
@@ -394,6 +434,7 @@ function startRace(kind = state.raceKind) {
   interpolate(0);
   cameraRig.setMode(cameraMode);
   cameraRig.snap(view);
+  hud.setMedals(state.standard && kind !== 'testDrive' ? medalTimes(track, raceOpts.vehicle) : null);   // Stage 5: the medal target
   hud.hide('pause'); hud.hide('results'); hud.show('race');
   studio.close();
   infoLine.classList.add('hidden');
@@ -431,8 +472,8 @@ function resume() {
 }
 function showResults() {
   state.app = 'results'; loop.menuIndex = 0;
-  hud.show('results', { results: state.race.results, index: 0 });
-  state.hooks.progression.onRaceFinish(state.race.results, hookCtx());
+  state.hooks.progression.onRaceFinish(state.race.results, hookCtx());      // Stage 5: pay first, then show the award
+  hud.show('results', { results: state.race.results, index: 0, summary: meta.lastSummary(), credits: meta.getState().credits });
   input.clearEdges();
 }
 
@@ -458,7 +499,10 @@ function menuPick(menu, item) {
   }
 }
 
-const hookCtx = () => ({ track: state.track, race: state.race, config: state.race ? state.race.config : null });
+const hookCtx = () => ({
+  track: state.track, race: state.race, config: state.race ? state.race.config : null,
+  racers: state.race ? state.race.racers : [], time: state.race ? state.race.time : 0, meta: state.raceMeta,
+});
 
 /** Bookkeeping that belongs to no single view (06 section 6.1, "main.onEvent"): best laps, totals and the ghost. */
 function onEvent(e) {
@@ -550,7 +594,7 @@ function uiActions() {
   let moved = false;
   if (a('menuUp')) { loop.menuIndex = (loop.menuIndex + items.length - 1) % items.length; moved = true; }
   if (a('menuDown')) { loop.menuIndex = (loop.menuIndex + 1) % items.length; moved = true; }
-  if (moved) hud.show(menu, { index: loop.menuIndex, results: state.race && state.race.results, jet: isJetRace(), settings });
+  if (moved) hud.show(menu, { index: loop.menuIndex, results: state.race && state.race.results, jet: isJetRace(), settings, summary: meta.lastSummary(), credits: meta.getState().credits });
   if (state.app === 'paused') {
     if (a('pause') || a('menuBack')) { resume(); return; }
     if (a('restart')) { startRace(); return; }

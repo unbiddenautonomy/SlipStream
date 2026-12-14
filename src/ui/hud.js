@@ -12,9 +12,14 @@
 // boundary warning (after 0.15 s outside the corridor, on the side crossed), the roll indicator in place of the drift
 // readout (ready, cooling, unavailable; VORTEX during the burst), the ring counter of the lap, the jet's keys in the pause
 // menu, and the toasts ring, deflect and wreck:corridor.
+// Stage 5 (prompt 8.3, 8.4): setMedals(times) shows, in a standard race, the next medal time above this race's best lap
+// under the lap timer, and a short line at the end of a lap that earns a better medal; the results screen shows the award
+// of metaGame.lastSummary() (awardView.js).
 import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
 import { JE } from '../engine/jetElements.js';
+import { medalFor } from '../meta/progression.js';
+import { renderAward, MEDAL_NAMES } from './awardView.js';
 
 const TOAST_TIME = 1.2;        // s
 const TOAST_MAX = 3;
@@ -105,6 +110,8 @@ export function createHud(root, handlers = {}) {
   const times = el('div', 'times', tr);
   const row = (label) => { const r = el('div', 'trow', times); el('span', 'tlabel', r, label); return el('span', 'tval', r, formatTime(null)); };
   const tLap = row('LAP'), tBest = row('BEST'), tTotal = row('TOTAL');
+  const medalEl = el('div', 'medal-target hidden', tr, '');
+  let medalTimes = null, raceMedal = -1, lastSummary = null;
   const map = el('canvas', 'minimap', tr);
   const mapCtx = map.getContext ? map.getContext('2d') : null;
   let mapBase = null, mapTrack = null, mapXf = null;
@@ -234,6 +241,10 @@ export function createHud(root, handlers = {}) {
     const stored = view && Number.isFinite(view.storedBestLap) ? view.storedBestLap : null;   // the track's record (slice 10)
     setText(tBest, formatTime(me.bestLapTime !== null && (stored === null || me.bestLapTime < stored) ? me.bestLapTime : stored));
     setText(tTotal, formatTime(Math.max(0, me.totalTime)));
+    if (medalTimes) {
+      const k = me.bestLapTime !== null ? medalFor(me.bestLapTime, medalTimes) : -1, next = k + 1;
+      setText(medalEl, next < medalTimes.length ? `${MEDAL_NAMES[next]} ${formatTime(medalTimes[next])}` : `${MEDAL_NAMES[k]} reached`);
+    }
     const t = nowS();
     if (t - lastSpeedAt >= 1 / SPEED_HZ) { lastSpeedAt = t; setText(speedEl, String(Math.round(me.speed * 3.6))); }
     setText(flowMul, `×${me.flowMultiplier}`);
@@ -344,6 +355,10 @@ export function createHud(root, handlers = {}) {
 
   function onEvent(e) {
     if (e.racerId === 0 && e.type === 'ring') ringsLap++;
+    if (e.racerId === 0 && e.type === 'lap' && medalTimes) {             // Stage 5: a lap that earns a better medal
+      const m = medalFor(e.value, medalTimes);
+      if (m > raceMedal) { raceMedal = m; toast(`${MEDAL_NAMES[m]} lap`); }
+    }
     if (e.racerId === 0 && e.type === 'boost' && e.detail === 'vortex') vortexUntil = nowS() + J.VORTEX.time;
     if (e.type === 'countdown_tick') { setText(countEl, String(e.value)); countUntil = 0; return; }
     if (e.type === 'go') { setText(countEl, 'GO'); countUntil = nowS() + 0.8; return; }
@@ -375,6 +390,9 @@ export function createHud(root, handlers = {}) {
       el('td', '', rowEl, (r.finished ? '' : 'DNF ') + formatTime(r.totalTime));
       el('td', '', rowEl, formatTime(r.bestLapTime));
     }
+    // Stage 5: the award; it counts up only the first time this summary is shown (a menu move redraws the screen)
+    renderAward(resultsEl, data.summary || null, { credits: data.credits || 0, animate: data.summary !== lastSummary });
+    lastSummary = data.summary || null;
     const box = el('div', 'menu-items', resultsEl);
     RESULT_ITEMS.forEach(([label, key], i) => {
       const b = el('button', `menu-item${i === (data.index || 0) ? ' hi' : ''}`, box, label);
@@ -385,7 +403,7 @@ export function createHud(root, handlers = {}) {
 
   function show(name, data = {}) {
     shown.add(name);
-    if (name === 'race') { hud.classList.remove('hidden'); lastLap = -1; ringsLapOf = -1; vortexUntil = 0; outsideSince = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
+    if (name === 'race') { hud.classList.remove('hidden'); raceMedal = -1; lastLap = -1; ringsLapOf = -1; vortexUntil = 0; outsideSince = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
     else if (name === 'pause') {
       menu(pauseEl, 'PAUSED', pauseItems(!!data.jet, data.settings), data.index || 0, 'pause');
       if (data.jet) {                                   // Stage 4: the jet's keys
@@ -414,6 +432,8 @@ export function createHud(root, handlers = {}) {
   return {
     update, onEvent, show, hide, toast, dispose,
     setDebugInfo(info) { debugInfo = info; },
+    /** Stage 5: the four medal times of a standard race ([bronze, silver, gold, ace], s), or null to show none. */
+    setMedals(times) { medalTimes = times; medalEl.classList.toggle('hidden', !times); },
     isShown: (name) => shown.has(name),
     menuSize: { pause: PAUSE_ITEMS.length, results: RESULT_ITEMS.length },
   };

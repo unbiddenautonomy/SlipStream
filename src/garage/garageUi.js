@@ -12,6 +12,10 @@
 //   onOrbit(dx, dy)            the pointer dragged the open part of the screen by dx, dy CSS pixels
 //   onZoom(factor)             wheel or pinch: > 1 moves the camera away
 //   onHold(on)                 the pointer went down on, or came up from, the open part of the screen
+//   shop (Stage 5, optional)   { priceOf(kind, id), credits(), sandbox(), buy(kind, id) -> { ok, reason }, setSandbox(on) }:
+//                              a card the player does not own shows its price in place of the fit; a first click asks,
+//                              a second click buys (and fits); without enough credits it says how many are missing. The
+//                              header shows the credits and the Sandbox switch. refresh() redraws after a change.
 //
 // Keyboard. The root carries data-own-keys, which src/ui/input.js leaves alone: every key pressed while the focus is
 // inside the garage belongs to this module, and Enter and Space keep activating its buttons. One keydown listener on
@@ -23,6 +27,7 @@ import { createVehicleSpec } from '../contracts.js';
 import { PARTS, SLOTS, partsOf, resolveSpec } from './carParts.js';
 import { statRanges, compareStats, traits, partEffects, PART_TEXT, SLOT_LABEL } from './garageStats.js';
 import { LIVERIES, GLOWS, LIVERY_IDS, GLOW_IDS } from './loadouts.js';
+import { creditsText } from '../ui/awardView.js';
 
 export const GARAGE_UI = Object.freeze({
   previewDelay: 120,                       // ms the pointer rests on a card before the car changes (the bars change at once)
@@ -42,9 +47,9 @@ const current = (loadout, tab) => (tab === 'livery' ? loadout.liveryId : tab ===
 export const withItem = (loadout, tab, id) => (tab === 'livery' ? { ...loadout, liveryId: id } : tab === 'glow' ? { ...loadout, glowId: id } : { ...loadout, parts: { ...loadout.parts, [tab]: id } });
 export const buildName = (loadout) => SLOTS.map((s) => PARTS[loadout.parts[s]].name).join(' · ');
 
-export function createGarageUi({ parent, loadout, base = createVehicleSpec(), isUnlocked = () => true, keys = GARAGE_UI.keys, onPreview = () => {}, onEquip = () => {}, onMode = () => {}, onAction = () => {}, onOrbit = () => {}, onZoom = () => {}, onHold = () => {} }) {
+export function createGarageUi({ parent, loadout, base = createVehicleSpec(), isUnlocked = () => true, keys = GARAGE_UI.keys, onPreview = () => {}, onEquip = () => {}, onMode = () => {}, onAction = () => {}, onOrbit = () => {}, onZoom = () => {}, onHold = () => {}, shop = null }) {
   const ranges = statRanges(base);
-  const state = { equipped: loadout, tab: 'chassis', hover: null, mode: 'off', timer: 0, free: null };
+  const state = { equipped: loadout, tab: 'chassis', hover: null, mode: 'off', timer: 0, free: null, confirm: null, note: '' };
   const root = el('div', 'garage'); root.setAttribute('role', 'region'); root.setAttribute('aria-label', 'Garage');
   root.tabIndex = -1; root.dataset.ownKeys = '1';
 
@@ -57,13 +62,23 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   const action = (name, label, cls = '', key = '') => { const b = el('button', 'g-btn ' + cls, label); b.type = 'button'; if (key) b.append(' ', el('kbd', '', key)); b.addEventListener('click', () => onAction(name)); actions.append(b); return b; };
   action('reset', 'Reset'); action('test', 'Test Drive', '', 'T'); action('back', 'Back to Studio', 'primary', 'Esc');
   top.append(title, modes, actions);
+  // Stage 5: the credits and the Sandbox switch
+  let creditsEl = null, sandboxBox = null;
+  if (shop) {
+    const bank = el('div', 'g-shop'), c = el('span', 'credits'); c.append(el('span', 'coin'), (creditsEl = el('span', 'credits-n', '0')));
+    const sw = el('label', 'g-sandbox'); sandboxBox = el('input'); sandboxBox.type = 'checkbox';
+    sandboxBox.addEventListener('change', () => { state.confirm = null; state.note = ''; shop.setSandbox(sandboxBox.checked); refresh(); });
+    sw.append(sandboxBox, ' Sandbox: unlock all', el('small', '', 'Everything is lent, nothing is bought'));
+    bank.append(c, sw); top.insertBefore(bank, actions);
+  }
 
   // ---- parts panel
   const partsPanel = el('section', 'g-panel g-parts'); partsPanel.setAttribute('aria-label', 'Parts');
   const tabs = el('div', 'g-tabs'); tabs.setAttribute('role', 'tablist');
   const tabButtons = GARAGE_UI.tabs.map((id) => { const b = el('button', '', TAB_LABEL[id]); b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.tab = id; b.addEventListener('click', () => setTab(id)); tabs.append(b); return b; });
   const list = el('div', 'g-list'); list.setAttribute('role', 'tabpanel');
-  partsPanel.append(tabs, list);
+  const shopNote = el('p', 'g-shopnote'); shopNote.setAttribute('aria-live', 'polite');
+  partsPanel.append(tabs, list, shopNote);
 
   // ---- performance panel
   const perf = el('section', 'g-panel g-perf'); perf.setAttribute('aria-label', 'Performance');
@@ -113,7 +128,7 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
     list.replaceChildren(); list.className = 'g-list' + (state.tab === 'livery' || state.tab === 'glow' ? ' g-swatches' : '');
     for (const id of itemsOf(state.tab)) {
       const fitted = current(state.equipped, state.tab) === id, lock = locked(state.tab, id), card = el('button', 'g-card'); card.type = 'button'; card.dataset.id = id;
-      if (fitted) card.setAttribute('aria-pressed', 'true'); if (lock) card.setAttribute('aria-disabled', 'true');
+      if (fitted) card.setAttribute('aria-pressed', 'true'); if (lock && !shop) card.setAttribute('aria-disabled', 'true'); if (lock) card.dataset.locked = '1';
       if (state.tab === 'livery') {
         const l = LIVERIES[id], sw = el('span', 'g-swatch'); sw.style.background = `linear-gradient(135deg, ${css(l.primary)} 0 62%, ${css(l.secondary)} 62% 100%)`;
         card.append(sw, el('span', 'g-name', l.name));
@@ -127,14 +142,34 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
         for (const e of partEffects(state.equipped.parts, id, base, ranges)) chips.append(el('span', 'g-chip ' + (e.verdict > 0 ? 'good' : e.verdict < 0 ? 'bad' : ''), e.label + (e.text ? ' ' + e.text : '')));
         if (chips.childElementCount) card.append(chips);
       }
-      if (fitted || lock) (card.querySelector('.g-card-head') || card).append(el('span', 'g-badge' + (lock ? ' lock' : ''), lock ? 'Locked' : 'Fitted'));
+      const price = lock && shop ? shop.priceOf(KIND[state.tab], id) : 0;
+      const badge = !lock ? 'Fitted' : !shop ? 'Locked' : state.confirm === id ? `Buy for ${creditsText(price)}?` : `${creditsText(price)} credits`;
+      if (fitted || lock) (card.querySelector('.g-card-head') || card).append(el('span', 'g-badge' + (lock ? ' lock' : '') + (state.confirm === id ? ' ask' : ''), badge));
       card.addEventListener('pointerenter', () => setHover(id, true)); card.addEventListener('pointerleave', () => setHover(null, true));
       card.addEventListener('focus', () => setHover(id, true)); card.addEventListener('blur', () => setHover(null, true));
-      card.addEventListener('click', () => { if (lock) { onAction('locked', id); return; } if (!fitted) onEquip(withItem(state.equipped, state.tab, id)); });
+      card.addEventListener('click', () => { if (lock) { if (shop) buy(id); else onAction('locked', id); return; } if (!fitted) onEquip(withItem(state.equipped, state.tab, id)); });
       list.append(card);
       if (id === focused) card.focus();
     }
   }
+  /** Stage 5: the first click on a card the player does not own asks, the second buys it and fits it. */
+  function buy(id) {
+    const kind = KIND[state.tab];
+    if (state.confirm !== id) { state.confirm = id; state.note = ''; renderList(); renderShop(); return; }
+    state.confirm = null;
+    const r = shop.buy(kind, id);
+    if (r.ok) { state.note = 'Bought'; onEquip(withItem(state.equipped, state.tab, id)); }
+    else if (r.reason === 'credits') state.note = `${creditsText(shop.priceOf(kind, id) - shop.credits())} more credits needed`;
+    else state.note = '';
+    renderList(); renderShop();
+  }
+  function renderShop() {
+    if (!shop) return;
+    creditsEl.textContent = creditsText(shop.credits());
+    sandboxBox.checked = shop.sandbox() === true;
+    shopNote.textContent = state.note;
+  }
+  function refresh() { renderList(); renderPerf(); renderShop(); }
   function renderPerf() {
     const eq = spec(state.equipped), cand = spec(candidate()), comparing = !!state.hover && current(state.equipped, state.tab) !== state.hover && KIND[state.tab] === 'part';
     versus.textContent = comparing ? 'With ' + PARTS[state.hover].name + ' fitted' : 'Fitted build';
@@ -161,7 +196,7 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
     const send = () => onPreview(state.hover ? candidate() : null);
     if (fromPointer && id) state.timer = setTimeout(send, GARAGE_UI.previewDelay); else send();
   }
-  function setTab(tab) { if (!GARAGE_UI.tabs.includes(tab)) return; state.tab = tab; state.hover = null; clearTimeout(state.timer); onPreview(null); renderList(); renderPerf(); }
+  function setTab(tab) { if (!GARAGE_UI.tabs.includes(tab)) return; state.tab = tab; state.confirm = null; state.note = ''; state.hover = null; clearTimeout(state.timer); onPreview(null); renderList(); renderPerf(); }
   function setMode(mode) {
     state.mode = mode; renderTop(); hint.hidden = mode !== 'off'; readout.hidden = mode === 'off';
     cells = (CELLS[mode] || []).map(([label, get]) => { const c = el('span', 'g-cell'), b = el('b'); c.append(el('small', '', label), b); return { c, b, get, text: '' }; });
@@ -209,9 +244,9 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
     if (group.classList.contains('g-tabs')) tabs.querySelector('[aria-selected="true"]').focus();
   }
   root.addEventListener('keydown', onKey);
-  renderTop(); renderList(); renderPerf();
+  renderTop(); renderList(); renderPerf(); renderShop();
   return {
-    root, state, setLoadout, setTab, setHover: (id) => setHover(id, false), setMode, setReadout, setLabels, freeRect,
+    root, state, setLoadout, refresh, setTab, setHover: (id) => setHover(id, false), setMode, setReadout, setLabels, freeRect,
     focus() { (list.querySelector('[aria-pressed="true"]') || list.querySelector('button') || root).focus(); },
     dispose() { clearTimeout(state.timer); root.removeEventListener('keydown', onKey); stage.removeEventListener('wheel', onWheel); root.remove(); },
   };

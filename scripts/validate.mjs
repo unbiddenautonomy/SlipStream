@@ -26,6 +26,7 @@ import { surfaceSteps } from './lib/synthTracks.mjs';
 import { garageCheck, balanceCheck } from './lib/garageChecks.mjs';
 import { carsCheck } from './lib/carChecks.mjs';
 import { jetsCheck } from './lib/jetChecks.mjs';
+import { metaCheck } from './lib/metaChecks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Limits. Every limit lives here, so a changed limit is visible in a diff.
@@ -143,6 +144,15 @@ export const LIMITS = Object.freeze({
     laps: 2, aiCount: 7, aiSkill: 0.6, raceSeed: 1,
     corridorWrecks: 0, outsidePerLap: 0.1, bumpsPerLap: 1.5, hitsPerLap: 0.25, ringsPerLap: 4,   // soft
     lapCircuits: [48, 60], lapCourses: [58, 76], vMax: 185, deflectPct: [5, 30],                  // soft
+  },
+  meta: {                       // Stage 5: medal times, Daily Challenges, share codes, cups and the pace of the economy
+    tracks: 150, cups: 16, unlocks: 23, unlockTotal: 41200,              // hard
+    sampleEvery: 4,                                                      // reference laps on every 4th circuit and every 2nd jet course (all with --full)
+    aceBand: [0.955, 1.095], aceMean: [0.99, 1.04],                      // soft: Ace time / reference lap (reference 0.960 to 1.090)
+    year: 2028, dayEvery: 3, jetShare: [0.2, 0.46],                      // every 3rd day of a leap year (all 366 with --full)
+    shareTracks: [0, 40, 80, 119, 120, 125, 149], carChars: 1400, jetChars: 2400, playbackErr: 0.5,   // soft
+    fuzz: 5000, damageMax: 1,                                            // a changed character passes a 16-bit checksum once in 65,536
+    firstPartMax: 12, everything: [40, 160],                             // soft: races of a newcomer to the first part, of a regular to everything
   },
   balance: {                    // Stage 3, --balance: time trials and pack races of every build (prompt section 8.3)
     trackEvery: 3, trialLaps: 3,              // 40 tracks, laps 2 and 3 timed
@@ -704,6 +714,7 @@ register('art', () => {
 register('garage', () => garageCheck({ tracks: catalogTracks(), limits: LIMITS.garage, metric }));
 register('cars', () => carsCheck({ limits: LIMITS.cars, metric }));
 register('jets', () => jetsCheck({ tracks: catalogTracks(), limits: LIMITS.jets, metric, print: printMetric, flags: ctx.flags }));
+register('meta', () => metaCheck({ tracks: catalogTracks(), limits: LIMITS.meta, metric, flags: ctx.flags }));
 register('balance', () => balanceCheck({ tracks: catalogTracks(), limits: LIMITS.balance, metric }), { optIn: 'balance' });
 
 // ---------------------------------------------------------------------------------------------------------------
