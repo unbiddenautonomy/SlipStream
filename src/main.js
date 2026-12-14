@@ -29,6 +29,7 @@ import { createRace } from './engine/race.js';
 import { storage, loadSettings, saveSettings, loadBest, recordBest } from './engine/storage.js';
 import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
 import { createAudio } from './engine/audio.js';
+import { createGarageHooks } from './garage/garageHooks.js';
 import { createDebugScene } from './render/debugScene.js';
 import { createWorldScene } from './render/worldScene.js';
 import { createPipeline } from './render/pipeline.js';
@@ -94,10 +95,12 @@ const infoLine = document.createElement('div');
 infoLine.className = 'info-line';
 ui.appendChild(infoLine);
 
-const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false, raceKind: 'studio', look: null };
+const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false, raceKind: 'studio', look: null, garageView: null };
 const input = createInput(window, navigator);
 const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item) });
 const audio = createAudio();
+const isUnlocked = (kind, id) => (state.hooks ? state.hooks.progression.isUnlocked(kind, id) : true);
+const garage = createGarageHooks({ storage, isUnlocked });     // Stage 5 passes its onLoadoutChanged here
 /** Hand the stored sound settings to the synthesizer. */
 function applySound() {
   audio.setMuted(settings.muted); audio.setVolume(settings.volume);
@@ -108,7 +111,7 @@ applySound();
 const unlockAudio = () => audio.unlock();
 window.addEventListener('keydown', unlockAudio, true);
 window.addEventListener('pointerdown', unlockAudio, true);
-if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, scene, themes, renderer, pipeline, input, hud, audio, timeScale: 1 });
+if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, scene, themes, renderer, pipeline, input, hud, audio, garage, timeScale: 1 });
 
 function recipeFromUrl() {
   if (params.has('seed')) {
@@ -126,7 +129,7 @@ function recipeFromUrl() {
 function showBuiltTrack(track, patch) {
   if (state.hooks && !useWorld) scene.dispose();       // the world scene disposes the previous track itself
   state.look = track.recipe.themeId;
-  const hooks = createStageHooks({ theme: themes ? themes.hooksFor(state.look) : createThemeHooks(state.look) });
+  const hooks = createStageHooks({ theme: themes ? themes.hooksFor(state.look) : createThemeHooks(state.look), parts: garage.hooks });
   if (patch) hooks.theme = patch(hooks.theme);
   scene.loadTrack(track, hooks);
   scene.setObstacles(track.obstacles);
@@ -243,24 +246,36 @@ function interpolate(alpha) {
 const playerInput = createInputState();
 const loop = { acc: 0, alpha: 0, stepMs: 0, fps: 60, lastPad: null, menuIndex: 0 };
 
+/** The RaceConfig of a race on `track`: the fitted build, the rivals' builds for this track and race seed, one design speed. */
+function raceConfigFor(track, hooks, raceOpts, raceSeed) {
+  const base = createVehicleSpec();
+  const loadout = hooks.parts.getDefaultLoadout();
+  const playerSpec = hooks.parts.resolveVehicleSpec(loadout, base);
+  const problems = validateVehicleSpec(playerSpec);
+  if (problems.length) throw new Error(`player spec: ${problems.join('; ')}`);
+  const rivals = raceOpts.aiCount
+    ? hooks.parts.rivalLoadouts({ seed: track.recipe ? track.recipe.seed : 0, raceSeed, count: raceOpts.aiCount, player: loadout })
+    : [];
+  return createRaceConfig({
+    mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
+    raceSeed, speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec,
+    ghostEnabled: raceOpts.ghost,
+    rivalSpecs: rivals.map((l) => hooks.parts.resolveVehicleSpec(l, base)),
+    loadouts: [loadout, ...rivals],
+    designTopSpeed: hooks.parts.fastestTopSpeed(base),
+  });
+}
+
 function startRace(kind = state.raceKind) {
   const { track, hooks } = state;
   if (!track) return;
   state.raceKind = kind;
   const raceOpts = raceOptions(kind);
-  const loadout = hooks.parts.getDefaultLoadout();
-  const playerSpec = hooks.parts.resolveVehicleSpec(loadout, createVehicleSpec());
-  const problems = validateVehicleSpec(playerSpec);
-  if (problems.length) throw new Error(`player spec: ${problems.join('; ')}`);
   // raceCounter increments each time a race starts and is the raceSeed unless the URL names one (04 section 4.3)
   settings.raceCounter = (settings.raceCounter + 1) >>> 0;
   if (state.recipe && getRecipe(state.recipe.id)) settings.lastRecipeId = state.recipe.id;
   saveSettings(settings);
-  const config = createRaceConfig({
-    mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
-    raceSeed: raceOpts.raceSeed ?? settings.raceCounter, speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec,
-    ghostEnabled: raceOpts.ghost,
-  });
+  const config = raceConfigFor(track, hooks, raceOpts, raceOpts.raceSeed ?? settings.raceCounter);
   // best laps and ghosts are kept per trackKey, and only for the standard rules (05 section 5.9, "Race end")
   state.trackKey = trackKey(state.recipe);
   state.standard = config.speedScale === 1 && config.crestHops;
@@ -527,5 +542,11 @@ if (params.has('artcheck') && useWorld) {
   };
   import('./dev/artCheck.js').then((m) => m.runArtCheck({
     pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop: () => renderer.setAnimationLoop(null),
+    gridRace: (raceSeed) => {                  // the loaded track's grid: built as startRace builds a race, never stepped
+      const race = createRace(state.track, raceConfigFor(state.track, state.hooks,
+        { ...raceOptions('studio'), mode: 'speed', aiCount: 7, ghost: false }, raceSeed));
+      return { race, view: { track: state.track, racers: race.racers.map((r) => poseOf(r, newPose())), ghost: null, hidePlayer: false, alpha: 1 } };
+    },
+    garage,                                    // the object of createGarageHooks
   }));
 }

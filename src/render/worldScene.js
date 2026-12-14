@@ -6,7 +6,7 @@
 //
 // Created once. It owns the Scene, its FogExp2 (restyled, never replaced), the light rig (1 hemisphere, 1 directional,
 // 4 point lights; created once, restyled, none casts a shadow), the cockpit visor (camera-bound, created once) and, per
-// track, the kits that stand on the road: road, signs, obstacle skins, landmarks, ships, combat effects. The theme hooks own the surroundings: sky, fog and light values, reflections,
+// track, the kits that stand on the road: road, signs, obstacle skins, landmarks, ships, car trails, combat effects. The theme hooks own the surroundings: sky, fog and light values, reflections,
 // scenery. Presentation only: it reads the track, the obstacle defs and the public race state, never race.aux.
 // update order (4.3): render clock, tau, road, obstacles (at tau), signs, landmarks, ships, effects, target, visor;
 // nothing reads the camera pose.
@@ -18,6 +18,7 @@ import { createObstacleSkins } from './obstacleSkins.js';
 import { createTrackSigns } from './trackSigns.js';
 import { createLandmarks } from './anchors.js';
 import { createShipRig } from './shipRig.js';
+import { createCarTrails } from './carTrails.js';
 import { createCombatVfx } from './combatVfx.js';
 import { createCockpitVisor } from './cockpitVisor.js';
 import { pickTarget } from './targeting.js';
@@ -43,7 +44,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
   const visor = createCockpitVisor({ camera, scene });   // camera-bound, created once, restyled on load and look
   const target = { id: -1, distance: 0, kind: 0 };
 
-  let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null, signs = null, landmarks = null, ships = null, vfx = null;
+  let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null, signs = null, landmarks = null, ships = null, trails = null, vfx = null;
   let theme = null;                                   // the theme hooks whose environment stands (main swaps hooks.theme before setLook)
   let profile = pipeline.profile;
   let fogBase = scene.fog.density, fogScale = 1;
@@ -106,6 +107,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     if (signs) { signs.dispose(); signs = null; }
     if (landmarks) { landmarks.dispose(); landmarks = null; }
     if (vfx) { vfx.dispose(); vfx = null; }
+    if (trails) { trails.dispose(); trails = null; }
     if (ships) { ships.dispose(); ships = null; }
     if (road) { road.dispose(); road = null; }
     if (theme) theme.dispose();
@@ -131,9 +133,10 @@ export function createWorldScene({ pipeline, themes, camera }) {
     obstacles.update(studioTime);
     anchorSkip = new Set();
     buildLandmarks(def);
-    ships = createShipRig({ track, prep, def, hooks, quality: profile.id });
+    ships = createShipRig({ track, prep, def, hooks, quality: profile.id, carEnv: assets.carEnv });
     ships.setFirstPerson(firstPerson);
     scene.add(ships.group);
+    trails = createCarTrails({ parent: scene, ships });
     vfx = createCombatVfx({ track, prep, def, camera, lights: points, ships, quality: profile });
     vfx.setReducedMotion(reducedMotion);
     scene.add(vfx.group);
@@ -162,7 +165,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     obstacles.setLook(def);
     signs.setLook(def);
     landmarks.setLook(def);
-    ships.setLook(def);
+    ships.setLook(def, assets.carEnv);
     vfx.setLook(def);
     visor.setLook(def);
     const ctx = buildContext();
@@ -191,6 +194,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
       if (signs) signs.update(clock);
       if (landmarks) landmarks.update(clock);
       if (ships) ships.update(race, view, dt);
+      if (trails) trails.update(race, view, dt);
       if (vfx) vfx.update(race, view, dt);
       const player = race && race.racers ? race.racers[0] : null;
       if (player && firstPerson && track) pickTarget(race.racers, player, track.length, target);
