@@ -129,7 +129,7 @@ test('purity: engine, tracks and contracts are free of clocks, randomness, DOM a
 
 // Stage 2 (prompt 8.2): the pure render modules use no DOM, clock or randomness (scanned like the engine), and nothing
 // under src/render or src/themes calls Math.random. The list grows with the slices that add pure modules.
-export const PURE_RENDER_FILES = ['src/render/quality.js', 'src/render/glow.js', 'src/render/roadProfile.js', 'src/render/obstaclePose.js', 'src/render/targeting.js'];
+export const PURE_RENDER_FILES = ['src/render/quality.js', 'src/render/glow.js', 'src/render/roadProfile.js', 'src/render/obstaclePose.js', 'src/render/targeting.js', 'src/render/photoRig.js'];
 
 test('purity: pure render modules are free of DOM, clocks and randomness; render and themes never call Math.random', () => {
   let hits = [];
@@ -155,6 +155,20 @@ test('purity: the garage data modules are free of clocks, randomness, DOM, three
     const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
     hits = hits.concat(scanEngine(f, src));
     if (/\bfrom\s*['"]three(\/[^'"]*)?['"]/.test(src)) hits.push(`${f} imports three`);
+  }
+  assert.deepEqual(hits, []);
+});
+
+/** The progression modules (Stage 5): no clock (the day key and the store are handed in), no DOM, no three.js. */
+export const META_PURE = ['src/meta/progression.js', 'src/meta/cups.js', 'src/meta/dailyChallenge.js', 'src/meta/shareCodec.js', 'src/meta/metaGame.js'];
+
+test('purity: the progression modules are free of clocks, randomness, DOM, three.js and upward imports', () => {
+  let hits = [];
+  for (const f of META_PURE) {
+    const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    hits = hits.concat(scanEngine(f, src));
+    if (/\bfrom\s*['"]three(\/[^'"]*)?['"]/.test(src)) hits.push(`${f} imports three`);
+    if (/\blocalStorage\b|\blocation\s*\.|\bnavigator\s*\./.test(stripCommentsAndStrings(src))) hits.push(`${f} reaches the browser`);
   }
   assert.deepEqual(hits, []);
 });
