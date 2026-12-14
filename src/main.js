@@ -414,7 +414,7 @@ function toStudio() {
 function pause() {
   if (state.app !== 'race') return;
   state.app = 'paused'; loop.menuIndex = 0;
-  hud.show('pause', { index: 0 });
+  hud.show('pause', { index: 0, jet: !!(state.race && state.race.jetRace) });
   input.clearEdges();
 }
 function resume() {
@@ -533,7 +533,7 @@ function uiActions() {
   let moved = false;
   if (a('menuUp')) { loop.menuIndex = (loop.menuIndex + items.length - 1) % items.length; moved = true; }
   if (a('menuDown')) { loop.menuIndex = (loop.menuIndex + 1) % items.length; moved = true; }
-  if (moved) hud.show(menu, { index: loop.menuIndex, results: state.race && state.race.results });
+  if (moved) hud.show(menu, { index: loop.menuIndex, results: state.race && state.race.results, jet: !!(state.race && state.race.jetRace) });
   if (state.app === 'paused') {
     if (a('pause') || a('menuBack')) { resume(); return; }
     if (a('restart')) { startRace(); return; }
@@ -636,6 +636,7 @@ renderer.setAnimationLoop((now) => {
     audio.update(player, view.track, dtReal, {
       phase: state.race.phase, paused: state.app === 'paused',
       finalLap: laps >= 2 && player.lap >= laps && !player.finished,
+      jet: !!state.race.jetRace, airBrake: !!playerInput.airBrake,
     });
     if (state.hooks) state.hooks.theme.update(dtReal, { time: state.race.time, player });
   } else {

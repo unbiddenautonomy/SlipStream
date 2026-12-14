@@ -237,7 +237,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
       if (vfx) vfx.update(race, view, dt);
       if (jetSkins) jetSkins.update(race, view, dt);
       const player = race && race.racers ? race.racers[0] : null;
-      if (player && firstPerson && track) pickTarget(race.racers, player, track.length, target);
+      if (player && firstPerson && track) pickTarget(race.racers, player, track.length, target, !!race.jetRace);
       else { target.id = -1; target.distance = 0; target.kind = 0; }
       visor.update(race, view, dt, target, target.id >= 0 && ships ? ships.getMatrix(target.id) : null);
       if (jetData) ladder.update(race, view, dt, view ? view.cameraRoll || 0 : 0);

@@ -160,3 +160,47 @@ test('audio: one-shots for the player and race-wide events only, none while the 
   assert.equal(ctx.closed, true);
   assert.doesNotThrow(() => { audio.onEvent(ev('boost')); audio.update(player(), track, 1 / 60, RACING); });
 });
+
+// Stage 4 (prompt 8.8): the jet's voice replaces the car's engine, tyres and scrape in a jet race.
+test('audio: in a jet race the turbine, roar, hiss and boundary pulse play, the car engine does not', async () => {
+  const { JET_AUDIO: JA } = await import('../../src/engine/audio.js');
+  const { Ctor, audio } = setup();
+  audio.unlock(); const ctx = Ctor.instances[0], n = audio.nodes, J = n.jet.levels;
+  const v = (p) => lastEvent(ctx, p.name).v;
+  audio.startRace(track, {});
+  audio.update(player({ speed: 154, throttle: 1, isOverdrive: true, isScraping: true }), track, 1 / 60, { ...RACING, jet: true, airBrake: true });
+  assert.equal(v(n.levels.engine.gain), 0); assert.equal(v(n.levels.tyres.gain), 0); assert.equal(v(n.levels.scrape.gain), 0);
+  assert.ok(Math.abs(v(J.turbine.gain) - (JA.TURBINE + JA.TURBINE_THROTTLE)) < 1e-12);
+  assert.ok(Math.abs(v(J.roar.gain) - JA.ROAR * JA.ROAR_OVERDRIVE) < 1e-12);
+  assert.equal(v(J.hiss.gain), JA.HISS); assert.equal(v(J.pulse.gain), JA.PULSE);
+  assert.equal(v(n.jet.tFilter.frequency), JA.BP1, 'the band-pass at 2600 Hz at 154 m/s');
+  assert.equal(n.jet.tB.detune.value, 7, 'two saws 7 cents apart');
+  assert.ok(Math.abs(20 * Math.log10(JA.PULSE) - -18) < 0.05, 'the pulse at -18 dB');
+  // a car race: the jet voices are silent and the car's engine plays
+  audio.update(player(), track, 1 / 60, RACING);
+  for (const k of Object.keys(J)) assert.equal(v(J[k].gain), 0, `${k} silent in a car race`);
+  assert.ok(v(n.levels.engine.gain) > 0);
+  // paused: everything silent
+  audio.update(player(), track, 1 / 60, { ...RACING, jet: true, paused: true });
+  for (const k of Object.keys(J)) assert.equal(v(J[k].gain), 0, `${k} silent while paused`);
+});
+
+test('audio: the jet events: a panned roll sweep, the Vortex a third higher, ring and deflect tones', () => {
+  const { Ctor, audio } = setup('running');
+  audio.unlock(); const ctx = Ctor.instances[0];
+  audio.startRace(track, {});
+  const count = (kind) => ctx.nodes.filter((x) => x.kind === kind).length;
+  const pans = count('pan');
+  audio.onEvent(ev('barrel_roll', { value: -1 }));
+  assert.equal(count('pan'), pans + 1, 'the roll sweep is panned');
+  const panNode = ctx.nodes.filter((x) => x.kind === 'pan').at(-1);
+  assert.ok(panNode.pan.value < 0, 'toward the roll');
+  audio.onEvent(ev('barrel_roll', { value: 0 }));
+  assert.equal(count('pan'), pans + 1, 'the end of a roll makes no sweep');
+  const oscs = count('osc');
+  audio.onEvent(ev('ring', { value: 3 })); audio.onEvent(ev('deflect', { detail: 'SEEKER_MISSILE' }));
+  assert.equal(count('osc'), oscs + 3);
+  audio.onEvent(ev('boost', { detail: 'vortex' }));
+  const sweep = ctx.log.filter((e) => e.kind === 'exp').slice(-2);
+  assert.deepEqual(sweep.map((e) => e.v), [3000 * 1.25, 660 * 1.25]);
+});
