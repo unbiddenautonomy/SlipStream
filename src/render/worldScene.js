@@ -2,7 +2,10 @@
 //
 // createWorldScene({ pipeline, themes, camera }) -> {
 //   scene, loadTrack(track, hooks), setObstacles(defs), update(race, view, dt), setStudioTime(tau), dispose(),
-//   setLook(hooks), setQuality(profile), setFogScale(k), setFirstPerson(on), setReducedMotion(on), onEvent(e), info() }
+//   setLook(hooks), setQuality(profile), setFogScale(k), setFirstPerson(on), setReducedMotion(on), onEvent(e), info(),
+//   setJetRace({ elements, corridor } | null) }
+// Stage 4: in a jet race the rings, aerial hazards and corridor cues are drawn (jetElementSkins.js), and every landmark,
+// sign or scenery instance that reaches inside the jet corridor is hidden until the race ends (jetCorridor.js).
 //
 // Created once. It owns the Scene, its FogExp2 (restyled, never replaced), the light rig (1 hemisphere, 1 directional,
 // 4 point lights; created once, restyled, none casts a shadow), the cockpit visor (camera-bound, created once) and, per
@@ -17,6 +20,8 @@ import { createRoad } from './roadBuilder.js';
 import { createObstacleSkins } from './obstacleSkins.js';
 import { createTrackSigns } from './trackSigns.js';
 import { createLandmarks } from './anchors.js';
+import { createJetElementSkins } from './jetElementSkins.js';
+import { hideInCorridor, restoreHidden, meshesOf } from './jetCorridor.js';
 import { createShipRig } from './shipRig.js';
 import { createCarTrails } from './carTrails.js';
 import { createCombatVfx } from './combatVfx.js';
@@ -45,6 +50,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
   const target = { id: -1, distance: 0, kind: 0 };
 
   let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null, signs = null, landmarks = null, ships = null, trails = null, vfx = null;
+  let jetSkins = null, jetData = null, jetHidden = null;   // Stage 4: the jet race's skins, plan and hidden scenery
   let theme = null;                                   // the theme hooks whose environment stands (main swaps hooks.theme before setLook)
   let profile = pipeline.profile;
   let fogBase = scene.fog.density, fogScale = 1;
@@ -101,8 +107,17 @@ export function createWorldScene({ pipeline, themes, camera }) {
     scene.fog.density = fogBase * fogScale;
   }
 
+  /** Hide the scenery, landmarks and signs that reach inside the jet corridor (again after a look change rebuilt them). */
+  function applyJetHide() {
+    restoreHidden(jetHidden); jetHidden = null;
+    if (!jetData || !track) return;
+    jetHidden = hideInCorridor(meshesOf(landmarks && landmarks.group, signs && signs.group, scene.getObjectByName('scenery')), track, jetData.corridor);
+  }
+
   function clearTrack() {
     clearOverrides();
+    restoreHidden(jetHidden); jetHidden = null; jetData = null;
+    if (jetSkins) { jetSkins.dispose(); jetSkins = null; }
     if (obstacles) { obstacles.dispose(); obstacles = null; }
     if (signs) { signs.dispose(); signs = null; }
     if (landmarks) { landmarks.dispose(); landmarks = null; }
@@ -140,6 +155,8 @@ export function createWorldScene({ pipeline, themes, camera }) {
     vfx = createCombatVfx({ track, prep, def, camera, lights: points, ships, quality: profile });
     vfx.setReducedMotion(reducedMotion);
     scene.add(vfx.group);
+    jetSkins = createJetElementSkins({ track, def, quality: profile.id });
+    scene.add(jetSkins.group);
     visor.setLook(def);
     const ctx = buildContext();
     applyOverrides(ctx);
@@ -168,9 +185,11 @@ export function createWorldScene({ pipeline, themes, camera }) {
     ships.setLook(def, assets.carEnv);
     vfx.setLook(def);
     visor.setLook(def);
+    if (jetSkins) jetSkins.setLook(def);
     const ctx = buildContext();
     applyOverrides(ctx);
     environment(ctx);
+    applyJetHide();
     compile();
   }
 
@@ -186,6 +205,14 @@ export function createWorldScene({ pipeline, themes, camera }) {
       if (obstacles) { obstacles.setObstacles(defs, skip); showOverrides(); }
     },
     setStudioTime(tau) { studioTime = tau; },
+    /** A jet race's ring and hazard plan and corridor ({ elements: race.jetElements, corridor: race.tk.jet }), or null. */
+    setJetRace(data) {
+      if (!jetSkins) return;
+      jetData = data && data.elements && data.corridor ? data : null;
+      jetSkins.setRace(jetData && jetData.elements, jetData && jetData.corridor);
+      applyJetHide();
+      if (jetData) compile();
+    },
     update(race, view, dt) {
       clock = (clock + dt) % CLOCK_WRAP;
       const tau = race ? race.time : studioTime;
@@ -196,6 +223,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
       if (ships) ships.update(race, view, dt);
       if (trails) trails.update(race, view, dt);
       if (vfx) vfx.update(race, view, dt);
+      if (jetSkins) jetSkins.update(race, view, dt);
       const player = race && race.racers ? race.racers[0] : null;
       if (player && firstPerson && track) pickTarget(race.racers, player, track.length, target);
       else { target.id = -1; target.distance = 0; target.kind = 0; }
@@ -208,7 +236,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     },
     setFirstPerson(on) { firstPerson = !!on; if (ships) ships.setFirstPerson(firstPerson); visor.setVisible(firstPerson); },
     setReducedMotion(on) { reducedMotion = !!on; if (vfx) vfx.setReducedMotion(reducedMotion); visor.setReducedMotion(reducedMotion); },
-    onEvent(e) { if (vfx) vfx.onEvent(e); },
+    onEvent(e) { if (vfx) vfx.onEvent(e); if (jetSkins) jetSkins.onEvent(e); },
     info() {
       const r = pipeline.renderer.info;
       return { geometries: r.memory.geometries, textures: r.memory.textures, programs: r.programs ? r.programs.length : 0, obstaclePartCount: obstacles ? obstacles.parts : 0, landmarkPartCount: landmarks ? landmarks.stats.parts : 0 };
@@ -224,6 +252,9 @@ export function createWorldScene({ pipeline, themes, camera }) {
     get ships() { return ships; },
     get vfx() { return vfx; },
     get visor() { return visor; },
+    get jetSkins() { return jetSkins; },
+    /** Instances hidden by the scenery-in-corridor rule in this jet race. */
+    get jetHidden() { return jetHidden ? jetHidden.count : 0; },
     get target() { return target; },
     get obstacles() { return obstacleDefs; },
     dispose() {
