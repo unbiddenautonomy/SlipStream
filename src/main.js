@@ -9,9 +9,8 @@
 //         speedScale=0.8..1.5 hops=0 reducedMotion=1   (mode, laps, rivals and skill apply to a race from the URL;
 //         the Studio's own choices apply to its races)
 //   quality=low|medium|high                                      render quality for this page (V cycles and stores it)
-//   world=1                                                      the Stage 2 world scene (road, themes, sky); until the cars
-//                                                                arrive with Stage 2 slice 8 the debug scene is the default
-//   debug=1                                                      Stage 1's flat debug scene, bloom off
+//   debug=1                                                      Stage 1's flat debug scene, bloom off (the Stage 2 world
+//                                                                scene is the default)
 // Keys 1 to 4 show the track in another theme's look and 0 returns to its own (world scene; not stored, music unchanged).
 // Settings, best laps and ghosts live in storage.js (04 section 4.3); a URL parameter overrides a stored setting for
 // this page only. Without raceSeed each race takes the next settings.raceCounter, so repeat races vary.
@@ -52,11 +51,13 @@ const camera = new PerspectiveCamera(68, 1, 0.3, 6000);
 
 // The scene (Stage 2 prompt 6.15 item 2): the world scene with the theme manager, or Stage 1's debug scene with the
 // contract's no-op theme hooks. The debug scene's flat colours are not set by luminance, so bloom is off while it draws.
-const useWorld = params.get('world') === '1' && params.get('debug') !== '1';
+const useWorld = params.get('debug') !== '1';
 const themes = useWorld ? createThemeManager({ pipeline }) : null;
 const scene = useWorld ? createWorldScene({ pipeline, themes, camera }) : createDebugScene();
 if (!useWorld) { pipeline.setBloomStrength(0); scene.scene.background = new Color(0x05070d); }
 const cameraRig = createCameraRig(camera);
+/** 6.15 item 7: the world scene hides the player's car in first person (the Studio's orbit camera never is). */
+const applyFirstPerson = () => scene.setFirstPerson?.(state.app !== 'studio' && cameraRig.mode === 'FIRST_PERSON');
 
 // In the Studio the preview is centred in the space right of the 340 px panel and above the stats strip.
 const STUDIO_PANEL = 340, STUDIO_STRIP = 90;
@@ -165,6 +166,7 @@ function raceOptions(kind) {
 }
 const urlCam = params.get('cam') === 'fp' ? 'FIRST_PERSON' : params.get('cam') === 'chase' ? 'CHASE' : null;
 let cameraMode = urlCam || (settings.cameraMode === 'FIRST_PERSON' ? 'FIRST_PERSON' : 'CHASE');
+scene.setReducedMotion?.(params.get('reducedMotion') === '1' || settings.reducedMotion);
 cameraRig.setReducedMotion(params.get('reducedMotion') === '1' || settings.reducedMotion);
 /** Geometries, textures and programs for the debug overlay (the scene's own count when it has one). */
 function sceneInfo() {
@@ -272,6 +274,7 @@ function startRace(kind = state.raceKind) {
   infoLine.classList.add('hidden');
   input.clearEdges();
   state.app = 'race';
+  applyFirstPerson();
 }
 
 /** Back to the Studio with the same recipe and refreshed best-lap text (04 section 4.4, "Return from a race"). */
@@ -283,6 +286,7 @@ function toStudio() {
   if (state.track) { scene.setObstacles(state.track.obstacles); scene.setFogScale?.(0.35); cameraRig.setMode('ORBIT'); cameraRig.setOrbitTrack(state.track); }
   input.clearEdges();
   state.app = 'studio';
+  applyFirstPerson();
   studio.open(state.recipe);
 }
 
@@ -385,6 +389,7 @@ function uiActions() {
       cameraMode = cameraRig.mode === 'CHASE' ? 'FIRST_PERSON' : 'CHASE';
       settings.cameraMode = cameraMode; saveSettings(settings);
       cameraRig.setMode(cameraMode); cameraRig.snap(view);
+      applyFirstPerson();
     }
     if (a('pause')) pause();
     a('menuUp'); a('menuDown'); a('menuOk'); a('menuBack'); a('enter'); a('restart');

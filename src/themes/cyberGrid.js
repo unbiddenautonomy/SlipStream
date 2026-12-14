@@ -21,4 +21,10 @@ export default Object.freeze({
     panel({ pos: [35, 8, -14], size: [1, 10, 24], color: 0xff3df2, power: 4 }),
   ]),
   signColor: 0xffd23f, landmarkGlow: 0xff3df2,
+  // macro scenery (6.9): planScenery's kit. radius covers propBound(PROP_SHAPES[id]()) by at most 0.02
+  scenery: Object.freeze({ seed: 101, fill: 0.60, body: Object.freeze({ color: 0x141a2a, metalness: 0.6, roughness: 0.45 }), props: Object.freeze([
+    Object.freeze({ id: 'tower', weight: 3, radius: 2.14, sMin: 25, sMax: 70, yMin: -260, yMax: -60, glow: 0x22e0ff }),
+    Object.freeze({ id: 'slab', weight: 2, radius: 1.84, sMin: 30, sMax: 80, yMin: -200, yMax: -40, glow: 0xff3df2 }),
+    Object.freeze({ id: 'antenna', weight: 1, radius: 3.13, sMin: 20, sMax: 50, yMin: -120, yMax: 40, glow: 0xff3355 }),
+  ]) }),
 });
