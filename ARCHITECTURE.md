@@ -174,7 +174,7 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 
 ### Stage 3 — Garage and aero lab
 
-Layer order: `contracts ← engine ← tracks ← render ← garage ← main`, with `ui` beside `render`. `src/garage/` may import `contracts.js`, `engine/prng.js`, `engine/tuning.js`, `render/glow.js` and three; nothing under `engine/`, `tracks/`, `render/`, `themes/` or `ui/` imports `garage/`: cars reach the race through `hooks.parts`. In place after pull request A (the garage screen, the lab and the cars in the race follow in B and C):
+Layer order: `contracts ← engine ← tracks ← render ← garage ← main`, with `ui` beside `render`. `src/garage/` may import `contracts.js`, `engine/prng.js`, `engine/tuning.js`, `render/glow.js` and three; nothing under `engine/`, `tracks/`, `render/`, `themes/` or `ui/` imports `garage/`: cars reach the race through `hooks.parts`. In place after pull request B (the garage screen and the lab follow in C):
 
 | File | Responsibility |
 |---|---|
@@ -185,12 +185,17 @@ Layer order: `contracts ← engine ← tracks ← render ← garage ← main`, w
 | `src/garage/carGeo.js`, `carMaterial.js`, `carVisuals.js` | Geometry helpers; the one bloom-guarded car material (paint and lamps by uniform, `CAR_GLOW`); the twelve parts as geometry (`ENV`, `QUALITY`, `REACTOR_ZONE`). three, no DOM. |
 | `src/garage/carAssembler.js` | `RIG`, `createCarKit` (every car geometry, built once per part and detail level, and the recycled car materials), `buildCarModel` (a `ShipModel` that owns only its scene nodes). three, no DOM. |
 | `src/garage/garageHooks.js` | `createGarageHooks`: the `PartLoadoutHooks` implementation, the fitted build under `STORAGE_KEYS.garage`, the two kits; `kitLevel`. |
-| `src/render/carEnv.js` | `CAR_ENV`, `carEnvPanels(theme)`: the three neutral light panels the cars reflect in a race. |
+| `src/render/carEnv.js` | `CAR_ENV`, `carEnvPanels(theme)`: the three neutral light panels the cars reflect in a race. `themes.assets(id).carEnv` is the cars' own capture of each look (the look's sky and panels plus these three); the world scene hands it to the rig at load and at a look change. |
+| `src/render/carTrails.js` | `TRAIL`, `createCarTrails({ parent, ships })`: two thin ribbons per racer (ids 0 to 7, never the ghost) from a garage model's trail anchors, in its palette colour at level 0.30, while it is on the road at 30 m/s or more, in play and drifting at tier 1, boosting or in Overdrive. One ribbon pool of its own. |
 | `scripts/lib/garageChecks.mjs`, `carChecks.mjs` | The `garage` and `balance` checks; the `cars` check (all 81 builds as geometry at both detail levels, and their streamlines). |
 
 - **The kit owns geometry and materials.** A model never builds, clones or disposes a geometry; it takes its materials from the kit and hands them back on `dispose()`, so showing another build links no shader program.
 - **Identity.** With the seven optional spec fields at 1 and no `rivalSpecs`, `loadouts` or `designTopSpeed`, every car computes what it computed before Stage 3. `validate` holds four physics fingerprints as hard limits per Node major (`laps` `0xb6503688`, `race-speed` `0xc1fa889b`, `race-combat` `0x15d02e75`, `race-fast` `0xf981d37b` on Node 22 and 24), recorded before the engine edits.
 - **The engine's ghost record** gains an optional `loadout` (not a contract type); a stored ghost carries it back as `race.ghost.loadout`.
+- **Race start.** `main.js` makes one `createGarageHooks({ storage, isUnlocked })` per session and passes `parts: garage.hooks` to `createStageHooks`. `raceConfigFor(track, hooks, raceOpts, raceSeed)` builds every `RaceConfig`: the fitted build, `rivalLoadouts` for the track seed and race seed (the same race has the same grid), their specs and one `designTopSpeed` (the fastest build's top speed). With stock hooks it builds the Stage 1 race.
+- **Detail levels** (`kitLevel`): HIGH every car from the high kit; MEDIUM the player high, rivals and the ghost low; LOW every car low. The rig takes the level when a track loads.
+- **Art check part 5** (`cars`): the grid of `gridRace(seed)` under every look; nothing above the bloom threshold with every emitter off, the glow budget with them on, and memory and the program list unchanged over grid changes.
+- **Build.** `vite.config.js` puts three.js in a chunk of its own, which keeps the game's chunk under the 900 kB warning limit.
 
 ### Stage 4 — Jet flight
 `src/engine/jetPhysics.js`, `src/render/jetRig.js`, `src/engine/jetElements.js`, `src/tracks/jetCourses.js`.
@@ -207,7 +212,7 @@ Layer order: `contracts ← engine ← tracks ← render ← garage ← main`, w
 | `RaceEvent` stream | `race.events` | Stage 2 VFX (in use: `scene.onEvent` → `combatVfx`), Stage 5 progression |
 | `race.obstacles`, `race.projectiles`, `obstacles.blockedIntervals` | the active obstacle set and live projectiles of a race | Stage 2 skins and combat VFX (in use: `scene.setObstacles(race.obstacles)`; `obstaclePose.obstacleParts` poses from `blockedIntervals`) |
 | `race.designSpeed` (`speedScale ×` fastest `topSpeed`) | obstacle rows thin automatically for faster cars | Stage 3 parts, Stage 4 |
-| `PartLoadoutHooks.resolveVehicleSpec` | called by `main.js` before a race | Stage 3 |
+| `PartLoadoutHooks.resolveVehicleSpec` | called by `main.js` before a race | Stage 3 (in use: `raceConfigFor`, with `rivalLoadouts` and `fastestTopSpeed`) |
 | Vehicle solver registry keyed by `vehicleType` | `race.registerSolver` (`car` registered in Stage 1) | Stage 4 registers `jet` |
 | `ProgressionHooks` | called by `main.js` from the event drain and by `trackStudio.js` on Approve; the engine never calls a hook | Stage 5 |
 | `TrackRecipe` + `GRAMMAR_VERSION` | deterministic rebuild from a few bytes | Stage 5 share codec, daily seed |
@@ -215,9 +220,9 @@ Layer order: `contracts ← engine ← tracks ← render ← garage ← main`, w
 | `PartLoadoutHooks.createShipModel(request)` → `ShipModel` (`null` or missing: the stock car) | the ship rig talks only to the `ShipModel` shape (in use: `shipRig.js`; `ShipCue` per frame, `model.update` replaces the rig's animation) | Stage 3 liveries and parts, Stage 4 jets (`request.vehicleType`) |
 | `ThemeHooks.skinObstacle(def, ctx)`, `buildAnchor(anchor, ctx)` returning an `Object3D` | replaces the kit's parts for one obstacle (skip set) or anchor (landmark rebuild) | Stage 3 and 5 themed sets |
 | `ThemeDef.scenery` (a kit of three props) and `PROP_SHAPES` | macro scenery | new themes |
-| `pipeline.makeEnvironment(envScene, sigma)`, `themes.assets(id).env` | reflection captures | Stage 3 showroom |
+| `pipeline.makeEnvironment(envScene, sigma)`, `themes.assets(id).env` | reflection captures | Stage 3 showroom (in use: `assets(id).carEnv`, the cars' capture in a race) |
 | `glowColor`, `glowGain`, `bloomGuard`; the pure generators of `proceduralTextures.js` take a `style` object | glow palettes and livery textures | Stage 3 |
-| `createRibbonPool({ parent, count, points, width })` | fading ribbons in one mesh | Stage 3 car trails |
+| `createRibbonPool({ parent, count, points, width })` | fading ribbons in one mesh | Stage 3 car trails (in use: `carTrails.js`) |
 | `createCockpitVisor({ camera, scene, layout })` with `CAR_VISOR` | every size and position comes from the layout | Stage 4 jet canopy |
 | `pipeline.setBloomStrength`, `getBloomStrength`; a frame can be read from the canvas in the task of `pipeline.render` | photo mode | Stage 5 |
 | `main.setLook(themeId)` asks `hooks.progression.isUnlocked('theme', id)` | the one place a look changes | Stage 5 unlockable themes |
