@@ -30,6 +30,7 @@ import { storage, loadSettings, saveSettings, loadBest, recordBest } from './eng
 import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
 import { createAudio } from './engine/audio.js';
 import { createGarageHooks } from './garage/garageHooks.js';
+import { createAeroLabScene } from './garage/aeroLabScene.js';
 import { createDebugScene } from './render/debugScene.js';
 import { createWorldScene } from './render/worldScene.js';
 import { createPipeline } from './render/pipeline.js';
@@ -147,6 +148,45 @@ const studio = createTrackStudio(ui, {
   race: () => startRace('studio'),
   onApproved: (recipe) => { if (state.hooks) state.hooks.progression.onTrackApproved(recipe); },
   onSound: () => applySound(),
+  garage: () => openGarage(),
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The garage (Stage 3 prompt 6.15): its own scene, drawn instead of the world while state.app is 'garage'
+// ---------------------------------------------------------------------------------------------------------------
+let garageReturn = false, garageClock = 0;
+
+function ensureGarageView() {
+  if (state.garageView) return state.garageView;
+  const base = createVehicleSpec();
+  const lab = createAeroLabScene({ pipeline, kit: garage.kit('high'), reflect: pipeline.quality !== 'LOW', base });
+  lab.setReducedMotion(params.get('reducedMotion') === '1' || settings.reducedMotion);
+  return (state.garageView = { scene: lab, ui: null, compiled: false });
+}
+function openGarage() {
+  if (state.app !== 'studio') return;
+  const v = ensureGarageView(), fitted = garage.getLoadout();
+  v.scene.setMode('off'); v.scene.show(fitted);
+  studio.close(); infoLine.classList.add('hidden');
+  v.scene.setFrame({ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }, window.innerWidth, window.innerHeight);
+  if (!v.compiled) { pipeline.compile(v.scene.scene, v.scene.camera); v.compiled = true; }
+  input.clearEdges();
+  state.app = 'garage';
+}
+function hideGarage() {}
+function closeGarage() {
+  if (state.app !== 'garage') return;
+  hideGarage(); input.clearEdges();
+  state.app = 'studio'; infoLine.classList.remove('hidden'); studio.open(state.recipe);
+}
+function disposeGarageView() {
+  const v = state.garageView;
+  if (v) { v.scene.dispose(); state.garageView = null; }
+}
+// after the first resize listener, which has already resized the pipeline
+window.addEventListener('resize', () => {
+  const v = state.garageView;
+  if (state.app === 'garage' && v) v.scene.setFrame({ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }, window.innerWidth, window.innerHeight);
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -314,7 +354,7 @@ function toStudio() {
   input.clearEdges();
   state.app = 'studio';
   applyFirstPerson();
-  studio.open(state.recipe);
+  if (garageReturn) { garageReturn = false; openGarage(); } else studio.open(state.recipe);
 }
 
 function pause() {
@@ -387,25 +427,36 @@ function setLook(id) {
 /** UI actions, polled once per rendered frame. Menus own their presses: no camera or ghost toggles while one is open. */
 function uiActions() {
   const a = (name) => input.consumeAction(name);
+  const inGarage = state.app === 'garage';
   if (a('debugOverlay')) {
     const on = !hud.isShown('debug');
     if (on) hud.show('debug'); else hud.hide('debug');
     scene.setDebugVisible?.(on);
   }
-  for (let n = 1; n <= THEME_IDS.length; n++) if (a('theme' + n)) setLook(THEME_IDS[n - 1]);
-  if (a('themeReset')) setLook(null);
+  // the look and quality edges are consumed in the garage too, and then do nothing there (the world is not on screen)
+  for (let n = 1; n <= THEME_IDS.length; n++) if (a('theme' + n) && !inGarage) setLook(THEME_IDS[n - 1]);
+  if (a('themeReset') && !inGarage) setLook(null);
   if (a('mute')) { toggleSetting('muted', 'MUTED', 'SOUND ON'); audio.setMuted(settings.muted); }
   if (a('musicToggle')) { toggleSetting('music', 'MUSIC ON', 'MUSIC OFF'); audio.setMusic(settings.music); }
-  if (a('qualityCycle')) {
+  if (a('qualityCycle') && !inGarage) {
     const level = nextQuality(pipeline.quality);
     pipeline.setQuality(level);
     if (themes) themes.setQuality(pipeline.profile);
     scene.setQuality?.(pipeline.profile);
     hud.toast('QUALITY: ' + level);
     if (!params.has('quality')) { settings.quality = level; saveSettings(settings); }
+    disposeGarageView();                             // the next open builds the view with or without the floor mirror
+  }
+  const garageKey = a('garage');
+  if (inGarage) {
+    const back = [a('pause'), a('menuBack')].some(Boolean) || garageKey;
+    for (const n of ['camera', 'ghostToggle', 'menuUp', 'menuDown', 'menuOk', 'enter', 'restart']) a(n);
+    if (back) closeGarage();
+    return;
   }
   if (state.app === 'studio') {
     a('camera'); a('ghostToggle'); a('pause'); a('menuUp'); a('menuDown'); a('menuOk'); a('menuBack'); a('restart');
+    if (garageKey) { openGarage(); return; }
     if (a('enter')) studio.raceShortcut();          // Enter outside the panel: RACE
     return;
   }
@@ -488,6 +539,13 @@ renderer.setAnimationLoop((now) => {
   input.pollGamepad();
   watchPad();
   uiActions();
+  if (state.app === 'garage') {
+    const v = state.garageView;
+    garageClock = (garageClock + dtReal) % 3600;
+    v.scene.update(dtReal, garageClock);
+    pipeline.render(v.scene.scene, v.scene.camera, dtReal);
+    return;
+  }
   const race = state.race;
   if (state.app === 'race' && race) {
     loop.acc += dtReal;
