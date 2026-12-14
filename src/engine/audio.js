@@ -237,6 +237,8 @@ export function createAudio(options = {}) {
     /** Read-only, for tests and the debug overlay. */
     get nodes() { return n; },
     get music() { return music; },
+    /** The current race's song (06 section 6.9), or null. */
+    get song() { return song; },
     get context() { return ctx; },
   };
 }
