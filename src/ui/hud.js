@@ -14,7 +14,7 @@
 // menu, and the toasts ring, deflect and wreck:corridor.
 // Stage 5 (prompt 8.3, 8.4): setMedals(times) shows, in a standard race, the next medal time above this race's best lap
 // under the lap timer, and a short line at the end of a lap that earns a better medal; the results screen shows the award
-// of metaGame.lastSummary() (awardView.js).
+// of metaGame.lastSummary() (awardView.js). setConcealed(on) hides the race HUD for Photo Mode without resetting it.
 import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
 import { JE } from '../engine/jetElements.js';
@@ -445,6 +445,8 @@ export function createHud(root, handlers = {}) {
     /** Stage 5: the four medal times of a standard race ([bronze, silver, gold, ace], s), or null to show none. */
     setMedals(times) { medalTimes = times; medalEl.classList.toggle('hidden', !times); },
     isShown: (name) => shown.has(name),
+    /** Stage 5 Photo Mode: hide the race HUD (true) or show it again (false) without resetting it, as show('race') does. */
+    setConcealed(on) { hud.classList.toggle('concealed', !!on); },
     menuSize: { pause: PAUSE_ITEMS.length, results: RESULT_ITEMS.length },
   };
 }
