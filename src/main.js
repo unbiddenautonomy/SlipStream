@@ -634,5 +634,7 @@ if (params.has('artcheck') && useWorld) {
       return { race, view: { track: state.track, racers: race.racers.map((r) => poseOf(r, newPose())), ghost: null, hidePlayer: false, alpha: 1 } };
     },
     garage,                                    // the object of createGarageHooks
+    garageView: () => ensureGarageView(),
+    dropGarageView: () => disposeGarageView(),
   }));
 }
