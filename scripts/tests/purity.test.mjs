@@ -103,7 +103,7 @@ export function scanEngine(name, src) {
   // imports are checked on the raw text (the specifier is a string literal)
   for (const m of src.matchAll(/\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)|\bimport\s*['"]([^'"]+)['"]/g)) {
     const spec = m[1] || m[2] || m[3];
-    if (/(^|\/)(render|ui)\//.test(spec) || /(^|\/)main\.js$/.test(spec)) hits.push(`${name} imports ${spec}`);
+    if (/(^|\/)(render|ui|themes|dev)\//.test(spec) || /(^|\/)main\.js$/.test(spec)) hits.push(`${name} imports ${spec}`);
   }
   return hits;
 }
@@ -116,12 +116,29 @@ test('purity: engine self-check', () => {
   assert.equal(scanEngine('s', 'const w = window;').length, 0);
   assert.equal(scanEngine('s', "import { x } from '../render/debugScene.js';").length, 1);
   assert.equal(scanEngine('s', "import { x } from './prng.js';").length, 0);
+  assert.equal(scanEngine('s', "import { x } from '../themes/cyberGrid.js';").length, 1);
+  assert.equal(scanEngine('s', "import { x } from '../dev/artCheck.js';").length, 1);
 });
 
 test('purity: engine, tracks and contracts are free of clocks, randomness, DOM and upward imports', () => {
   const files = [...listJs(path.join(ROOT, 'src/engine')), ...listJs(path.join(ROOT, 'src/tracks')), path.join(ROOT, 'src/contracts.js')];
   let hits = [];
   for (const f of files) hits = hits.concat(scanEngine(path.relative(ROOT, f), fs.readFileSync(f, 'utf8')));
+  assert.deepEqual(hits, []);
+});
+
+// Stage 2 (prompt 8.2): the pure render modules use no DOM, clock or randomness (scanned like the engine), and nothing
+// under src/render or src/themes calls Math.random. The list grows with the slices that add pure modules.
+export const PURE_RENDER_FILES = ['src/render/quality.js', 'src/render/glow.js', 'src/render/roadProfile.js'];
+
+test('purity: pure render modules are free of DOM, clocks and randomness; render and themes never call Math.random', () => {
+  let hits = [];
+  for (const f of PURE_RENDER_FILES) hits = hits.concat(scanEngine(f, fs.readFileSync(path.join(ROOT, f), 'utf8')));
+  for (const f of [...listJs(path.join(ROOT, 'src/render')), ...listJs(path.join(ROOT, 'src/themes'))]) {
+    stripCommentsAndStrings(fs.readFileSync(f, 'utf8')).split('\n').forEach((line, k) => {
+      if (/\bMath\s*\.\s*random\b/.test(line)) hits.push(`${path.relative(ROOT, f)}:${k + 1} Math.random`);
+    });
+  }
   assert.deepEqual(hits, []);
 });
 
@@ -140,6 +157,20 @@ test('purity: no asset files referenced from src/ or index.html', () => {
   assert.deepEqual(hits, []);
   assert.ok(ASSET_RE.test("const m = 'car.glb';"));
   assert.ok(!ASSET_RE.test("const m = 'car.glbx';"));
+});
+
+test('purity: no media file under src/ or public/, and no data:image in any source file', () => {
+  const hits = [];
+  for (const dir of ['src', 'public']) {
+    const root = path.join(ROOT, dir);
+    if (!fs.existsSync(root)) continue;
+    for (const e of fs.readdirSync(root, { recursive: true })) {
+      if (new RegExp(`\\.(${ASSET_EXT.join('|')})$`, 'i').test(e)) hits.push(`${dir}/${e}`);
+    }
+  }
+  const sources = [...listJs(path.join(ROOT, 'src')), ...listJs(path.join(ROOT, 'scripts')), path.join(ROOT, 'index.html')];
+  for (const f of sources) if (/data:image/.test(fs.readFileSync(f, 'utf8')) && !f.endsWith('purity.test.mjs')) hits.push(`${path.relative(ROOT, f)} contains data:image`);
+  assert.deepEqual(hits, []);
 });
 
 test('purity: package.json lists only three and vite', () => {

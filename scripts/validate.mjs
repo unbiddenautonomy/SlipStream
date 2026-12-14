@@ -2,7 +2,7 @@
 //
 //   node scripts/validate.mjs                    every check that exists so far, default sample
 //   node scripts/validate.mjs --only=golden,laps only the named checks
-//   node scripts/validate.mjs --full             races on all 120 tracks instead of every 4th
+//   node scripts/validate.mjs --full             races and the road check on all 120 tracks instead of every 4th
 //   node scripts/validate.mjs --accept           also the 480-recipe generator acceptance run
 //   node scripts/validate.mjs --verbose          per-track lines
 //   node scripts/validate.mjs --only=race-fast --speedScale=1.5
@@ -18,6 +18,7 @@ import { buildTrack } from '../src/engine/trackGrammar.js';
 import { padHash, obstacleHash, validateFairness, prepRows, activeObstacles, nextRowAfter, rowAfter, MIN_SPACING, O } from '../src/engine/obstacles.js';
 import { runLap } from '../src/engine/lapSim.js';
 import { runRace, sumRaces } from './lib/raceHarness.mjs';
+import { createRoadAccumulator, measureTrack, ROAD_TYPES } from './lib/roadMeasure.mjs';
 import { surfaceSteps } from './lib/synthTracks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -97,6 +98,18 @@ export const LIMITS = Object.freeze({
     winnerLap: [54, 68],        // soft, s
   },
   determinism: { tracks: [0, 60], raceSeed: 1, modes: ['speed', 'combat'] },   // hard: same seeds same hash, raceSeed + 1 another
+  road: {                       // Stage 2 prompt 8.3; every limit hard, totals report. Every 4th track, all with --full.
+    sampleEvery: 4,
+    nonFinite: 0,
+    conform: 0.001,             // m, deck vertex against the surface point it models (reference 0.000136)
+    residual: 0.04,             // m, inside the deck triangles against surface + visualOffset (reference 0.0268 worst, open)
+    badNormal: 0, badWinding: 0, badIndex: 0, openEdges: 0, hullCross: 0,
+    hullClear: 0.3,             // m (reference 0.461)
+    capAreaErr: 1e-9,
+    rings: 2400,                // per track (reference max 2246, mean 1846)
+    tris: { deck: 60000, trim: 56000, canopy: 18000, median: 6200 },   // per track (reference 53592, 49300, 15936, 5520)
+    voOpen: [-0.12, 0], voHalfpipe: 0.145, voTunnel: 0.105,          // m (reference -0.12 .. 0, 0.1411, 0.1011); split exactly 0
+  },
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -513,6 +526,59 @@ register('determinism', () => {
       metric('raceSeed + 1 gives another raceHash', `${differ} of ${n}`, differ === n, `${n} of ${n}`, 'hard'),
     ],
     lines,
+  };
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// road: the road mesh mathematics (Stage 2 prompt 8.3; ports reference run-road.mjs, run-closed.mjs, run-cell.mjs)
+// ---------------------------------------------------------------------------------------------------------------
+register('road', () => {
+  const R = LIMITS.road, acc = createRoadAccumulator();
+  catalogTracks().forEach(({ recipe, track: tr }, k) => {
+    if (!ctx.flags.full && k % R.sampleEvery !== 0) return;
+    if (tr.error) { acc.nan++; acc.lines.push(`${recipe.id}: build failed`); return; }
+    measureTrack(recipe.id, tr, acc);
+  });
+  const n = Math.max(1, acc.tracks), f4 = (v) => v.toFixed(4);
+  const residMax = Math.max(0, ...Object.values(acc.resid));
+  const residText = ['open', 'switch', 'split', 'halfpipe', 'tunnel'].filter((key) => key in acc.resid).map((key) => `${key} ${f4(acc.resid[key])}`).join(', ');
+  const vo = acc.vo, has = (key) => vo[key][0] <= vo[key][1];
+  const voSplit = has('split') ? Math.max(Math.abs(vo.split[0]), Math.abs(vo.split[1])) : 0;
+  // halfpipe and tunnel: the limit holds for visualOffset and for the drawn deck's measured height above the surface
+  // (run-cell's raw deviation, which is what the reference column 0.1411 / 0.1011 reports)
+  const up = (key) => Math.max(has(key) ? vo[key][1] : 0, acc.raw[key] ?? 0);
+  const voOk = (!has('open') || (vo.open[0] >= R.voOpen[0] - 1e-12 && vo.open[1] <= R.voOpen[1]))
+    && voSplit === 0 && up('halfpipe') <= R.voHalfpipe && up('tunnel') <= R.voTunnel;
+  const voText = ROAD_TYPES.filter(has).map((key) => `${key} ${f4(vo[key][0])} … ${f4(vo[key][1])}`).join(', ') +
+    `; deck above surface: halfpipe ${f4(acc.raw.halfpipe ?? 0)}, tunnel ${f4(acc.raw.tunnel ?? 0)}`;
+  for (const [key, where] of Object.entries(acc.residWorst)) acc.lines.push(`worst residual ${key}: ${where}`);
+  const T = acc.tris, TL = R.tris;
+  return {
+    summary: `${acc.tracks} tracks: rings max ${acc.rings.max} mean ${Math.round(acc.rings.sum / n)}, conformance ${acc.maxConform.toExponential(2)} m, ` +
+      `residual ${f4(residMax)} m, ${acc.openEdges} open hull edges, ${acc.lips} lips for ${acc.gaps} gaps`,
+    metrics: [
+      metric('non-finite numbers in rings and buffers', acc.nan, acc.nan === R.nonFinite, R.nonFinite, 'hard', '0'),
+      metric('deck conformance (m)', acc.maxConform, acc.maxConform <= R.conform, `<= ${R.conform}`, 'hard', '0.000136'),
+      metric(`residual in the deck triangles (m): ${residText}`, residMax, residMax <= R.residual, `<= ${R.residual}`, 'hard', 'open 0.0268, switch 0.0139, split 0.0064, halfpipe 0.0233, tunnel 0.0195'),
+      metric('normals of deck, trim, median, caps off unit length', acc.badNormal, acc.badNormal === R.badNormal, R.badNormal, 'hard', '0'),
+      metric('triangles whose face normal opposes their vertex normals', acc.badWinding, acc.badWinding === R.badWinding, R.badWinding, 'hard', '0'),
+      metric('indices out of range', acc.badIndex, acc.badIndex === R.badIndex, R.badIndex, 'hard', '0'),
+      metric(`hull edges not shared by exactly two triangles (worst ${acc.openWorstId || '-'})`, acc.openEdges, acc.openEdges === R.openEdges, R.openEdges, 'hard', '0'),
+      metric('hull crossing the deck in a ring plane', acc.hullCross, acc.hullCross === R.hullCross, R.hullCross, 'hard', '0'),
+      metric('smallest hull clearance from the deck (m)', acc.hullMinClear, acc.hullMinClear >= R.hullClear, `>= ${R.hullClear}`, 'hard', '0.461'),
+      metric(`gap caps: tracks without 2 lips per gap (${acc.lips} lips, ${acc.gaps} gaps)`, acc.lipsBad, acc.lipsBad === 0, 0, 'hard', '168 lips for 84 gaps'),
+      metric('gap cap area against outline area (relative)', acc.capAreaErr, acc.capAreaErr <= R.capAreaErr, `<= ${R.capAreaErr}`, 'hard', '1.1e-16'),
+      metric(`rings per track, max (mean ${Math.round(acc.rings.sum / n)})`, acc.rings.max, acc.rings.max <= R.rings, `<= ${R.rings}`, 'hard', 'max 2246, mean 1846'),
+      metric('deck triangles per track, max', T.deck, T.deck <= TL.deck, `<= ${TL.deck}`, 'hard', '53592'),
+      metric('trim triangles per track, max', T.trim, T.trim <= TL.trim, `<= ${TL.trim}`, 'hard', '49300'),
+      metric('canopy triangles per track, max', T.canopy, T.canopy <= TL.canopy, `<= ${TL.canopy}`, 'hard', '15936'),
+      metric('median triangles per track, max', T.median, T.median <= TL.median, `<= ${TL.median}`, 'hard', '5520'),
+      metric(`visualOffset (m): ${voText}`, voOk ? 'in range' : 'OUT', voOk, 'open [-0.12, 0], split 0, halfpipe <= 0.145, tunnel <= 0.105', 'hard', '-0.12 … 0; 0; 0.1411; 0.1011'),
+      metric('fork cap triangles (total)', acc.forkCaps, true, '', 'report', '190 on 120'),
+      metric('canopy runs (total)', acc.canopyRuns, true, '', 'report', '30 on 120'),
+      metric('build ms per track: rings + buffers', `${(acc.msRings / n).toFixed(1)} + ${(acc.msBuffers / n).toFixed(1)}`, true, '', 'report', '3.1 + 10.5'),
+    ],
+    lines: acc.lines,
   };
 });
 
