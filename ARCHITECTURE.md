@@ -90,7 +90,7 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 | `src/render/cameraRig.js` | `CHASE` and `FIRST_PERSON` cameras, dynamic FOV, landing thump, shake, and an internal `ORBIT` mode for the Studio preview. |
 | `src/render/debugScene.js` | Flat-shaded road, rails, pads, obstacles, anchors, cars, ghost, projectiles. |
 | `src/dev/verifyCatalog.js` | The golden check inside the browser (`?verify=1`), loaded only on request. |
-| `scripts/validate.mjs` | Headless checks: the golden fixture, frame invariants, row thinning, an AI lap on all 120 tracks, 8-car races in both modes and at speed scale 1.25, determinism in both modes, and Stage 2's `road` check (ring table, deck conformance, in-triangle residual, watertight hull, caps, counts) and `art` check (obstacle poses against the engine's blocked intervals, obstacle paint, landmark bases and counts, board frames and counts, the scenery rank rule and clearance); `--full` races and checks the road on all 120 tracks and runs the scenery with all four kits, `--accept` adds the 480-recipe generator acceptance run. |
+| `scripts/validate.mjs` | Headless checks: the golden fixture, frame invariants, row thinning, an AI lap on all 120 tracks, 8-car races in both modes and at speed scale 1.25, determinism in both modes, and Stage 2's `road` check (ring table, deck conformance, in-triangle residual, watertight hull, caps, counts) and `art` check (obstacle poses against the engine's blocked intervals, obstacle paint, landmark bases and counts, board frames and counts, the scenery rank rule and clearance); `--full` races and checks the road on all 120 tracks and runs the scenery with all four kits, `--accept` adds the 480-recipe generator acceptance run. Stage 3 adds `garage` (the part table, rival grids, a lap of every build on four tracks), `cars` (all 81 builds as geometry at both detail levels, and their streamlines) and, with `--balance`, `balance` (3,240 time trials and 360 pack races of the 81 builds), and holds the four physics fingerprints. |
 | `scripts/curate.mjs` | `npm run curate`: checks every slot replaced through `CURATED_OVERRIDES`; with `--write` rewrites those fixture entries. |
 | `scripts/golden/catalog.v1.json` | The golden fixture. Changes only with a `GRAMMAR_VERSION` bump or through `npm run curate -- --write`. |
 | `scripts/lib/*.mjs` | Synthetic test tracks (`synthTracks`), the headless race runner (`raceHarness`) and a recording fake `AudioContext` (`fakeAudio`) for the audio and music tests. |
@@ -173,7 +173,24 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 - **Frame**: `scene.onEvent` joins the event drain, `view.alpha` carries the interpolation factor, and `pipeline.render(scene.scene, camera, dt)` replaces `renderer.render`.
 
 ### Stage 3 — Garage and aero lab
-`src/garage/carParts.js`, `carAssembler.js`, `aeroLabScene.js`, `garageUi.js`.
+
+Layer order: `contracts ← engine ← tracks ← render ← garage ← main`, with `ui` beside `render`. `src/garage/` may import `contracts.js`, `engine/prng.js`, `engine/tuning.js`, `render/glow.js` and three; nothing under `engine/`, `tracks/`, `render/`, `themes/` or `ui/` imports `garage/`: cars reach the race through `hooks.parts`. In place after pull request A (the garage screen, the lab and the cars in the race follow in B and C):
+
+| File | Responsibility |
+|---|---|
+| `src/garage/carParts.js` | `SLOTS`, `PARTS` (twelve parts, four slots, 81 builds and what each part does to a `VehicleSpec`), `DEFAULT_PARTS`, `AERO_BALANCE`, `resolveSpec`, `allBuilds`, `fastestTopSpeed`. Pure. The only home of part numbers. |
+| `src/garage/loadouts.js` | Eight paints, six glow palettes, `DEFAULT_LOADOUT`, `STARTER`, `sanitizeLoadout`, the stored form, `rivalLoadouts` (deterministic rival grids). Pure. |
+| `src/garage/garageStats.js` | Ten stats computed from a spec with the solver's own constants, bars, `compareStats`, `traits`, `partEffects`, `PART_TEXT`. Pure. |
+| `src/garage/aeroFlow.js` | The wind tunnel and drift test numbers: seeds, silhouette, streamlines, forces, tyre temperatures. Pure. |
+| `src/garage/carGeo.js`, `carMaterial.js`, `carVisuals.js` | Geometry helpers; the one bloom-guarded car material (paint and lamps by uniform, `CAR_GLOW`); the twelve parts as geometry (`ENV`, `QUALITY`, `REACTOR_ZONE`). three, no DOM. |
+| `src/garage/carAssembler.js` | `RIG`, `createCarKit` (every car geometry, built once per part and detail level, and the recycled car materials), `buildCarModel` (a `ShipModel` that owns only its scene nodes). three, no DOM. |
+| `src/garage/garageHooks.js` | `createGarageHooks`: the `PartLoadoutHooks` implementation, the fitted build under `STORAGE_KEYS.garage`, the two kits; `kitLevel`. |
+| `src/render/carEnv.js` | `CAR_ENV`, `carEnvPanels(theme)`: the three neutral light panels the cars reflect in a race. |
+| `scripts/lib/garageChecks.mjs`, `carChecks.mjs` | The `garage` and `balance` checks; the `cars` check (all 81 builds as geometry at both detail levels, and their streamlines). |
+
+- **The kit owns geometry and materials.** A model never builds, clones or disposes a geometry; it takes its materials from the kit and hands them back on `dispose()`, so showing another build links no shader program.
+- **Identity.** With the seven optional spec fields at 1 and no `rivalSpecs`, `loadouts` or `designTopSpeed`, every car computes what it computed before Stage 3. `validate` holds four physics fingerprints as hard limits per Node major (`laps` `0xb6503688`, `race-speed` `0xc1fa889b`, `race-combat` `0x15d02e75`, `race-fast` `0xf981d37b` on Node 22 and 24), recorded before the engine edits.
+- **The engine's ghost record** gains an optional `loadout` (not a contract type); a stored ghost carries it back as `race.ghost.loadout`.
 
 ### Stage 4 — Jet flight
 `src/engine/jetPhysics.js`, `src/render/jetRig.js`, `src/engine/jetElements.js`, `src/tracks/jetCourses.js`.
@@ -232,4 +249,5 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 |---|---|
 | 1 (Stage 1 foundation) | `ChunkInstance.role`; `TrackDef.geometryHash`, `attrHash`, `stats`; `RaceConfig.raceSeed`; event details (`wreck` `manual`, `jump_land` `perfect`, `hit` value, `near_miss` detail, `slipstream` `otherId`). |
 | 2 (Stage 1, the eight adopted improvements) | `TrackDef.exactHash`; `RaceConfig.crestHops`; `RACE_EVENTS.PROJECTILE_BLOCK` (31st member); event details `jump_launch` `crest` and `jump_land` `hop`; `GAMEPAD_MAP`; `KEYMAP.musicToggle`; `STORAGE_KEYS.curation`. |
+| 4 (Stage 3) | Part (a): seven optional `VehicleSpec` fields neutral at 1 (`highSpeedGrip`, `bankedGrip`, `landingStability`, `landingBoost`, `driftScrub`, `siphonGain`, `padRecharge`), `VEHICLE_SPEC_OPTIONAL_RANGES`, `completeVehicleSpec`; optional `RaceConfig.rivalSpecs`, `loadouts`, `designTopSpeed`. Part (b): `CONTRACT_VERSION` 3; `KEYMAP.garage` (`KeyB`); `STORAGE_KEYS.garage`; `isUnlocked` kinds `livery` and `glow`; optional `PartLoadoutHooks.onLoadoutChanged(spec, loadout)`, `rivalLoadouts`, `fastestTopSpeed`; optional `ShipCue.bank`, `ShipModel.anchors`, `ShipModelRequest.racerId`, `envMap`, `envMapIntensity`. |
 | 3 (Stage 2) | `CONTRACT_VERSION` 2; `QUALITY_LEVELS`; `KEYMAP.qualityCycle` and `themeReset`; `ThemeBuildContext`; `ShipCue`, `ShipModel`, `ShipModelRequest`, `ShipModelFactory`; `PartLoadoutHooks.createShipModel` (optional, default `null`); the stored setting `quality`. |
