@@ -24,6 +24,7 @@ import { THEME_DEFS } from '../src/themes/themeManager.js';
 import { createArtAccumulator, measureObstacles, measureLandmarks, measureSigns, measureScenery, worstBeaconReach } from './lib/artMeasure.mjs';
 import { surfaceSteps } from './lib/synthTracks.mjs';
 import { garageCheck, balanceCheck } from './lib/garageChecks.mjs';
+import { carsCheck } from './lib/carChecks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Limits. Every limit lives here, so a changed limit is visible in a diff.
@@ -128,6 +129,11 @@ export const LIMITS = Object.freeze({
     lapTracks: [3, 41, 79, 116], pace: 0.9,   // one catalog track per theme and tier
     falls: 0, wallSeconds: 1.0, spreadMax: 4.0,   // soft
     ref: { wall: '0.11', spread: '2.94' },
+  },
+  cars: {                       // Stage 3: every part and all 81 builds as geometry, both detail levels, and their streamlines
+    builds: 81, clipMax: 0.001, groundMin: 0.005, flowRatioMin: 1.01,   // hard (reference 0.0000 / 0.0004 m, 0.008 m, 1.0150)
+    trisHigh: 42000, trisLow: 18000, meshes: 24,                         // soft (reference 39,108, 16,674; 23)
+    kitTrisHigh: 230000, kitTrisLow: 95000,                              // soft (reference 212,020, 87,316)
   },
   balance: {                    // Stage 3, --balance: time trials and pack races of every build (prompt section 8.3)
     trackEvery: 3, trialLaps: 3,              // 40 tracks, laps 2 and 3 timed
@@ -681,9 +687,11 @@ register('art', () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// garage, balance (--balance): the Stage 3 part table (scripts/lib/garageChecks.mjs)
+// garage, cars, balance (--balance): the Stage 3 part table (scripts/lib/garageChecks.mjs) and the car geometry
+// (scripts/lib/carChecks.mjs)
 // ---------------------------------------------------------------------------------------------------------------
 register('garage', () => garageCheck({ tracks: catalogTracks(), limits: LIMITS.garage, metric }));
+register('cars', () => carsCheck({ limits: LIMITS.cars, metric }));
 register('balance', () => balanceCheck({ tracks: catalogTracks(), limits: LIMITS.balance, metric }), { optIn: 'balance' });
 
 // ---------------------------------------------------------------------------------------------------------------
