@@ -18,7 +18,12 @@ const HELD = ['steerLeft', 'steerRight', 'throttle', 'brake', 'airBrake', 'overd
 /** Edge actions delivered to exactly one fixed step by `sample`. */
 const STEP_EDGES = ['fire', 'absorb', 'respawn'];
 /** Edge actions taken by the UI with `consumeAction`. */
-const UI_EDGES = ['camera', 'pause', 'mute', 'musicToggle', 'ghostToggle', 'debugOverlay', 'qualityCycle'];
+const UI_EDGES = ['camera', 'pause', 'mute', 'musicToggle', 'ghostToggle', 'debugOverlay', 'qualityCycle', 'theme1', 'theme2', 'theme3', 'theme4', 'themeReset'];
+/** Stage 2 look keys (keyboard only): theme1..theme4 are KEYMAP.reservedThemeKeys[0..3], themeReset is KEYMAP.themeReset. */
+const LOOK_KEYS = Object.freeze({
+  theme1: [KEYMAP.reservedThemeKeys[0]], theme2: [KEYMAP.reservedThemeKeys[1]], theme3: [KEYMAP.reservedThemeKeys[2]], theme4: [KEYMAP.reservedThemeKeys[3]],
+  themeReset: KEYMAP.themeReset,
+});
 /** Edges a pad press can set (06 section 6.2). */
 const PAD_EDGES = ['fire', 'absorb', 'respawn', 'camera', 'ghostToggle', 'pause'];
 /**
@@ -45,7 +50,7 @@ export function trigger(b) {
 // code -> list of actions, built once
 const CODE_ACTIONS = new Map();
 const bind = (action, codes) => { for (const c of codes) { if (!CODE_ACTIONS.has(c)) CODE_ACTIONS.set(c, []); CODE_ACTIONS.get(c).push(action); } };
-for (const a of [...HELD, ...STEP_EDGES, ...UI_EDGES]) bind(a, KEYMAP[a]);
+for (const a of [...HELD, ...STEP_EDGES, ...UI_EDGES]) bind(a, LOOK_KEYS[a] || KEYMAP[a]);
 const MENU_CODE_ACTIONS = new Map();
 for (const [a, codes] of Object.entries(MENU_KEYS)) for (const c of codes) { if (!MENU_CODE_ACTIONS.has(c)) MENU_CODE_ACTIONS.set(c, []); MENU_CODE_ACTIONS.get(c).push(a); }
 const BOUND = new Set([...CODE_ACTIONS.keys(), ...MENU_CODE_ACTIONS.keys()]);
@@ -133,7 +138,7 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
     return out;
   }
 
-  /** Return and clear a UI edge: camera, pause, mute, musicToggle, ghostToggle, debugOverlay, qualityCycle, or a menu edge. */
+  /** Return and clear a UI edge: camera, pause, mute, musicToggle, ghostToggle, debugOverlay, qualityCycle, theme1..4, themeReset, or a menu edge. */
   function consumeAction(name) {
     if (!UI_EDGES.includes(name) && !MENU_EDGES.includes(name)) throw new Error(`input: unknown action ${name}`);
     return take(name);

@@ -9,6 +9,10 @@
 //         speedScale=0.8..1.5 hops=0 reducedMotion=1   (mode, laps, rivals and skill apply to a race from the URL;
 //         the Studio's own choices apply to its races)
 //   quality=low|medium|high                                      render quality for this page (V cycles and stores it)
+//   world=1                                                      the Stage 2 world scene (road, themes, sky); until the cars
+//                                                                arrive with Stage 2 slice 8 the debug scene is the default
+//   debug=1                                                      Stage 1's flat debug scene, bloom off
+// Keys 1 to 4 show the track in another theme's look and 0 returns to its own (world scene; not stored, music unchanged).
 // Settings, best laps and ghosts live in storage.js (04 section 4.3); a URL parameter overrides a stored setting for
 // this page only. Without raceSeed each race takes the next settings.raceCounter, so repeat races vary.
 // Sound (audio.js, 06 sections 6.8 and 6.9) starts on the first key or pointer press; M mutes everything, N switches
@@ -25,7 +29,9 @@ import { storage, loadSettings, saveSettings, loadBest, recordBest } from './eng
 import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
 import { createAudio } from './engine/audio.js';
 import { createDebugScene } from './render/debugScene.js';
+import { createWorldScene } from './render/worldScene.js';
 import { createPipeline } from './render/pipeline.js';
+import { createThemeManager } from './themes/themeManager.js';
 import { resolveQuality, nextQuality } from './render/quality.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
@@ -39,16 +45,17 @@ const settings = loadSettings();
 // Stage 2 setting `quality` (default MEDIUM). storage.js is engine code and keeps only Stage 1 fields, so the stored
 // value is read here (Stage 2 prompt section 5.6). `?quality=` applies to this page only and is never stored.
 { const raw = storage.get(STORAGE_KEYS.settings, null); settings.quality = resolveQuality(raw && raw.quality); }
-// Renderer, MSAA target, composer with bloom (render/pipeline.js). The Stage 1 debug scene's flat colours are not set
-// by luminance, so bloom is off while it draws.
+// Renderer, MSAA target, composer with bloom (render/pipeline.js).
 const pipeline = createPipeline({ canvas, quality: resolveQuality(params.get('quality') ?? settings.quality) });
 const renderer = pipeline.renderer;
-pipeline.setBloomStrength(0);
-
-const debugScene = createDebugScene();
-const scene = debugScene.scene;
-scene.background = new Color(0x05070d);
 const camera = new PerspectiveCamera(68, 1, 0.3, 6000);
+
+// The scene (Stage 2 prompt 6.15 item 2): the world scene with the theme manager, or Stage 1's debug scene with the
+// contract's no-op theme hooks. The debug scene's flat colours are not set by luminance, so bloom is off while it draws.
+const useWorld = params.get('world') === '1' && params.get('debug') !== '1';
+const themes = useWorld ? createThemeManager({ pipeline }) : null;
+const scene = useWorld ? createWorldScene({ pipeline, themes, camera }) : createDebugScene();
+if (!useWorld) { pipeline.setBloomStrength(0); scene.scene.background = new Color(0x05070d); }
 const cameraRig = createCameraRig(camera);
 
 // In the Studio the preview is centred in the space right of the 340 px panel and above the stats strip.
@@ -78,7 +85,7 @@ const infoLine = document.createElement('div');
 infoLine.className = 'info-line';
 ui.appendChild(infoLine);
 
-const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false, raceKind: 'studio' };
+const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false, raceKind: 'studio', look: null };
 const input = createInput(window, navigator);
 const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item) });
 const audio = createAudio();
@@ -92,7 +99,7 @@ applySound();
 const unlockAudio = () => audio.unlock();
 window.addEventListener('keydown', unlockAudio, true);
 window.addEventListener('pointerdown', unlockAudio, true);
-if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, debugScene, renderer, pipeline, input, hud, audio, timeScale: 1 });
+if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, scene, themes, renderer, pipeline, input, hud, audio, timeScale: 1 });
 
 function recipeFromUrl() {
   if (params.has('seed')) {
@@ -103,12 +110,14 @@ function recipeFromUrl() {
   return getRecipe(params.get('track') || settings.lastRecipeId) || getRecipe('cyber_grid-novice-01');
 }
 
-/** Show a built track in the preview (the Studio's showTrack): the debug scene, all its obstacles, the orbit camera. */
+/** Show a built track in the preview (the Studio's showTrack): the scene, all its obstacles, the orbit camera. */
 function showBuiltTrack(track) {
-  if (state.hooks) debugScene.dispose();
-  const hooks = createStageHooks({ theme: createThemeHooks(track.recipe.themeId) });
-  debugScene.loadTrack(track, hooks);
-  debugScene.setObstacles(track.obstacles);
+  if (state.hooks && !useWorld) scene.dispose();       // the world scene disposes the previous track itself
+  state.look = track.recipe.themeId;
+  const hooks = createStageHooks({ theme: themes ? themes.hooksFor(state.look) : createThemeHooks(state.look) });
+  scene.loadTrack(track, hooks);
+  scene.setObstacles(track.obstacles);
+  scene.setFogScale?.(state.app === 'studio' ? 0.35 : 1);
   cameraRig.setMode('ORBIT');
   cameraRig.setOrbitTrack(track);
   state.track = track; state.hooks = hooks; state.recipe = track.recipe; state.previewTime = 0;
@@ -159,6 +168,7 @@ let cameraMode = urlCam || (settings.cameraMode === 'FIRST_PERSON' ? 'FIRST_PERS
 cameraRig.setReducedMotion(params.get('reducedMotion') === '1' || settings.reducedMotion);
 /** Geometries, textures and programs for the debug overlay (the scene's own count when it has one). */
 function sceneInfo() {
+  if (scene.info) return scene.info();
   const m = renderer.info.memory;
   return { geometries: m.geometries, textures: m.textures, programs: renderer.info.programs ? renderer.info.programs.length : 0 };
 }
@@ -173,7 +183,7 @@ function toggleSetting(name, on, off) {
 const POSE_KEYS = ['t', 'x', 'y', 'heading', 'pitch', 'roll', 'suspension'];
 const newPose = () => ({ t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0 });
 const view = {
-  track: null, time: 0, cameraMode: 'CHASE', hidePlayer: false,
+  track: null, time: 0, cameraMode: 'CHASE', hidePlayer: false, alpha: 1,
   prev: [], racers: [],
   ghost: null, ghostPrev: newPose(), ghostCur: newPose(), ghostOut: newPose(), ghostWas: false, storedBestLap: null,
   player: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0, speed: 0, vx: 0, yawSlip: 0, boostTimer: 0 },
@@ -189,6 +199,7 @@ function capturePrev() {
   if (view.ghostWas) poseOf(g.state, view.ghostPrev);
 }
 function interpolate(alpha) {
+  view.alpha = alpha;
   const rs = state.race.racers;
   for (let i = 0; i < rs.length; i++) {
     const p = view.prev[i], r = rs[i], v = view.racers[i];
@@ -247,7 +258,8 @@ function startRace(kind = state.raceKind) {
   const best = loadBest(state.trackKey);
   view.storedBestLap = best ? best.lapTime : null;
   view.ghost = null; view.ghostWas = false;
-  debugScene.setObstacles(race.obstacles);
+  scene.setObstacles(race.obstacles);
+  scene.setFogScale?.(1);
   view.track = track;
   view.prev = race.racers.map((r) => poseOf(r, newPose()));
   view.racers = race.racers.map((r) => poseOf(r, newPose()));
@@ -268,7 +280,7 @@ function toStudio() {
   audio.endRace();
   hud.hide('race'); hud.hide('pause'); hud.hide('results');
   infoLine.classList.remove('hidden');
-  if (state.track) { debugScene.setObstacles(state.track.obstacles); cameraRig.setMode('ORBIT'); cameraRig.setOrbitTrack(state.track); }
+  if (state.track) { scene.setObstacles(state.track.obstacles); scene.setFogScale?.(0.35); cameraRig.setMode('ORBIT'); cameraRig.setOrbitTrack(state.track); }
   input.clearEdges();
   state.app = 'studio';
   studio.open(state.recipe);
@@ -325,7 +337,20 @@ function fanOut(e) {
   cameraRig.onEvent(e);
   audio.onEvent(e);
   state.hooks.progression.onRaceEvent(e, hookCtx());
+  scene.onEvent?.(e);
   onEvent(e);
+}
+
+/**
+ * The one function that changes the look (Stage 2 prompt 6.15 item 4): a ThemeId, or null for the track's own theme.
+ * Not stored, and the music stays on the track's theme. Only the world scene has looks.
+ */
+function setLook(id) {
+  if (!themes || !state.track) return;
+  const next = id ?? state.track.recipe.themeId;
+  if (next === state.look || !state.hooks.progression.isUnlocked('theme', next)) return;      // always unlocked today; Stage 5 answers here
+  state.look = next; state.hooks.theme = themes.hooksFor(next); scene.setLook?.(state.hooks);
+  hud.toast('THEME: ' + themes.get(next).label);
 }
 
 /** UI actions, polled once per rendered frame. Menus own their presses: no camera or ghost toggles while one is open. */
@@ -334,13 +359,17 @@ function uiActions() {
   if (a('debugOverlay')) {
     const on = !hud.isShown('debug');
     if (on) hud.show('debug'); else hud.hide('debug');
-    debugScene.setDebugVisible(on);
+    scene.setDebugVisible?.(on);
   }
+  for (let n = 1; n <= THEME_IDS.length; n++) if (a('theme' + n)) setLook(THEME_IDS[n - 1]);
+  if (a('themeReset')) setLook(null);
   if (a('mute')) { toggleSetting('muted', 'MUTED', 'SOUND ON'); audio.setMuted(settings.muted); }
   if (a('musicToggle')) { toggleSetting('music', 'MUSIC ON', 'MUSIC OFF'); audio.setMusic(settings.music); }
   if (a('qualityCycle')) {
     const level = nextQuality(pipeline.quality);
     pipeline.setQuality(level);
+    if (themes) themes.setQuality(pipeline.profile);
+    scene.setQuality?.(pipeline.profile);
     hud.toast('QUALITY: ' + level);
     if (!params.has('quality')) { settings.quality = level; saveSettings(settings); }
   }
@@ -452,7 +481,7 @@ renderer.setAnimationLoop((now) => {
     hud.setDebugInfo({ fps: loop.fps, msPerStep: loop.stepMs, padId: input.padId, storage: storage.isPersistent() ? 'persistent' : 'memory only (not saved)',
       song: song ? `${song.hash} (${song.bpm} bpm, ${audio.music ? audio.music.mode : 'no sound yet'})` : null,
       render: pipeline.info(), memory: sceneInfo() });
-    debugScene.update(state.race, view, dtReal);
+    scene.update(state.race, view, dtReal);
     cameraRig.update(view, state.app === 'paused' ? 0 : dtReal);
     hud.update(state.race, view);
     const player = state.race.racers[0], laps = state.race.config.laps;
@@ -464,10 +493,10 @@ renderer.setAnimationLoop((now) => {
   } else {
     previewOffset(true);
     state.previewTime += dtReal;
-    debugScene.setStudioTime(state.previewTime);
-    debugScene.update(null, null, dtReal);
+    scene.setStudioTime(state.previewTime);
+    scene.update(null, null, dtReal);
     cameraRig.update(null, dtReal);
     if (state.hooks) state.hooks.theme.update(dtReal, { time: state.previewTime, player: null });
   }
-  pipeline.render(scene, camera, dtReal);
+  pipeline.render(scene.scene, camera, dtReal);
 });

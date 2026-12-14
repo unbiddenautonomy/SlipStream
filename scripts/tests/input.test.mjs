@@ -167,6 +167,19 @@ test('UI actions: every KEYMAP UI key sets its edge; menu keys and pad menu butt
   assert.equal([...r.listeners.values()].reduce((n, s) => n + s.size, 0), 0, 'dispose removes the listeners');
 });
 
+test('look keys: 1 to 4 pick a theme, 0 resets, V cycles quality; a digit typed into a text field changes no look', () => {
+  const r = rig();
+  for (const [code, name] of [['Digit1', 'theme1'], ['Digit2', 'theme2'], ['Digit3', 'theme3'], ['Digit4', 'theme4'], ['Digit0', 'themeReset'], ['KeyV', 'qualityCycle']]) {
+    r.key(code);
+    assert.equal(r.input.consumeAction(name), true, name);
+    assert.equal(r.input.consumeAction(name), false, name);
+  }
+  r.key('Digit2', true, { target: { tagName: 'INPUT' } });
+  assert.equal(r.input.consumeAction('theme2'), false, 'typed into the seed field');
+  r.key('Digit3', true, { target: { tagName: 'DIV', closest: (sel) => (sel === '[data-own-keys]' ? {} : null) } });
+  assert.equal(r.input.consumeAction('theme3'), false, 'inside the Studio panel');
+});
+
 test('no navigator or no getGamepads: polling does nothing', () => {
   const a = createInput(null, undefined), b = createInput(null, {});
   a.pollGamepad(); b.pollGamepad();

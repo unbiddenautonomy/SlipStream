@@ -107,7 +107,7 @@ export const LIMITS = Object.freeze({
     hullClear: 0.3,             // m (reference 0.461)
     capAreaErr: 1e-9,
     rings: 2400,                // per track (reference max 2246, mean 1846)
-    tris: { deck: 60000, trim: 56000, canopy: 18000, median: 6200 },   // per track (reference 53592, 49300, 15936, 5520)
+    tris: { deck: 60000, trim: 56000, canopy: 18000, median: 6200, paint: 2600 },   // per track (reference 53592, 49300, 15936, 5520, 2228)
     voOpen: [-0.12, 0], voHalfpipe: 0.145, voTunnel: 0.105,          // m (reference -0.12 .. 0, 0.1411, 0.1011); split exactly 0
   },
 });
@@ -573,6 +573,7 @@ register('road', () => {
       metric('trim triangles per track, max', T.trim, T.trim <= TL.trim, `<= ${TL.trim}`, 'hard', '49300'),
       metric('canopy triangles per track, max', T.canopy, T.canopy <= TL.canopy, `<= ${TL.canopy}`, 'hard', '15936'),
       metric('median triangles per track, max', T.median, T.median <= TL.median, `<= ${TL.median}`, 'hard', '5520'),
+      metric(`static paint triangles per track, max (${acc.paintItems} items, ${acc.paintTris} triangles in all)`, T.paint, T.paint <= TL.paint, `<= ${TL.paint}`, 'hard', '2228 (2489 items, 153936 in all)'),
       metric(`visualOffset (m): ${voText}`, voOk ? 'in range' : 'OUT', voOk, 'open [-0.12, 0], split 0, halfpipe <= 0.145, tunnel <= 0.105', 'hard', '-0.12 … 0; 0; 0.1411; 0.1011'),
       metric('fork cap triangles (total)', acc.forkCaps, true, '', 'report', '190 on 120'),
       metric('canopy runs (total)', acc.canopyRuns, true, '', 'report', '30 on 120'),

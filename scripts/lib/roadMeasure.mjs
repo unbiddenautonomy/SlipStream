@@ -4,6 +4,7 @@ import { Vector3 } from 'three';
 import { createTrackFrame } from '../../src/contracts.js';
 import { tilt, offset } from '../../src/engine/trackProfile.js';
 import * as RP from '../../src/render/roadProfile.js';
+import { staticPaintItems } from '../../src/render/roadBuilder.js';
 
 const N = RP.FRAME_COUNT, S = RP.RING_SLOTS, DV = 2 * RP.DECK_SLOTS;
 export const ROAD_TYPES = ['open', 'halfpipe', 'tunnel', 'split'];
@@ -13,7 +14,7 @@ export function createRoadAccumulator() {
   return {
     tracks: 0, nan: 0, maxConform: 0, hullCross: 0, hullMinClear: Infinity, badWinding: 0, badIndex: 0, badNormal: 0,
     lips: 0, gaps: 0, lipsBad: 0, capAreaErr: 0, openEdges: 0, openWorst: 0, openWorstId: '', forkCaps: 0, canopyRuns: 0,
-    rings: { max: 0, sum: 0 }, tris: { deck: 0, trim: 0, canopy: 0, median: 0 },
+    rings: { max: 0, sum: 0 }, tris: { deck: 0, trim: 0, canopy: 0, median: 0, paint: 0 }, paintItems: 0, paintTris: 0,
     resid: {}, residWorst: {}, raw: {}, vo: Object.fromEntries(ROAD_TYPES.map((k) => [k, [Infinity, -Infinity]])),
     msRings: 0, msBuffers: 0, lines: [],
   };
@@ -25,12 +26,13 @@ export function measureTrack(id, tr, acc) {
   const prep = RP.prepFrames(tr), rings = RP.buildRings(tr, prep);
   acc.msRings += performance.now() - t0; t0 = performance.now();
   const buf = RP.buildRoadBuffers(rings), caps = RP.buildGapCaps(rings), canopy = RP.buildCanopy(rings), median = RP.buildMedian(rings);
+  const items = staticPaintItems(tr, rings, caps), paint = RP.buildPaint(rings, items);      // pads, gap lips, start line, railless edge bands, grid boxes
   acc.msBuffers += performance.now() - t0;
   acc.tracks++;
   const before = { nan: acc.nan, conform: acc.maxConform, cross: acc.hullCross, wind: acc.badWinding, idx: acc.badIndex, nor: acc.badNormal };
 
   for (const a of [rings.pos, buf.deck.position, buf.deck.normal, buf.deck.uv, buf.trim.position, buf.trim.normal, buf.trim.uv, caps.position, caps.normal,
-    canopy.position, canopy.arcCloseS, median.position, median.normal, median.uv]) {
+    canopy.position, canopy.arcCloseS, median.position, median.normal, median.uv, paint.position, paint.local]) {
     for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) { acc.nan++; break; }
   }
 
@@ -83,7 +85,7 @@ export function measureTrack(id, tr, acc) {
       if (d < 0.2) { acc.badWinding++; if (acc.badWinding < 6) acc.lines.push(`winding ${id} ${name} tri ${q / 3} dot ${d.toFixed(3)}`); }
     }
   }
-  for (const g of [caps, canopy]) { const nv = g.position.length / 3; for (const i of g.index) if (i >= nv) acc.badIndex++; }
+  for (const g of [caps, canopy, paint]) { const nv = g.position.length / 3; for (const i of g.index) if (i >= nv) acc.badIndex++; }
   for (const g of [buf.deck, buf.trim, median, caps]) {
     const Nn = g.normal;
     for (let i = 0; i < Nn.length; i += 3) if (!(Math.abs(Math.hypot(Nn[i], Nn[i + 1], Nn[i + 2]) - 1) < 1e-3)) acc.badNormal++;
@@ -104,6 +106,7 @@ export function measureTrack(id, tr, acc) {
   acc.rings.max = Math.max(acc.rings.max, C); acc.rings.sum += C;
   acc.tris.deck = Math.max(acc.tris.deck, buf.deck.index.length / 3); acc.tris.trim = Math.max(acc.tris.trim, buf.trim.index.length / 3);
   acc.tris.canopy = Math.max(acc.tris.canopy, canopy.index.length / 3); acc.tris.median = Math.max(acc.tris.median, median.index.length / 3);
+  acc.tris.paint = Math.max(acc.tris.paint, paint.index.length / 3); acc.paintItems += items.length; acc.paintTris += paint.index.length / 3;
   acc.forkCaps += buf.trim.forkCaps; acc.canopyRuns += canopy.runs.length;
 
   // run-closed.mjs: every edge of deck + trim + gap caps is shared by exactly two triangles (welded by exact position)
@@ -118,7 +121,7 @@ export function measureTrack(id, tr, acc) {
     acc.lines.push(`${id}: nan ${acc.nan - before.nan}, conform ${acc.maxConform.toFixed(6)}, hull crossings ${acc.hullCross - before.cross}, ` +
       `winding ${acc.badWinding - before.wind}, indices ${acc.badIndex - before.idx}, normals ${acc.badNormal - before.nor}, open edges ${open}`);
   }
-  return { prep, rings, buf, caps, canopy, median };
+  return { prep, rings, buf, caps, canopy, median, items, paint };
 }
 
 function segCross(ax, ay, bx, by, cx, cy, dx, dy) {
