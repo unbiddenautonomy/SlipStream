@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 4;
+export const CONTRACT_VERSION = 5;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -265,13 +265,14 @@ export const KEYMAP = Object.freeze({
   ghostToggle: Object.freeze(['KeyG']),
   debugOverlay: Object.freeze(['Backquote']),
   reservedThemeKeys: Object.freeze(['Digit1', 'Digit2', 'Digit3', 'Digit4']), // Stage 2
-  reservedPhotoMode: Object.freeze(['KeyP']), // Stage 5
+  reservedPhotoMode: Object.freeze(['KeyP']), // Stage 5. Deprecated: read photoMode (same key); kept so nothing that reads it breaks
   musicToggle: Object.freeze(['KeyN']), // music on / off; `mute` still silences everything
   qualityCycle: Object.freeze(['KeyV']), // Stage 2: LOW -> MEDIUM -> HIGH -> LOW
   themeReset: Object.freeze(['Digit0']), // Stage 2: back to the track's own theme (reservedThemeKeys 1..4 pick a look)
   garage: Object.freeze(['KeyB']), // Stage 3: opens the garage from the Track Studio and closes it again
   rollLeft: Object.freeze(['KeyZ']), // Stage 4, jets only: barrel roll to the left. A double tap of a steerLeft key does the same.
   rollRight: Object.freeze(['KeyX']), // Stage 4, jets only: barrel roll to the right. A double tap of a steerRight key does the same.
+  photoMode: Object.freeze(['KeyP']), // Stage 5: Photo Mode, wherever a race exists (countdown, race, pause, results)
 });
 
 /**
@@ -1043,6 +1044,21 @@ export function createRaceEvent(type, racerId, time, value = 0, detail = '', oth
  * @property {RaceConfig} config
  * @property {RacerState[]} racers
  * @property {number} time
+ * @property {RaceMeta} [meta]   Stage 5: what kind of race this is, for the progression
+ * @property {object} [race]     Stage 5: the live race (read only)
+ */
+
+/**
+ * What kind of race this is, for the progression (frozen; made by metaGame.begin). Stage 5, contract set 6.
+ * @typedef {Object} RaceMeta
+ * @property {'single'|'cup'|'daily'|'challenge'|'testDrive'} kind
+ * @property {TrackRecipe|null} recipe
+ * @property {VehicleType} vehicle
+ * @property {boolean} standard    speedScale 1 and crest hops on: the only races that count for medals
+ * @property {boolean} autopilot   the developer autopilot drove: nothing is paid or recorded
+ * @property {number} multiplier   3 for the day's first Daily Challenge run, else 1
+ * @property {string} dayKey       'YYYY-MM-DD' of the day a daily run started on, else ''
+ * @property {number} attempt      which seed of the day built the daily track (0 for the first), else 0
  */
 
 // ---------------------------------------------------------------------------
@@ -1255,8 +1271,9 @@ export function createPartLoadoutHooks(overrides = {}) {
  * @property {(results: RaceResult[], ctx: RaceContext) => void} onRaceFinish
  * @property {(event: RaceEvent, ctx: RaceContext) => void} onRaceEvent
  * @property {(recipe: TrackRecipe) => void} onTrackApproved
- * @property {(kind: 'track'|'part'|'theme'|'cup'|'livery'|'glow', id: string) => boolean} isUnlocked
- *   'livery' and 'glow' since contract set 4: the garage asks for every card it shows.
+ * @property {(kind: 'track'|'part'|'theme'|'cup'|'livery'|'glow'|'jetTier', id: string) => boolean} isUnlocked
+ *   'livery' and 'glow' since contract set 4: the garage asks for every card it shows. 'jetTier' since contract set 6
+ *   (Stage 5): ids 'jet-tier-0' to 'jet-tier-3' (JET_TIER_IDS in src/meta/progression.js).
  */
 
 /**

@@ -1,7 +1,7 @@
 // Keyboard and gamepad input (plan 06 section 6.2 and its test vectors; 07 slice 8).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createInputState } from '../../src/contracts.js';
+import { createInputState, KEYMAP } from '../../src/contracts.js';
 import { createInput, shape, trigger } from '../../src/ui/input.js';
 
 /** A fake event target and a fake navigator with one settable list of pads. */
@@ -153,7 +153,7 @@ test('holding a key through a window blur clears it', () => {
 test('UI actions: every KEYMAP UI key sets its edge; menu keys and pad menu buttons set menu edges', () => {
   const r = rig(), p = pad();
   r.nav.pads = [p];
-  for (const [code, name] of [['KeyC', 'camera'], ['Escape', 'pause'], ['KeyM', 'mute'], ['KeyN', 'musicToggle'], ['KeyG', 'ghostToggle'], ['Backquote', 'debugOverlay'], ['KeyB', 'garage']]) {
+  for (const [code, name] of [['KeyC', 'camera'], ['Escape', 'pause'], ['KeyM', 'mute'], ['KeyN', 'musicToggle'], ['KeyG', 'ghostToggle'], ['Backquote', 'debugOverlay'], ['KeyB', 'garage'], ['KeyP', 'photoMode']]) {
     r.key(code);
     assert.equal(r.input.consumeAction(name), true, name);
     assert.equal(r.input.consumeAction(name), false, name);
@@ -165,6 +165,11 @@ test('UI actions: every KEYMAP UI key sets its edge; menu keys and pad menu butt
   assert.throws(() => r.input.consumeAction('fly'));
   r.input.dispose();
   assert.equal([...r.listeners.values()].reduce((n, s) => n + s.size, 0), 0, 'dispose removes the listeners');
+});
+
+test('Stage 5: KEYMAP.photoMode is P, the same key as the deprecated reservedPhotoMode', () => {
+  assert.deepEqual([...KEYMAP.photoMode], ['KeyP']);
+  assert.deepEqual([...KEYMAP.reservedPhotoMode], [...KEYMAP.photoMode]);
 });
 
 test('look keys: 1 to 4 pick a theme, 0 resets, V cycles quality; a digit typed into a text field changes no look', () => {

@@ -18,7 +18,7 @@ const HELD = ['steerLeft', 'steerRight', 'throttle', 'brake', 'airBrake', 'overd
 /** Edge actions delivered to exactly one fixed step by `sample`. */
 const STEP_EDGES = ['fire', 'absorb', 'respawn', 'rollLeft', 'rollRight'];
 /** Edge actions taken by the UI with `consumeAction`. */
-const UI_EDGES = ['camera', 'pause', 'mute', 'musicToggle', 'ghostToggle', 'debugOverlay', 'qualityCycle', 'theme1', 'theme2', 'theme3', 'theme4', 'themeReset', 'garage'];
+const UI_EDGES = ['camera', 'pause', 'mute', 'musicToggle', 'ghostToggle', 'debugOverlay', 'qualityCycle', 'theme1', 'theme2', 'theme3', 'theme4', 'themeReset', 'garage', 'photoMode'];
 /** Stage 2 look keys (keyboard only): theme1..theme4 are KEYMAP.reservedThemeKeys[0..3], themeReset is KEYMAP.themeReset. */
 const LOOK_KEYS = Object.freeze({
   theme1: [KEYMAP.reservedThemeKeys[0]], theme2: [KEYMAP.reservedThemeKeys[1]], theme3: [KEYMAP.reservedThemeKeys[2]], theme4: [KEYMAP.reservedThemeKeys[3]],
