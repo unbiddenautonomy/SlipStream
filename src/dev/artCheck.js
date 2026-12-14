@@ -1,0 +1,181 @@
+// src/dev/artCheck.js — the in-browser art check (Stage 2 prompt 6.16), loaded only by /?artcheck=1
+//
+// runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop }) -> Promise<{ pass, lines }>
+//
+// Stops the frame loop and runs four checks on the real world scene: leak (only emitters may bloom), glow budget and
+// invalid pixels, memory (twenty track and look switches leave geometries, textures and programs where they were) and
+// overrides (a theme's skinObstacle / buildAnchor take those parts out of the kits). One line per check, then
+// `artcheck: PASS` or `artcheck: FAIL (n)`, to the console and to a <pre id="artcheck"> over the canvas.
+// The measuring is the harness's `measure` (reference web/main.js), ported.
+import { WebGLRenderTarget, FloatType, Vector3, Object3D } from 'three';
+import { THEME_IDS, createTrackFrame } from '../contracts.js';
+import { BLOOM } from '../render/pipeline.js';
+import { LUMA } from '../render/glow.js';
+import { obstacleParts, MAX_PARTS, STRIDE } from '../render/obstaclePose.js';
+import { planLandmarks } from '../render/anchors.js';
+
+export const ART_CHECK = Object.freeze({
+  tracks: Object.freeze(['cyber_grid-pro-04', 'arctic_overdrive-hyper-01', 'cyber_grid-pro-03']),
+  samples: 12, width: 480, height: 270, studioTime: 1.3,
+  glowBudget: 0.06, obstacleClear: 6, switches: 20,
+});
+
+const wrap01 = (v) => v - Math.floor(v);
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop }) {
+  const renderer = pipeline.renderer;
+  const pre = document.createElement('pre');
+  pre.id = 'artcheck';
+  Object.assign(pre.style, {
+    position: 'fixed', left: '12px', top: '12px', zIndex: 1000, margin: 0, padding: '10px 12px', maxWidth: '90vw',
+    font: '12px/1.45 ui-monospace, Menlo, Consolas, monospace', color: '#e8f4ff', background: 'rgba(0, 0, 0, 0.8)', whiteSpace: 'pre-wrap',
+  });
+  document.body.appendChild(pre);
+  const lines = [];
+  const say = (s) => { lines.push(s); pre.textContent = lines.join('\n'); console.log(s); };
+
+  stopLoop();
+  if (!renderer.extensions.has('EXT_color_buffer_float')) { say('artcheck: SKIPPED (no float render target)'); return { pass: null, lines }; }
+  say('artcheck: running…');
+  await tick();
+
+  const W = ART_CHECK.width, H = ART_CHECK.height;
+  const rt = new WebGLRenderTarget(W, H, { type: FloatType });
+  const px = new Float32Array(W * H * 4);
+  const fr = createTrackFrame(), fe = createTrackFrame(), eye = new Vector3(), look = new Vector3();
+  let failures = 0;
+
+  /** Render without post-processing into the float target and read the linear HDR pixels (harness `measure`). */
+  function measure(glowOff) {
+    const saved = [], seen = new Set();
+    if (glowOff) scene.scene.traverse((o) => {
+      const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+      if (!mats.length) return;
+      if (mats.some((m) => m.userData && m.userData.glow)) { saved.push([o, 'visible', o.visible]); o.visible = false; return; }
+      // a material shared by two meshes is saved once: saved twice, the second entry would restore the zero (B15)
+      for (const m of mats) if (m.emissiveIntensity !== undefined && !seen.has(m)) { seen.add(m); saved.push([m, 'emissiveIntensity', m.emissiveIntensity]); m.emissiveIntensity = 0; }
+    });
+    renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene.scene, camera);
+    renderer.readRenderTargetPixels(rt, 0, 0, W, H, px); renderer.setRenderTarget(null);
+    for (let i = saved.length - 1; i >= 0; i--) { const [o, k, v] = saved[i]; o[k] = v; }
+    let over = 0, nan = 0, max = 0;
+    for (let i = 0; i < W * H; i++) {
+      const l = LUMA[0] * px[i * 4] + LUMA[1] * px[i * 4 + 1] + LUMA[2] * px[i * 4 + 2];
+      if (!Number.isFinite(l)) { nan++; continue; }
+      if (l > BLOOM.threshold) over++;
+      if (l > max) max = l;
+    }
+    return { over: over / (W * H), nan, max };
+  }
+
+  function aim(track, t, cockpit) {
+    const L = track.length;
+    if (cockpit) {
+      track.trackToWorld(wrap01(t), 0, 1.1, eye);
+      track.trackToWorld(wrap01(t + 50 / L), 0, 1.1, look);
+      track.getFrameAt(wrap01(t), fe);
+      camera.fov = 90;
+    } else {
+      const te = wrap01(t - 9 / L);
+      track.getFrameAt(te, fe);
+      track.trackToWorld(te, 0, 0, eye).addScaledVector(fe.normal, 2.7);
+      track.getFrameAt(wrap01(t), fr);
+      track.trackToWorld(wrap01(t + 14 / L), 0, 0, look).addScaledVector(fr.normal, 1.0);
+      camera.fov = 72;
+    }
+    camera.position.copy(eye); camera.up.copy(fe.normal);
+    camera.aspect = W / H; camera.clearViewOffset(); camera.updateProjectionMatrix();
+    camera.lookAt(look); camera.updateMatrixWorld();
+    scene.setFirstPerson?.(cockpit);
+  }
+  /** Lap distance in metres from the view's eye to the nearest obstacle. */
+  function obstacleDistance(track, tEye) {
+    let d = Infinity;
+    for (const o of track.obstacles) { const a = Math.abs(wrap01(o.t - tEye + 0.5) - 0.5) * track.length; if (a < d) d = a; }
+    return d;
+  }
+  const renderFrame = () => { scene.update(null, null, 0.016); pipeline.render(scene.scene, camera, 0.016); };
+
+  // ---- 1 and 2: leak, glow budget, invalid pixels over 72 views
+  let views = 0, leakViews = 0, leakMax = 0, nanTotal = 0, glowMax = 0, glowViews = 0, glowFail = 0, near = 0;
+  for (const id of ART_CHECK.tracks) {
+    loadTrackById(id);
+    const track = scene.track;
+    scene.setFogScale(1); scene.setStudioTime(ART_CHECK.studioTime);
+    scene.update(null, null, 0);
+    for (let k = 0; k < ART_CHECK.samples; k++) {
+      const t = (k + 0.37) / ART_CHECK.samples;
+      for (const cockpit of [false, true]) {
+        aim(track, t, cockpit);
+        const leak = measure(true), glow = measure(false);
+        views++;
+        if (leak.over > 0) { leakViews++; leakMax = Math.max(leakMax, leak.over); }
+        nanTotal += leak.nan + glow.nan;
+        const tEye = cockpit ? t : t - 9 / track.length;
+        if (obstacleDistance(track, tEye) > ART_CHECK.obstacleClear) {
+          glowViews++; glowMax = Math.max(glowMax, glow.over);
+          if (glow.over > ART_CHECK.glowBudget) glowFail++;
+        } else near++;
+      }
+      await tick();
+    }
+  }
+  scene.setFirstPerson?.(false);
+  const leakOk = leakViews === 0;
+  say(`leak: ${leakOk ? 'ok' : 'FAIL'}  ${leakViews} of ${views} views have pixels above ${BLOOM.threshold} with every emitter off (largest share ${leakMax.toFixed(4)})`);
+  const glowOk = glowFail === 0 && nanTotal === 0;
+  say(`glow: ${glowOk ? 'ok' : 'FAIL'}  largest bloom share ${glowMax.toFixed(4)} (limit ${ART_CHECK.glowBudget}) over ${glowViews} views, ${near} near an obstacle not judged; non-finite pixels ${nanTotal}`);
+  if (!leakOk) failures++;
+  if (!glowOk) failures++;
+  await tick();
+
+  // ---- 3: memory over twenty switches
+  aim(scene.track, 0.37 / ART_CHECK.samples, false);
+  for (const id of ART_CHECK.tracks) {
+    loadTrackById(id);
+    for (const look of THEME_IDS) { setLook(look); aim(scene.track, 0.1, false); renderFrame(); }
+    await tick();
+  }
+  const snap = () => { const m = renderer.info.memory; return [m.geometries, m.textures, renderer.info.programs ? renderer.info.programs.length : 0]; };
+  loadTrackById(ART_CHECK.tracks[0]); aim(scene.track, 0.1, false); renderFrame();
+  const before = snap();
+  for (let i = 0; i < ART_CHECK.switches; i++) {
+    loadTrackById(ART_CHECK.tracks[(i + 1) % ART_CHECK.tracks.length]);
+    setLook(THEME_IDS[i % THEME_IDS.length]);
+    aim(scene.track, 0.1, false); renderFrame();
+    if (i % 4 === 3) await tick();
+  }
+  loadTrackById(ART_CHECK.tracks[0]); aim(scene.track, 0.1, false); renderFrame();
+  const after = snap();
+  const memOk = before.every((v, i) => v === after[i]);
+  say(`memory: ${memOk ? 'ok' : 'FAIL'}  geometries ${before[0]} -> ${after[0]}, textures ${before[1]} -> ${after[1]}, programs ${before[2]} -> ${after[2]} after ${ART_CHECK.switches} switches`);
+  if (!memOk) failures++;
+  await tick();
+
+  // ---- 4: overrides
+  const counts = () => { scene.update(null, null, 0); const i = scene.info(); return [i.obstaclePartCount, i.landmarkPartCount]; };
+  loadTrackById(ART_CHECK.tracks[0]); scene.setStudioTime(ART_CHECK.studioTime);
+  const track = scene.track, base = counts();
+  const firstObstacle = track.obstacles[0], firstAnchor = track.anchors[0];
+  track.getFrameAt(firstObstacle.t, fr);
+  const scratch = new Float32Array(MAX_PARTS * STRIDE);
+  const wantObstacle = obstacleParts(firstObstacle, fr.width, ART_CHECK.studioTime, scratch);
+  const wantAnchor = planLandmarks(track).parts.filter((p) => p.anchor === firstAnchor.id).length;
+  loadTrackById(ART_CHECK.tracks[0], (h) => ({
+    ...h,
+    skinObstacle: (d) => (d.id === firstObstacle.id ? new Object3D() : null),
+    buildAnchor: (a) => (a.id === firstAnchor.id ? new Object3D() : null),
+  }));
+  const patched = counts();
+  loadTrackById(ART_CHECK.tracks[0]);
+  const restored = counts();
+  const ovOk = base[0] - patched[0] === wantObstacle && base[1] - patched[1] === wantAnchor && restored[0] === base[0] && restored[1] === base[1];
+  say(`overrides: ${ovOk ? 'ok' : 'FAIL'}  obstacle parts ${base[0]} -> ${patched[0]} (expected -${wantObstacle}) -> ${restored[0]}, landmark parts ${base[1]} -> ${patched[1]} (expected -${wantAnchor}) -> ${restored[1]}`);
+  if (!ovOk) failures++;
+
+  rt.dispose();
+  const pass = failures === 0;
+  say(pass ? 'artcheck: PASS' : `artcheck: FAIL (${failures})`);
+  return { pass, lines };
+}

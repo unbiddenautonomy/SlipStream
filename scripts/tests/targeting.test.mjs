@@ -24,6 +24,15 @@ test('targeting: seeker locks the nearest racer ahead within 320 m, across the s
   assert.equal(out.id, -1); assert.equal(out.kind, 0);
 });
 
+test('targeting: the seeker edge is 320 m (none at 321 m), and 0.99 -> 0.01 wraps', () => {
+  const me = racer(0, 0, 0, { heldWeapon: 'SEEKER_MISSILE' });
+  assert.equal(pickTarget([me, racer(1, 0.32)], me, L).id, 1);
+  assert.equal(pickTarget([me, racer(1, 0.321)], me, L).id, -1);
+  me.t = 0.99;
+  const out = pickTarget([me, racer(1, 0.01)], me, L);
+  assert.equal(out.id, 1); assert.ok(Math.abs(out.distance - 20) < 1e-6);
+});
+
 test('targeting: a bolt needs the racer within 140 m and 1.5 m across', () => {
   const me = racer(0, 0.1, 1, { heldWeapon: 'PLASMA_BOLT' });
   const racers = [me, racer(1, 0.12, 3), racer(2, 0.2, 2.5), racer(3, 0.3, 1)];
