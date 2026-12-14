@@ -67,3 +67,59 @@ test('the results line about today\'s best', () => {
   assert.equal(dailyBestLine({ best: null, newBestLap: false }, { counted: false }), "This run does not count for today's best");
   assert.equal(dailyBestLine(null, { counted: false }), "This run does not count for today's best");
 });
+
+// ------------------------------------------------------------------------------------------------ codes and QR
+import { GHOST_FIELDS, writeSample, ghostRecord } from '../../src/engine/ghost.js';
+import { buildQrPlan, qrCaption, qrFileName, codeFromInput, qrLayout } from '../../src/ui/shareLink.js';
+import { qrOfShare } from '../../src/meta/shareQr.js';
+import { decodeShare } from '../../src/meta/shareCodec.js';
+import { shareCatalog } from '../../src/meta/officialTracks.js';
+import { QR } from '../../src/meta/qrCode.js';
+
+/** A stored 20 Hz ghost of `seconds`, its x wandering by `wobble` m (more wobble: a longer code). */
+function syntheticGhost(seconds, wobble) {
+  const n = Math.round(seconds * 20) + 1, buf = new Uint16Array(n * GHOST_FIELDS);
+  for (let k = 0; k < n; k++) {
+    const x = wobble * Math.sin(k / 7) + (wobble ? ((k * 7919) % 97) / 97 - 0.5 : 0);
+    writeSample(buf, k, { t: (k / (n - 1)) % 1, x, y: 0, heading: 0, yawSlip: 0, pitch: 0, speed: 80, roll: 0, isAirborne: false, isDrifting: false, driftDir: 0, vehicleType: 'car' });
+  }
+  return ghostRecord('k', { lapTime: seconds, n, t0: 0, samples: buf });
+}
+
+test('the QR plan: the track alone, a lap, and the track when the lap does not fit', () => {
+  const recipe = getRecipe('cyber_grid-novice-01'), base = 'https://slipstream.example/';
+  const track = buildQrPlan({ recipe, vehicle: 'car', ghost: null, base, withLap: false });
+  assert.equal(track.carries, 'track'); assert.equal(track.link, `${base}#c=${track.code}`); assert.ok(track.version <= 4);
+  const ghost = syntheticGhost(40, 2);
+  const noLap = buildQrPlan({ recipe, vehicle: 'car', ghost, base, withLap: false });
+  assert.equal(noLap.carries, 'track', 'Track is the default even with a lap stored');
+  const lap = buildQrPlan({ recipe, vehicle: 'car', ghost, base, withLap: true });
+  assert.ok(['lap', 'lap5'].includes(lap.carries), lap.carries);
+  assert.ok(lap.version > track.version && lap.version <= QR.LINK_VERSION_MAX);
+  const back = decodeShare(lap.link.slice(lap.link.indexOf('#')), (i) => shareCatalog()[i] || null);
+  assert.ok(back.ok && back.ghost && back.recipe.id === recipe.id);
+  const long = buildQrPlan({ recipe, vehicle: 'car', ghost: syntheticGhost(170, 40), base, withLap: true });
+  assert.equal(long.carries, 'track', 'a lap too long for a version 25 code leaves the code to the track');
+  assert.equal(qrCaption(long, true), 'This lap is too long for a code. The link above still carries it.');
+  assert.equal(qrCaption(track, false), 'Track only');
+  assert.equal(qrCaption({ carries: 'lap' }, true), 'Track and your best lap');
+  assert.equal(qrCaption({ carries: 'lap5' }, true), 'Track and your best lap (compact)');
+  // drawing: whole pixels per module, never under 3, a version 25 code is 375 CSS pixels
+  const q3 = qrOfShare(track), l = qrLayout(q3, 1.5);
+  assert.ok(l.scale >= 7 && Number.isInteger(l.scale)); assert.equal(l.k, 2); assert.equal(l.backing, l.side * 2);
+  assert.equal(qrLayout({ size: 117 }, 1).side, 375); assert.equal(qrLayout({ size: 117 }, 1).scale, QR.MIN_SCALE);
+  assert.equal(qrFileName('6613'), 'slipstream-6613.png');
+  assert.equal(qrFileName(''), 'slipstream-track.png');
+});
+
+test('"Open a code": a full link, a bare code and white space all end as the code; garbage ends as the error line', () => {
+  assert.equal(codeFromInput('https://slipstream.example/game/?q=1#c=AbC-_9'), 'AbC-_9');
+  assert.equal(codeFromInput('AbC-_9'), 'AbC-_9');
+  assert.equal(codeFromInput('  AbC\n-_9 \t'), 'AbC-_9');
+  assert.equal(codeFromInput('#c=  AbC'), 'AbC');
+  assert.equal(codeFromInput('hello, world!'), '');
+  assert.equal(codeFromInput(''), '');
+  assert.equal(codeFromInput('https://slipstream.example/#c='), '');
+  // a code-shaped string that is not a real code reaches decodeShare, which refuses it (the banner's one line)
+  assert.equal(decodeShare('#c=' + codeFromInput('ZZZZZZ'), () => null).ok, false);
+});

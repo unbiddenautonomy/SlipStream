@@ -51,7 +51,7 @@ import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
 import { createHud, pauseItems, resultItems, formatTime } from './ui/hud.js';
 import { createCupsScreen, createDailyCard, createChallengeBanner } from './ui/metaScreens.js';
-import { buildShareLink, createSharePanel } from './ui/shareLink.js';
+import { buildShareLink, buildQrPlan, codeFromInput, createSharePanel } from './ui/shareLink.js';
 import { decodeShare, ghostRecordFromShare } from './meta/shareCodec.js';
 import { shareCatalog } from './meta/officialTracks.js';
 import { CUPS } from './meta/cups.js';
@@ -197,6 +197,7 @@ const studio = createTrackStudio(ui, {
   cups: () => cupsScreen.open(),
   daily: () => openDaily(),
   share: (recipe) => openShare(recipe, vehicleOf(recipe, settings.vehicle)),
+  openCode: (text) => openCode(text),
   onApproved: (recipe) => { if (state.hooks) state.hooks.progression.onTrackApproved(recipe); },
   onSound: () => applySound(),
   garage: () => openGarage(),
@@ -249,7 +250,7 @@ const dailyCard = createDailyCard(ui, {
   onStart: () => startDaily(), onClose: () => {},
   msLeft: () => msToNextDay(new Date()), onNewDay: () => redrawDaily(),
   // the daily's link opens as a challenge on that track, not as the receiver's daily (hardening prompt 5.3 e)
-  onShare: () => { const c = shownDaily && shownDaily.challenge; if (c) openShare(c.track.recipe, c.vehicle); },
+  onShare: () => { const c = shownDaily && shownDaily.challenge; if (c) openShare(c.track.recipe, c.vehicle, c.track); },
 });
 let shownDaily = null;                                // the card on screen: its day is the day its race is for
 function openDaily() { cupsScreen.close(); dailyCard.open((shownDaily = dailyCardView())); }
@@ -281,8 +282,26 @@ const sharePanel = createSharePanel(ui, {
     const link = buildShareLink({ recipe, vehicle, ghost: includeGhost ? stored : null, base: location.origin + location.pathname });
     return { ...link, hasGhost: !!stored };
   },
+  qr: (withLap) => {                                    // hardening pass: the QR code carries the track, or the track and the lap
+    const { recipe, vehicle } = shareTarget, stored = withLap ? loadGhost(storage, recordKey(recipe, vehicle)) : null;
+    return buildQrPlan({ recipe, vehicle, ghost: stored, base: location.origin + location.pathname, withLap });
+  },
+  fileTag: () => shareTarget.tag,
 });
-function openShare(recipe, vehicle) { if (!recipe) return; shareTarget = { recipe, vehicle }; sharePanel.open(); }
+function openShare(recipe, vehicle, track = null) {
+  if (!recipe) return;
+  const t = track || (state.track && state.track.recipe === recipe ? state.track : null);
+  shareTarget = { recipe, vehicle, tag: t ? trackTag(t) : '' };
+  sharePanel.open();
+}
+/** "Open a code" (hardening prompt 5.3 d): the hash path does the rest, so decodeShare stays the only way in. */
+function openCode(text) {
+  const code = codeFromInput(text);
+  if (!code) { infoLine.textContent = LINK_DAMAGED; return false; }
+  if (location.hash === `#c=${code}`) readChallengeLink();      // the same code again: no hashchange
+  else location.hash = `#c=${code}`;
+  return true;
+}
 
 const challengeBanner = createChallengeBanner(ui, { onRace: () => { clearHash(); raceChallenge(); }, onDismiss: () => { clearHash(); state.challenge = null; } });
 const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
