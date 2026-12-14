@@ -21,7 +21,7 @@
 import { Color, PerspectiveCamera } from 'three';
 import {
   THEME_IDS, FIXED_DT, MAX_SUBSTEPS, createStageHooks, createThemeHooks, createRaceConfig,
-  createInputState, createVehicleSpec, validateVehicleSpec, deltaT, racerHeading, wrap01, STORAGE_KEYS,
+  createInputState, createVehicleSpec, validateVehicleSpec, deltaT, racerHeading, wrap01, STORAGE_KEYS, KEYMAP,
 } from './contracts.js';
 import { getRecipe, makeRandomRecipe, seedFromText, trackKey } from './tracks/catalog.js';
 import { buildTrack } from './engine/trackGrammar.js';
@@ -31,6 +31,7 @@ import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
 import { createAudio } from './engine/audio.js';
 import { createGarageHooks } from './garage/garageHooks.js';
 import { createAeroLabScene } from './garage/aeroLabScene.js';
+import { createGarageUi } from './garage/garageUi.js';
 import { createDebugScene } from './render/debugScene.js';
 import { createWorldScene } from './render/worldScene.js';
 import { createPipeline } from './render/pipeline.js';
@@ -160,20 +161,45 @@ function ensureGarageView() {
   if (state.garageView) return state.garageView;
   const base = createVehicleSpec();
   const lab = createAeroLabScene({ pipeline, kit: garage.kit('high'), reflect: pipeline.quality !== 'LOW', base });
+  const panel = createGarageUi({
+    parent: ui, loadout: garage.getLoadout(), base, isUnlocked,
+    keys: { back: [...KEYMAP.pause, ...KEYMAP.garage], test: ['KeyT'] },
+    onPreview: (l) => lab.show(l || garage.getLoadout()),
+    onEquip: (l) => { const fitted = garage.setLoadout(l); panel.setLoadout(fitted); lab.show(fitted); },
+    onMode: (m) => lab.setMode(m),
+    onAction: (name) => {
+      if (name === 'back') closeGarage();
+      else if (name === 'test') { if (state.track) { garageReturn = true; hideGarage(); startRace('testDrive'); } }
+      else if (name === 'reset') { const fitted = garage.reset(); panel.setLoadout(fitted); lab.show(fitted); }
+      else if (name === 'locked') hud.toast('LOCKED');          // Stage 5 replaces this line
+    },
+    onOrbit: (dx, dy) => lab.drag(dx, dy), onZoom: (f) => lab.zoom(f), onHold: (on) => lab.hold(on),
+  });
+  panel.root.classList.add('hidden');
   lab.setReducedMotion(params.get('reducedMotion') === '1' || settings.reducedMotion);
-  return (state.garageView = { scene: lab, ui: null, compiled: false });
+  return (state.garageView = { scene: lab, ui: panel, compiled: false });
 }
 function openGarage() {
   if (state.app !== 'studio') return;
   const v = ensureGarageView(), fitted = garage.getLoadout();
-  v.scene.setMode('off'); v.scene.show(fitted);
+  v.ui.setLoadout(fitted); v.ui.setMode('off'); v.scene.setMode('off'); v.scene.show(fitted);
+  v.ui.root.classList.remove('hidden');
   studio.close(); infoLine.classList.add('hidden');
-  v.scene.setFrame({ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }, window.innerWidth, window.innerHeight);
-  if (!v.compiled) { pipeline.compile(v.scene.scene, v.scene.camera); v.compiled = true; }
-  input.clearEdges();
+  v.scene.setFrame(v.ui.freeRect(), window.innerWidth, window.innerHeight);     // freeRect measures the shown overlay
+  if (!v.compiled) {
+    // link every program of the garage before its first frame, the lab's hidden lines, arrows and heat skins included
+    const hidden = [];
+    // the lab builds its streamlines and tyre heat skins at the first lab mode: build them now (nothing shows at dt 0)
+    v.scene.lab.setMode('tunnel'); v.scene.lab.update(0, 0, 0); v.scene.lab.setMode('off');
+    v.scene.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    pipeline.compile(v.scene.scene, v.scene.camera);
+    for (const o of hidden) o.visible = false;
+    v.compiled = true;
+  }
+  v.ui.focus(); input.clearEdges();
   state.app = 'garage';
 }
-function hideGarage() {}
+function hideGarage() { state.garageView.ui.root.classList.add('hidden'); }
 function closeGarage() {
   if (state.app !== 'garage') return;
   hideGarage(); input.clearEdges();
@@ -181,12 +207,12 @@ function closeGarage() {
 }
 function disposeGarageView() {
   const v = state.garageView;
-  if (v) { v.scene.dispose(); state.garageView = null; }
+  if (v) { v.ui.dispose(); v.scene.dispose(); state.garageView = null; }
 }
 // after the first resize listener, which has already resized the pipeline
 window.addEventListener('resize', () => {
   const v = state.garageView;
-  if (state.app === 'garage' && v) v.scene.setFrame({ x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }, window.innerWidth, window.innerHeight);
+  if (state.app === 'garage' && v) v.scene.setFrame(v.ui.freeRect(), window.innerWidth, window.innerHeight);
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -543,6 +569,8 @@ renderer.setAnimationLoop((now) => {
     const v = state.garageView;
     garageClock = (garageClock + dtReal) % 3600;
     v.scene.update(dtReal, garageClock);
+    v.ui.setReadout(v.scene.readout());
+    v.ui.setLabels(v.scene.labels());
     pipeline.render(v.scene.scene, v.scene.camera, dtReal);
     return;
   }
