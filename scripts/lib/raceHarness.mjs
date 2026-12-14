@@ -4,7 +4,8 @@
 // drains the events into counters, tests the invariants of 07 section 7.3 after every step and folds the race hash.
 // Counters come from public state and events only; race.aux is read for nothing but timing.
 
-import { RACE_EVENTS, OBSTACLE_KINDS, FIXED_DT, createRaceConfig } from '../../src/contracts.js';
+import { RACE_EVENTS, OBSTACLE_KINDS, FIXED_DT, DEFAULT_CAR_SPEC, createRaceConfig, createVehicleSpec } from '../../src/contracts.js';
+import { MIN_SPACING, O } from '../../src/engine/obstacles.js';
 import { hashStep } from '../../src/engine/prng.js';
 import { createRace } from '../../src/engine/race.js';
 
@@ -17,11 +18,14 @@ const TIME_LIMIT_PER_LAP = 140;
 /**
  * @param {object} track
  * @param {{mode?: string, laps?: number, aiCount?: number, aiSkill?: number, raceSeed?: number, speedScale?: number,
- *   crestHops?: boolean, hashEvery?: number, maxViolations?: number}} [opts]
+ *   crestHops?: boolean, hashEvery?: number, maxViolations?: number, playerSpec?: object, rivalSpecs?: object[],
+ *   loadouts?: object[], designTopSpeed?: number}} [opts]   the last four go into the RaceConfig as they are (contract set 4)
  */
 export function runRace(track, opts = {}) {
   const { mode = 'speed', laps = 2, aiCount = 7, aiSkill = 0.6, raceSeed = 1, speedScale = 1, crestHops = true } = opts;
-  const config = createRaceConfig({ mode, laps, aiCount, aiSkill, raceSeed, ghostEnabled: false, speedScale, crestHops });
+  const init = { mode, laps, aiCount, aiSkill, raceSeed, ghostEnabled: false, speedScale, crestHops };
+  for (const k of ['playerSpec', 'rivalSpecs', 'loadouts', 'designTopSpeed']) if (opts[k]) init[k] = opts[k];
+  const config = createRaceConfig(init);
   const race = createRace(track, config, { playerAutopilot: true });
   const n = race.racers.length, dt = FIXED_DT;
   const st = {
@@ -30,13 +34,16 @@ export function runRace(track, opts = {}) {
     hits: 0, nearMisses: 0, vMax: 0, winnerLap: null, overdrive: 0, boostPads: 0, hops: 0, flowSum: 0, flowSamples: 0,
     limps: 0, spread: null, orderChanges: 0, rowsActive: 0, rowsAll: 0, rowCrossings: 0, shieldBlocks: 0, projectileBlocks: 0,
     fired: {}, pickups: 0, absorbs: 0, limpHitWrecks: 0, hash: 0x811c9dc5, violations: [], counts: {},
+    ranks: null, overdriveBy: new Array(n).fill(0),     // per racer id: final rank, seconds of Overdrive (lists: sumRaces skips them)
   };
   const fail = (msg) => { if (st.violations.length < (opts.maxViolations ?? 20)) st.violations.push(`${st.id} t=${race.time.toFixed(3)}: ${msg}`); };
 
   // invariant 8, once per race
   const all = new Set(track.obstacles);
   if (race.obstacles.some((o) => !all.has(o))) fail('race.obstacles is not a subset of track.obstacles');
-  if (speedScale === 1 && (race.obstacles.length !== track.obstacles.length || race.obstacles.some((o, k) => o !== track.obstacles[k]))) fail('race.obstacles differs from track.obstacles at speedScale 1');
+  // every row is active while the race's spacing floor is the default car's (a faster build on the grid raises it)
+  const floorOf = (v) => Math.max(MIN_SPACING, O.REACTION_TIME * v);
+  if (floorOf(race.designSpeed) === floorOf(DEFAULT_CAR_SPEC.topSpeed) && (race.obstacles.length !== track.obstacles.length || race.obstacles.some((o, k) => o !== track.obstacles[k]))) fail('race.obstacles differs from track.obstacles at the default design speed');
   st.rowsAll = new Set(track.obstacles.map((o) => o.t)).size;
   st.rowsActive = new Set(race.obstacles.map((o) => o.t)).size;
   st.rowCrossings = st.rowsActive * laps * n;
@@ -99,7 +106,7 @@ export function runRace(track, opts = {}) {
       progress[i] = r.progress;
       if (racing) {
         if (r.isScraping) st.wall += dt;
-        if (r.isOverdrive) st.overdrive += dt;
+        if (r.isOverdrive) { st.overdrive += dt; st.overdriveBy[i] += dt; }
         if (r.respawnTimer === 0 && !r.finished) { st.flowSum += r.flowMultiplier; st.flowSamples++; }
         if (r.speed > st.vMax) st.vMax = r.speed;
       }
@@ -121,8 +128,34 @@ export function runRace(track, opts = {}) {
   const fin = race.racers.filter((r) => r.finished).map((r) => r.totalTime).sort((a, b) => a - b);
   st.unfinished = n - fin.length;
   if (fin.length) { st.winnerLap = fin[0] / laps; st.spread = fin[fin.length - 1] - fin[0]; }
+  st.ranks = race.racers.map((r) => r.rank);
   st.race = race;
   return st;
+}
+
+/**
+ * A solo time trial with the whole game layer (Overdrive, recharge, pads, Flow): one car of `spec` on the AI at the
+ * given skill (1 = pace 0.90, no row misses), `laps` laps of which the first, from the standing start, is a warm-up.
+ * Returns { finished, lapTime (mean of the timed laps, s), laps (every lap time), falls, wall (s), overdrive (s per
+ * timed lap) }.
+ */
+export function runTimeTrial(track, spec = createVehicleSpec(), { laps = 3, aiSkill = 1, speedScale = 1 } = {}) {
+  const config = createRaceConfig({ mode: 'speed', laps, aiCount: 0, aiSkill, raceSeed: 1, ghostEnabled: false, speedScale, playerSpec: spec });
+  const race = createRace(track, config, { playerAutopilot: true });
+  const me = race.racers[0], times = [], dt = FIXED_DT, limit = laps * TIME_LIMIT_PER_LAP;
+  let falls = 0, wall = 0, overdrive = 0;
+  const onEvent = (e) => { if (e.type === 'lap') times.push(e.value); else if (e.type === 'wreck') falls++; };
+  while (!race.results && race.time <= limit) {
+    race.step(null);
+    race.drainEvents(onEvent);
+    if (me.lap >= 2 && !me.finished) { if (me.isScraping) wall += dt; if (me.isOverdrive) overdrive += dt; }
+  }
+  const timed = times.slice(1);
+  return {
+    finished: !!race.results && timed.length === laps - 1,
+    lapTime: timed.length ? timed.reduce((a, b) => a + b, 0) / timed.length : NaN,
+    laps: times, falls, wall, overdrive: overdrive / Math.max(1, laps - 1),
+  };
 }
 
 /** Sum the statistics of several races (numbers add, objects merge, lists concatenate). */

@@ -75,9 +75,14 @@ export function decodeSamples(data) {
 }
 
 // ------------------------------------------------------------------------------------------------ stored ghosts
-/** The stored form of a recorded lap: { v, key, lapTime, hz, n, t0, data }. */
+/**
+ * The stored form of a recorded lap: { v, key, lapTime, hz, n, t0, data, loadout? }. `loadout` (contract set 4) is the
+ * build the lap was driven with; a record without it is an older ghost and plays with the player's current build.
+ */
 export function ghostRecord(key, lap) {
-  return { v: 1, key, lapTime: lap.lapTime, hz: GHOST_HZ, n: lap.n, t0: lap.t0, data: encodeSamples(lap.samples, lap.n) };
+  const record = { v: 1, key, lapTime: lap.lapTime, hz: GHOST_HZ, n: lap.n, t0: lap.t0, data: encodeSamples(lap.samples, lap.n) };
+  if (lap.loadout) record.loadout = lap.loadout;
+  return record;
 }
 
 /** Whether a finished lap may replace `stored` (a stored ghost or null): faster, and no longer than 180 s. */
@@ -144,7 +149,8 @@ export function createGhost(record) {
   const state = player ? createRacerState(GHOST_ID, { isPlayer: false, isGhost: true }) : null;
   return {
     player, state, visible: false,
-    lastLap: null,                                   // the lap finished most recently: { lapTime, n, t0, samples }
+    loadout: player && record.loadout ? record.loadout : null,   // the build of the stored ghost, as stored (not checked here)
+    lastLap: null,                                   // the lap finished most recently: { lapTime, n, t0, samples, loadout }
     rec: { bufs: [new Uint16Array(CAP * GHOST_FIELDS), new Uint16Array(CAP * GHOST_FIELDS)], cur: 0, n: 0, t0: 0, overflow: false, lap: 0, lapStart: 0 },
     pose: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, speed: 0, flags: 0 },
   };
@@ -166,7 +172,7 @@ export function ghostStep(race) {
   // a line crossing this step: the lap just finished becomes lastLap, and recording starts over
   if (me.lap !== rec.lap) {
     if (rec.lap >= 1 && me.lap === rec.lap + 1 && !rec.overflow && rec.n >= 2) {
-      g.lastLap = { lapTime: a.lastCrossTime - rec.lapStart, n: rec.n, t0: rec.t0, samples: rec.bufs[rec.cur] };
+      g.lastLap = { lapTime: a.lastCrossTime - rec.lapStart, n: rec.n, t0: rec.t0, samples: rec.bufs[rec.cur], loadout: (race.config.loadouts && race.config.loadouts[0]) || null };
       rec.cur ^= 1;
     }
     rec.lap = me.lap; rec.lapStart = a.lastCrossTime; rec.n = 0; rec.overflow = false;

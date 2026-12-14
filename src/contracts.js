@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 2;
+export const CONTRACT_VERSION = 3;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -234,6 +234,7 @@ export const KEYMAP = Object.freeze({
   musicToggle: Object.freeze(['KeyN']), // music on / off; `mute` still silences everything
   qualityCycle: Object.freeze(['KeyV']), // Stage 2: LOW -> MEDIUM -> HIGH -> LOW
   themeReset: Object.freeze(['Digit0']), // Stage 2: back to the track's own theme (reservedThemeKeys 1..4 pick a look)
+  garage: Object.freeze(['KeyB']), // Stage 3: opens the garage from the Track Studio and closes it again
 });
 
 /**
@@ -267,6 +268,7 @@ export const STORAGE_KEYS = Object.freeze({
   bestLaps: 'slipstream.v1.bestLaps',
   progression: 'slipstream.v1.progression', // Stage 5
   curation: 'slipstream.v1.curation', // the owner's catalog curation picks (Studio ?curate=1)
+  garage: 'slipstream.v1.garage', // Stage 3: the fitted build, { v: 1, loadout: PartLoadout }
 });
 
 // ---------------------------------------------------------------------------
@@ -363,6 +365,13 @@ export function createTrackFrame(init = {}) {
  * @property {number} limpDuration         Seconds of System Limp Mode.
  * @property {number} wallScrapeDrain      Percent points per second while scraping a rail.
  * @property {number} flowComboGain        Flow progress added per unit-weight Flow event.
+ * @property {number} [highSpeedGrip]      Contract set 4, optional, neutral at 1. Grip factor that fades in from 60 to 100 m/s (speeds at speedScale 1).
+ * @property {number} [bankedGrip]         Contract set 4, optional, neutral at 1. Grip factor that fades in as the road turns away from level: full on a vertical wall.
+ * @property {number} [landingStability]   Contract set 4, optional, neutral at 1. Scales the angles of the clean and the perfect landing window.
+ * @property {number} [landingBoost]       Contract set 4, optional, neutral at 1. Scales the boost a clean or perfect landing gives.
+ * @property {number} [driftScrub]         Contract set 4, optional, neutral at 1. Scales the speed a drift scrubs off.
+ * @property {number} [siphonGain]         Contract set 4, optional, neutral at 1. Scales the Capacitor gain from a slipstream.
+ * @property {number} [padRecharge]        Contract set 4, optional, neutral at 1. Scales the Capacitor gain from recharge pads and from weapon pads in Speed mode.
  */
 
 /** Reference space car. Every tuning number in the Stage 1 plan assumes this spec. */
@@ -387,6 +396,13 @@ export const DEFAULT_CAR_SPEC = Object.freeze(
     limpDuration: 2.5,
     wallScrapeDrain: 14,
     flowComboGain: 0.34,
+    highSpeedGrip: 1,
+    bankedGrip: 1,
+    landingStability: 1,
+    landingBoost: 1,
+    driftScrub: 1,
+    siphonGain: 1,
+    padRecharge: 1,
   }),
 );
 
@@ -421,6 +437,20 @@ export const VEHICLE_SPEC_RANGES = Object.freeze({
 });
 
 /**
+ * Allowed range per OPTIONAL VehicleSpec field (contract set 4). A spec may leave any of them out: the engine reads a
+ * missing one as its neutral value 1 (completeVehicleSpec). validateVehicleSpec checks only the ones that are present.
+ */
+export const VEHICLE_SPEC_OPTIONAL_RANGES = Object.freeze({
+  highSpeedGrip: [0.5, 1.5],
+  bankedGrip: [0.5, 2.0],
+  landingStability: [0.5, 2.0],
+  landingBoost: [0.5, 2.0],
+  driftScrub: [0.5, 1.5],
+  siphonGain: [0, 4],
+  padRecharge: [0.5, 2.0],
+});
+
+/**
  * @param {Partial<VehicleSpec>} [overrides]
  * @returns {VehicleSpec} A fresh mutable spec based on DEFAULT_CAR_SPEC.
  */
@@ -441,7 +471,30 @@ export function validateVehicleSpec(spec) {
     if (typeof value !== 'number' || !Number.isFinite(value)) problems.push(`${key} is not a finite number`);
     else if (value < min || value > max) problems.push(`${key} = ${value} is outside [${min}, ${max}]`);
   }
+  for (const [key, [min, max]] of Object.entries(VEHICLE_SPEC_OPTIONAL_RANGES)) {
+    const value = spec[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value)) problems.push(`${key} is not a finite number`);
+    else if (value < min || value > max) problems.push(`${key} = ${value} is outside [${min}, ${max}]`);
+  }
   return problems;
+}
+
+/**
+ * A spec with every optional field present (contract set 4): `spec` itself when nothing is missing, otherwise a copy
+ * with each missing field at its neutral value 1. The engine calls it wherever a spec enters (race.createAux and
+ * ai.prepAi), so the solver never tests for a missing field.
+ * @param {VehicleSpec} spec
+ * @returns {VehicleSpec}
+ */
+export function completeVehicleSpec(spec) {
+  let out = spec;
+  for (const key of Object.keys(VEHICLE_SPEC_OPTIONAL_RANGES)) {
+    if (typeof out[key] === 'number') continue;
+    if (out === spec) out = { ...spec };
+    out[key] = 1;
+  }
+  return out;
 }
 
 /**
@@ -833,6 +886,14 @@ export function validateTrackRecipe(recipe) {
  *                                   Never affects the track.
  * @property {boolean} crestHops     true (default): a car can leave the road briefly over a sharp crest.
  *                                   false keeps every car on the road over crests.
+ * @property {VehicleSpec[]} [rivalSpecs]  Contract set 4, optional. rivalSpecs[k] is the spec of racer k + 1. A missing
+ *                                   list or entry means the default car. Each given spec must be valid.
+ * @property {PartLoadout[]} [loadouts]    Contract set 4, optional. loadouts[id] is the build racer `id` shows (0 = the
+ *                                   player). The engine only carries it: the car rig, the results and the ghost read it.
+ * @property {number} [designTopSpeed]     Contract set 4, optional, m/s. The race's design speed is speedScale times the
+ *                                   larger of this and the fastest topSpeed on the grid. main.js passes the fastest top
+ *                                   speed any build can reach, so a track has the same active obstacle rows in every
+ *                                   race, whoever is on the grid.
  */
 
 /**
@@ -1002,7 +1063,9 @@ export function createThemeHooks(themeId = 'cyber_grid', overrides = {}) {
 }
 
 /**
- * Stage 3 fills this in. `parts` maps a category id to a part id.
+ * A build. `parts` maps a category id to a part id. Stage 3 (src/garage) defines the ids: the categories are SLOTS of
+ * garage/carParts.js, the paints LIVERIES and the glow palettes GLOWS of garage/loadouts.js. Treat a loadout as
+ * immutable; one that comes from storage, a share code or a ghost record goes through sanitizeLoadout first.
  * @typedef {Object} PartLoadout
  * @property {Object<string, string>} parts
  * @property {string} liveryId
@@ -1015,6 +1078,14 @@ export function createThemeHooks(themeId = 'cyber_grid', overrides = {}) {
  * @property {(loadout: PartLoadout, base: VehicleSpec) => VehicleSpec} resolveVehicleSpec  Must return a valid VehicleSpec of the same type.
  * @property {(loadout: PartLoadout) => {body: number, glow: number}} describeLivery        Flat colours for the debug car.
  * @property {ShipModelFactory|null} [createShipModel]  Stage 3: builds the model of one racer. null = the stock car.
+ * @property {(spec: VehicleSpec, loadout: PartLoadout) => void} [onLoadoutChanged]
+ *   Contract set 4. Called by the garage after the fitted build changed and was stored. Stage 5 listens here.
+ * @property {(request: {seed: number, raceSeed: number, count: number, player: PartLoadout}) => PartLoadout[]} [rivalLoadouts]
+ *   Contract set 4. One build per rival, index k for racer k + 1. Deterministic in (seed, raceSeed). The default
+ *   returns [], which means default cars in the stock look.
+ * @property {(base: VehicleSpec) => number} [fastestTopSpeed]
+ *   Contract set 4. The highest topSpeed any build reaches from `base`, in m/s. main.js passes it as
+ *   RaceConfig.designTopSpeed.
  */
 
 /**
@@ -1030,6 +1101,9 @@ export function createThemeHooks(themeId = 'cyber_grid', overrides = {}) {
  * @property {DriftTier} driftTier
  * @property {boolean} isLimpMode
  * @property {number} time         Render clock in seconds.
+ * @property {number} [bank]       Contract set 4, optional. Radians added to the body's roll about its long axis (the
+ *                                 model's own lean). Set by the garage's drift test only; the race rig never sets it.
+ *                                 Not a barrel roll: |bank| <= 0.05.
  */
 
 /**
@@ -1045,6 +1119,8 @@ export function createThemeHooks(themeId = 'cyber_grid', overrides = {}) {
  * @property {Object[]} bodyMaterials  Lit livery materials. The rig sets `color` on rivals.
  * @property {(cue: ShipCue, dt: number) => void} [update]  If present, the rig calls it INSTEAD of animating wheels and flames.
  * @property {() => void} dispose
+ * @property {{trail?: number[][]}} [anchors]  Contract set 4, optional. Model-space points. trail: [left, right], the
+ *                                     two points a car's trails leave from. A model without anchors gets no trails.
  */
 
 /**
@@ -1053,8 +1129,14 @@ export function createThemeHooks(themeId = 'cyber_grid', overrides = {}) {
  * @property {'player'|'rival'|'ghost'} role
  * @property {number} body             0xRRGGBB.
  * @property {number} glow             0xRRGGBB.
- * @property {PartLoadout|null} loadout  The player's loadout; null for rivals and the ghost.
+ * @property {PartLoadout|null} loadout  The racer's build. Since contract set 4 also set for a rival and for the ghost
+ *                                     when the race carries one (RaceConfig.loadouts, race.ghost.loadout); null still
+ *                                     means "no build": the stock look.
  * @property {string} quality          A QualityLevel.
+ * @property {number} [racerId]        Contract set 4, optional. 0 the player, 1 to 7 rivals, 8 the ghost.
+ * @property {Object|null} [envMap]    Contract set 4, optional. A PMREM texture for the model's own materials, or null
+ *                                     for scene.environment.
+ * @property {number} [envMapIntensity]  Contract set 4, optional. Default 1.
  */
 
 /** @typedef {(request: ShipModelRequest) => ShipModel|null} ShipModelFactory  Return null to get the stock model. */
@@ -1069,6 +1151,9 @@ export function createPartLoadoutHooks(overrides = {}) {
     resolveVehicleSpec: (loadout, base) => ({ ...base }),
     describeLivery: () => ({ body: 0xffffff, glow: 0x22e0ff }),
     createShipModel: null,
+    onLoadoutChanged: noop,
+    rivalLoadouts: () => [],
+    fastestTopSpeed: (base) => base.topSpeed,
     ...overrides,
   };
 }
@@ -1083,7 +1168,8 @@ export function createPartLoadoutHooks(overrides = {}) {
  * @property {(results: RaceResult[], ctx: RaceContext) => void} onRaceFinish
  * @property {(event: RaceEvent, ctx: RaceContext) => void} onRaceEvent
  * @property {(recipe: TrackRecipe) => void} onTrackApproved
- * @property {(kind: 'track'|'part'|'theme'|'cup', id: string) => boolean} isUnlocked
+ * @property {(kind: 'track'|'part'|'theme'|'cup'|'livery'|'glow', id: string) => boolean} isUnlocked
+ *   'livery' and 'glow' since contract set 4: the garage asks for every card it shows.
  */
 
 /**

@@ -1,0 +1,74 @@
+// src/garage/garageHooks.js: the one place where the garage meets the rest of the game. It implements PartLoadoutHooks
+// (contracts.js, sets 3 and 4), owns the fitted build and its storage, and owns the two car kits.
+// No DOM and no WebGL calls: it runs in Node with createStorage(aFakeLocalStorage).
+//
+// createGarageHooks({ storage, isUnlocked, onLoadoutChanged })
+//   -> { hooks, getLoadout(), setLoadout(loadout), reset(), kit(level), dispose() }
+import { STORAGE_KEYS, createPartLoadoutHooks, createVehicleSpec, completeVehicleSpec } from '../contracts.js';
+import { resolveSpec, fastestTopSpeed as fastestOf } from './carParts.js';
+import { LIVERIES, GLOWS, DEFAULT_LOADOUT, sanitizeLoadout, sameLoadout, toStored, fromStored, liveryOf, rivalLoadouts } from './loadouts.js';
+import { createCarKit, buildCarModel } from './carAssembler.js';
+
+/**
+ * The kit a racer's model is built from. HIGH: every car from the high kit. MEDIUM: the player from the high kit, rivals
+ * and the ghost from the low kit. LOW: every car from the low kit. (The garage itself always shows the high kit.)
+ */
+export const kitLevel = (quality, role) => (quality === 'HIGH' || (quality === 'MEDIUM' && role === 'player') ? 'high' : 'low');
+
+const frozen = (l) => Object.freeze({ parts: Object.freeze({ ...l.parts }), liveryId: l.liveryId, glowId: l.glowId });
+
+/**
+ * @param {Object} deps
+ * @param {{get: Function, set: Function}} deps.storage  The game's storage (engine/storage.js).
+ * @param {(kind: string, id: string) => boolean} [deps.isUnlocked]  ProgressionHooks.isUnlocked. Asked for the stored and
+ *   the fitted build only: rivals and ghosts are not checked against the player's unlocks.
+ * @param {(spec: Object, loadout: Object) => void} [deps.onLoadoutChanged]  Called after the fitted build changed and
+ *   was stored. It becomes hooks.onLoadoutChanged.
+ */
+export function createGarageHooks({ storage, isUnlocked = () => true, onLoadoutChanged = () => {} }) {
+  let equipped = frozen(fromStored(storage.get(STORAGE_KEYS.garage, null), isUnlocked));
+  const kits = { high: null, low: null };
+  /** The session's kit of a detail level ('high' or 'low'), built on first use. It owns every car geometry and recycles the materials. */
+  const kit = (level) => { const l = level === 'low' ? 'low' : 'high'; return kits[l] || (kits[l] = createCarKit({ quality: l })); };
+
+  const hooks = createPartLoadoutHooks({
+    getDefaultLoadout: () => equipped,
+    // NOT sanitized: the contract's stock loadout ({ parts: {} }) must resolve to the base unchanged, so that a caller who
+    // never heard of the garage still gets the Stage 1 car. A base that is not a car (Stage 4) passes through untouched.
+    resolveVehicleSpec: (loadout, base) => (base.type !== 'car' ? { ...base } : resolveSpec((loadout && loadout.parts) || {}, completeVehicleSpec(base))),
+    describeLivery: (loadout) => { const l = sanitizeLoadout(loadout); return { body: LIVERIES[l.liveryId].primary, glow: GLOWS[l.glowId].color }; },
+    createShipModel: (request) => {
+      if (request.vehicleType !== 'car') return null;                 // Stage 4's jets fall back to the rig's own model
+      const l = sanitizeLoadout(request.loadout);                     // null (no build) gives the default build in the default paint
+      return buildCarModel(kit(kitLevel(request.quality, request.role)), {
+        parts: l.parts, livery: liveryOf(l.liveryId), glow: request.glow, role: request.role,
+        envMap: request.envMap ?? null, envMapIntensity: request.envMapIntensity ?? 1,
+      });
+    },
+    onLoadoutChanged,
+    rivalLoadouts: ({ seed, raceSeed, count, player }) => rivalLoadouts({ seed, raceSeed, count, player: sanitizeLoadout(player) }),
+    fastestTopSpeed: (base) => fastestOf(completeVehicleSpec(base)),
+  });
+
+  /** Fit a build: sanitized against the unlocks, stored, announced. Returns the fitted build (the old one if nothing changed). */
+  function setLoadout(loadout) {
+    const next = sanitizeLoadout(loadout, isUnlocked);
+    if (sameLoadout(next, equipped)) return equipped;
+    equipped = frozen(next);
+    storage.set(STORAGE_KEYS.garage, toStored(equipped));
+    hooks.onLoadoutChanged(hooks.resolveVehicleSpec(equipped, createVehicleSpec()), equipped);
+    return equipped;
+  }
+
+  return {
+    hooks,
+    /** The fitted build. Immutable: fit another one with setLoadout. */
+    getLoadout: () => equipped,
+    setLoadout,
+    /** Back to the default build in the default paint. */
+    reset: () => setLoadout(DEFAULT_LOADOUT),
+    kit,
+    /** Frees both kits (every car geometry and every waiting material). Models built from them must be disposed first or after: both orders are safe. */
+    dispose() { for (const l of ['high', 'low']) if (kits[l]) { kits[l].dispose(); kits[l] = null; } },
+  };
+}

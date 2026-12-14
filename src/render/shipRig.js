@@ -3,13 +3,16 @@
 //
 // HULL_STATIONS, WHEELS, hullGeometry(), createStockKit(), buildStockModel(request, kit)   port of reference/web/ship.js
 // RIVAL_GLOWS                                                                              racer ids 1..7, the same in every theme
-// createShipRig({ track, prep, def, hooks, quality })
-//   -> { group, setLook(def), setFirstPerson(on), update(race, view, dt), getMatrix(racerId), dispose() }
+// createShipRig({ track, prep, def, hooks, quality, carEnv })
+//   -> { group, setLook(def, carEnv), setFirstPerson(on), update(race, view, dt), getMatrix(racerId), glowOf(racerId),
+//        getTrail(racerId), dispose() }
 //
 // A racer's model is built the first time update sees it: hooks.parts.createShipModel?.(request) ?? the stock car. The rig
 // owns root.matrix; the model owns everything below. Racers, the ghost and the interpolated poses are read exactly where
 // debugScene.js reads them (race.racers, race.ghost.state, view.racers, view.ghost). No barrel rolls: the only roll is the
 // physics value. Nothing in update allocates.
+// Stage 3: a request carries the racer's build (RaceConfig.loadouts, race.ghost.loadout), its id and the cars' own
+// reflection capture (themeManager's assets(id).carEnv); getTrail hands the trail anchors of a garage model to carTrails.js.
 import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group,
   InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, ShaderMaterial,
@@ -20,6 +23,7 @@ import { createTrackFrame } from '../contracts.js';
 import { surfaceBasis } from '../engine/trackProfile.js';
 import { contactOffset } from './roadProfile.js';
 import { GLOW, RENDER_ORDER, glowColor, bloomGuard } from './glow.js';
+import { CAR_ENV } from './carEnv.js';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The stock car (port of reference/web/ship.js). Nose toward -Z, up +Y, origin on the hull floor (0.35 m above the road
@@ -164,15 +168,17 @@ function shadowMaterial() {
 }
 
 /**
- * @param {{track: Object, prep: Object, def: Object, hooks: Object, quality: string}} opts  the TrackDef, roadProfile's
- *   prepFrames result (for the drawn deck), the active ThemeDef, the StageHooks (hooks.parts) and the QualityLevel.
+ * @param {{track: Object, prep: Object, def: Object, hooks: Object, quality: string, carEnv?: Object|null}} opts  the
+ *   TrackDef, roadProfile's prepFrames result (for the drawn deck), the active ThemeDef, the StageHooks (hooks.parts), the
+ *   QualityLevel and the look's reflection capture for car bodies (a PMREM render target, or null for the scene's own).
  */
-export function createShipRig({ track, prep, def, hooks, quality }) {
+export function createShipRig({ track, prep, def, hooks, quality, carEnv = null }) {
   const group = new Group();
   group.name = 'ships';
   const kit = createStockKit();
   let palette = def.palette, firstPerson = false, clock = 0, race = null;
   const slots = [];                                   // racer id -> { model, cue, glow, boost, flame, limp, shown } (id 8: the ghost)
+  const trail = { anchors: null, glow: 0 };           // getTrail's reused record
 
   // blob shadows
   const shadowGeo = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shadowMat = shadowMaterial();
@@ -205,15 +211,19 @@ export function createShipRig({ track, prep, def, hooks, quality }) {
 
   function build(id, r) {
     const ghost = id === GHOST_ID, player = !ghost && r.isPlayer;
+    const loadouts = (race.config && race.config.loadouts) || null;              // contract set 4: the builds of this race
     let body, glow, loadout = null;
-    if (ghost) { body = palette.ghostCar; glow = palette.ghostCar; }
+    if (ghost) { body = palette.ghostCar; glow = palette.ghostCar; loadout = (race.ghost && race.ghost.loadout) || (loadouts && loadouts[0]) || null; }
     else if (player) {
-      loadout = hooks.parts.getDefaultLoadout();
+      loadout = (loadouts && loadouts[id]) || hooks.parts.getDefaultLoadout();
       const livery = hooks.parts.describeLivery(loadout);
       body = livery && livery.body !== undefined ? livery.body : palette.playerCar;
       glow = livery && livery.glow !== undefined ? livery.glow : palette.rail;
-    } else { body = palette.rivalCar; glow = RIVAL_GLOWS[(id - 1) % RIVAL_GLOWS.length]; }
-    const request = { vehicleType: r.vehicleType || 'car', role: ghost ? 'ghost' : player ? 'player' : 'rival', body, glow, loadout, quality };
+    } else { body = palette.rivalCar; glow = RIVAL_GLOWS[(id - 1) % RIVAL_GLOWS.length]; loadout = (loadouts && loadouts[id]) || null; }
+    const request = {
+      vehicleType: r.vehicleType || 'car', role: ghost ? 'ghost' : player ? 'player' : 'rival', body, glow, loadout, quality,
+      racerId: id, envMap: carEnv ? carEnv.texture : null, envMapIntensity: CAR_ENV.intensity,
+    };
     const model = (hooks.parts.createShipModel && hooks.parts.createShipModel(request)) || buildStockModel(request, kit);
     model.root.matrixAutoUpdate = false;
     group.add(model.root);
@@ -336,9 +346,10 @@ export function createShipRig({ track, prep, def, hooks, quality }) {
 
   return {
     group,
-    /** Restyle for another theme: models are disposed and built again in the new palette; drone colours. */
-    setLook(nextDef) {
+    /** Restyle for another theme: models are disposed and built again in the new palette and capture; drone colours. */
+    setLook(nextDef, nextCarEnv = null) {
       palette = nextDef.palette;
+      carEnv = nextCarEnv;
       disposeModels();
       glowColor(palette.rail, GLOW.shipLight, rotorMat.color);
       glowColor(palette.rail, GLOW.shipLight / 2, tetherMat.color);
@@ -350,6 +361,13 @@ export function createShipRig({ track, prep, def, hooks, quality }) {
     getMatrix(id) { const s = slots[id]; return s && s.shown ? s.model.root.matrix : null; },
     /** The glow colour of racer id's model (the rail colour before it is built). */
     glowOf(id) { const s = slots[id]; return s ? s.glow : palette.rail; },
+    /** The trail anchors (two model-space points) and the glow colour of a shown model that has them, or null. One reused record. */
+    getTrail(id) {
+      const s = slots[id], a = s && s.shown && s.model.anchors ? s.model.anchors.trail : null;
+      if (!a) return null;
+      trail.anchors = a; trail.glow = s.glow;
+      return trail;
+    },
     /** Number of models built and shown (debug overlay, art check). */
     get counts() { let built = 0, shown = 0; for (const s of slots) if (s) { built++; if (s.shown) shown++; } return { built, shown, shadows: shadows.count, drones: drones[0].count }; },
     dispose() {

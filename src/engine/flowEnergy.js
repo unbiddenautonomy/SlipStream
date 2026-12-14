@@ -107,10 +107,10 @@ export function post(state, aux, input, env, dt) {
       if (entering) {
         env.emit(EV.PAD, state.id, 0, 'weapon', -1);
         if (env.config.mode === 'combat') { if (state.heldWeapon === null && env.grantWeapon) env.grantWeapon(state); }
-        else state.capacitor += E.PAD_WEAPON_SPEED_MODE;
+        else state.capacitor += E.PAD_WEAPON_SPEED_MODE * spec.padRecharge;
       }
     } else if (type === 'recharge') {
-      state.capacitor += E.PAD_RECHARGE_RATE * dt;
+      state.capacitor += E.PAD_RECHARGE_RATE * spec.padRecharge * dt;
       if (entering) env.emit(EV.PAD, state.id, 0, 'recharge', -1);
     }
   }
@@ -148,7 +148,7 @@ export function slipstream(racers, auxList, env, dt) {
     c.slipstream = clamp(c.slipstream + (drafting ? S.UP : -S.DOWN) * dt, 0, 1);
     if (drafting) {
       const spec = ca.spec, o = racers[leader];
-      c.capacitor = Math.min(spec.capacitorMax, c.capacitor + E.SIPHON_GAIN * dt);
+      c.capacitor = Math.min(spec.capacitorMax, c.capacitor + E.SIPHON_GAIN * spec.siphonGain * dt);
       if (o.capacitor > E.SIPHON_FLOOR) o.capacitor = Math.max(E.SIPHON_FLOOR, o.capacitor - E.SIPHON_DRAIN * dt);
     }
     if (was === 0 && c.slipstream > 0) env.emit(EV.SLIPSTREAM, c.id, 1, '', leader);

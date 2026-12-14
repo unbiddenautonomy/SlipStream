@@ -64,6 +64,16 @@ export function sample(arr, q) {
 /** Index of the frame under unwrapped arc position s. Discrete properties come from this frame. */
 export const frameIdx = (tk, s) => ((Math.floor(s / tk.ds) % tk.N) + tk.N) % tk.N;
 
+/**
+ * The grip factor of the optional spec fields (contract set 4). highSpeedGrip fades in from HSG_V0 to HSG_V1, where
+ * vRef is the speed at speedScale 1; bankedGrip fades in as the road normal leaves the vertical (nY is 1 on level road
+ * and 0 on a wall). Exactly 1 for a spec with both fields at 1. The rivals' speed profile (ai.prepAi) uses it too.
+ */
+export function specGrip(sp, vRef, nY) {
+  const hs = clamp((vRef - C.HSG_V0) / (C.HSG_V1 - C.HSG_V0), 0, 1), bank = clamp(1 - nY, 0, 1);
+  return (1 + (sp.highSpeedGrip - 1) * hs) * (1 + (sp.bankedGrip - 1) * bank);
+}
+
 // ------------------------------------------------------------------------------------------------ helpers
 /**
  * Timed boosts never add up: a new one replaces the active one only when it carries more remaining impulse
@@ -175,10 +185,11 @@ function step(state, input, env, dt) {
         const impact = -state.vy, err = Math.abs(state.pitch);
         state.isAirborne = false; state.y = 0; state.vy = 0; state.pitch = 0; aux.pitchVel = 0;
         let detail;
-        if (err <= C.LAND_WINDOW) {
-          const u = clamp((err - C.LAND_PERFECT) / (C.LAND_WINDOW - C.LAND_PERFECT), 0, 1);
-          giveBoost(state, env, lerp(C.LAND_BOOST[0], C.LAND_BOOST[1], u), C.LAND_BOOST_TIME, 'landing');
-          out.landed = err <= C.LAND_PERFECT ? 3 : 2; detail = out.landed === 3 ? 'perfect' : 'clean';
+        const win = C.LAND_WINDOW * sp.landingStability, perf = C.LAND_PERFECT * sp.landingStability;
+        if (err <= win) {
+          const u = clamp((err - perf) / (win - perf), 0, 1);
+          giveBoost(state, env, lerp(C.LAND_BOOST[0], C.LAND_BOOST[1], u) * sp.landingBoost, C.LAND_BOOST_TIME, 'landing');
+          out.landed = err <= perf ? 3 : 2; detail = out.landed === 3 ? 'perfect' : 'clean';
         } else {
           state.speed *= C.HARD_LANDING_SPEED; out.landed = 1; detail = 'hard';
         }
@@ -189,7 +200,7 @@ function step(state, input, env, dt) {
   } else {
     // 8b. grounded
     const load = Math.max(C.LOAD_MIN, sp.magDownforce + ls * (C.G_LOAD * nY + clamp(kn * v * v, C.LOAD_CURVE_MIN, C.LOAD_CURVE_MAX)));
-    const aG = muEff * load * aux.gripMul;
+    const aG = muEff * load * aux.gripMul * specGrip(sp, v / cfg.speedScale, nY);
     const aGravX = -C.G_LAT * exY;
     // drift state machine (raw input.steer for entry)
     if (state.driftDir === 0 && input.airBrake && Math.abs(input.steer) >= C.DRIFT_STEER_MIN && v >= C.DRIFT_V_MIN) {
@@ -208,7 +219,7 @@ function step(state, input, env, dt) {
       aux.psiV += ((aLat + aGravX) / Math.max(v, C.V_MIN_DYN) + dir * sp.airBrakeTurnRate - kb * sdot) * dt;
       aux.beta = dir * betaLin;
       visTarget = dir * (C.DRIFT_SLIP_BASE + C.DRIFT_SLIP_STEER * Math.max(0, sIn)) * (sp.maxSlipAngle / C.DRIFT_SLIP_REF);
-      scrub = C.DRIFT_SCRUB_BASE + C.DRIFT_SCRUB_K * Math.abs(aLat) * Math.sin(Math.min(1, Math.abs(aux.beta + aux.driftVis)));
+      scrub = (C.DRIFT_SCRUB_BASE + C.DRIFT_SCRUB_K * Math.abs(aLat) * Math.sin(Math.min(1, Math.abs(aux.beta + aux.driftVis)))) * sp.driftScrub;
       state.driftCharge += sp.driftChargeRate * clamp(C.DRIFT_GRIP_BASE + C.DRIFT_GRIP_STEER * sIn, C.DRIFT_CHARGE_MIN, C.DRIFT_CHARGE_MAX) * dt;
       const tier = state.driftCharge >= C.DRIFT_T2 ? 2 : state.driftCharge >= C.DRIFT_T1 ? 1 : 0;
       if (tier > state.driftTier) { state.driftTier = tier; emit(EV.DRIFT_TIER, id, tier, '', -1); }

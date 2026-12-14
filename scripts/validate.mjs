@@ -17,11 +17,14 @@ import { buildCatalog } from '../src/tracks/catalog.js';
 import { buildTrack } from '../src/engine/trackGrammar.js';
 import { padHash, obstacleHash, validateFairness, prepRows, activeObstacles, nextRowAfter, rowAfter, MIN_SPACING, O } from '../src/engine/obstacles.js';
 import { runLap } from '../src/engine/lapSim.js';
+import { hashStep } from '../src/engine/prng.js';
 import { runRace, sumRaces } from './lib/raceHarness.mjs';
 import { createRoadAccumulator, measureTrack, ROAD_TYPES } from './lib/roadMeasure.mjs';
 import { THEME_DEFS } from '../src/themes/themeManager.js';
 import { createArtAccumulator, measureObstacles, measureLandmarks, measureSigns, measureScenery, worstBeaconReach } from './lib/artMeasure.mjs';
 import { surfaceSteps } from './lib/synthTracks.mjs';
+import { garageCheck, balanceCheck } from './lib/garageChecks.mjs';
+import { carsCheck } from './lib/carChecks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Limits. Every limit lives here, so a changed limit is visible in a diff.
@@ -120,18 +123,45 @@ export const LIMITS = Object.freeze({
     badBoard: 0, turnBoards: 24, forkBoards: 6,                      // per track (reference 19, 4)
     propGap: 40, props: 300,                                         // m from a road edge; props per track at density 1 (reference 44.0; 258)
   },
+  garage: {                     // Stage 3: the part table, the rivals' builds, one solver lap per build on four tracks
+    topSpeed: 104.0375,         // soft: the fastest build (dart or any chassis + turbine + low-drag fin); main.js passes it as designTopSpeed
+    rivalRaces: 324,            // hard: grids drawn, the player's build walking through all 81 four times
+    lapTracks: [3, 41, 79, 116], pace: 0.9,   // one catalog track per theme and tier
+    falls: 0, wallSeconds: 1.0, spreadMax: 4.0,   // soft
+    ref: { wall: '0.11', spread: '2.94' },
+  },
+  cars: {                       // Stage 3: every part and all 81 builds as geometry, both detail levels, and their streamlines
+    builds: 81, clipMax: 0.001, groundMin: 0.005, flowRatioMin: 1.01,   // hard (reference 0.0000 / 0.0004 m, 0.008 m, 1.0150)
+    trisHigh: 42000, trisLow: 18000, meshes: 24,                         // soft (reference 39,108, 16,674; 23)
+    kitTrisHigh: 230000, kitTrisLow: 95000,                              // soft (reference 212,020, 87,316)
+  },
+  balance: {                    // Stage 3, --balance: time trials and pack races of every build (prompt section 8.3)
+    trackEvery: 3, trialLaps: 3,              // 40 tracks, laps 2 and 3 timed
+    falls: 0, wallSeconds: 6, spreadMax: 3.0, fastestMin: -3.0, slowestMax: 0.75, slotGapMax: 1.0,   // soft
+    packSeeds: 9, packSeed: 5, packLaps: 2, packSkill: 0.8, packMode: 'speed', placeBand: [3.7, 5.3],   // soft
+    ref: { wall: '2.27', spread: '2.26', fastest: '-2.21', slowest: '0.05', slotGap: '0.73', placeBest: '4.02', placeWorst: '4.92',
+      fastestBuild: 'dart_mk1 + mag_claws + overdrive_turbine + low_drag_fin', slowestBuild: 'titan_rig + drift_slicks + slipstream_siphon + tri_wing_downforce' },
+  },
+  // Physics fingerprints, one row per Node major. The solver uses Math.sin, cos and exp, which repeat exactly on one
+  // engine and are not promised to across engines: a fingerprint is hard on a major that has a row and a report on any
+  // other. A row changes only in a commit whose purpose is to change how default cars drive, and that commit says so.
+  physics: {
+    22: { laps: 0xb6503688, speed: 0xc1fa889b, combat: 0x15d02e75, fast: 0xf981d37b },
+    24: { laps: 0xb6503688, speed: 0xc1fa889b, combat: 0x15d02e75, fast: 0xf981d37b },
+  },
 });
 
 // ---------------------------------------------------------------------------------------------------------------
 // Flags
 // ---------------------------------------------------------------------------------------------------------------
 function parseFlags(argv) {
-  const flags = { only: null, full: false, accept: false, verbose: false, speedScale: null };
+  const flags = { only: null, full: false, accept: false, balance: false, verbose: false, speedScale: null };
   for (const arg of argv) {
     const [k, v] = arg.replace(/^--/, '').split('=');
     if (k === 'only') flags.only = new Set(v.split(',').map((s) => s.trim()).filter(Boolean));
     else if (k === 'full') flags.full = true;
     else if (k === 'accept') flags.accept = true;
+    else if (k === 'balance') flags.balance = true;
     else if (k === 'verbose') flags.verbose = true;
     else if (k === 'speedScale') flags.speedScale = Number(v);
     else throw new Error(`validate: unknown flag ${arg}`);
@@ -145,6 +175,16 @@ function parseFlags(argv) {
 export function metric(name, value, ok, limit, cls = 'hard', ref = '') {
   return { name, value, ok: cls === 'report' ? true : !!ok, limit: limit ?? '', cls, ref };
 }
+/** A physics fingerprint (LIMITS.physics): hard where this Node major has a recorded value, a report elsewhere. */
+function printMetric(name, value, key, comparable = true) {
+  const row = LIMITS.physics[process.versions.node.split('.')[0]];
+  const want = comparable && row ? row[key] : undefined;
+  const hex = (v) => '0x' + (v >>> 0).toString(16).padStart(8, '0');
+  return metric(name, hex(value), want === undefined || value === want, want === undefined ? '' : hex(want), want === undefined ? 'report' : 'hard');
+}
+/** Fold one runLap result into a fingerprint. */
+const foldLap = (h, s) => [s.lapTime * 1e6, s.meanSpeed * 1e6, s.wall * 1e6, s.falls, s.clean, s.hard, s.hits, s.t1, s.t2, s.hops]
+  .reduce((a, v) => hashStep(a, Math.round(v)), h);
 const fmtVal = (v) => (typeof v === 'number' ? (Number.isInteger(v) ? String(v) : v.toPrecision(4)) : String(v));
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -346,11 +386,11 @@ register('laps', () => {
   const R = LIMITS.laps;
   const lines = [];
   const t = { n: 0, timeouts: 0, nonFinite: 0, falls: 0, clean: 0, hard: 0, wallTracks: 0, wall: 0, rows: 0, hits: 0, t1: 0, t2: 0, hops: 0, hopTracks: 0, hopAirMax: 0, hopHits: 0, laps: [], speeds: [] };
-  let noHops = 0, noHopsBad = 0;
+  let noHops = 0, noHopsBad = 0, print = 0x811c9dc5;
   catalogTracks().forEach(({ recipe, track: tr }, k) => {
     if (tr.error) { t.timeouts++; lines.push(`${recipe.id}: build failed`); return; }
     const s = runLap(tr);
-    t.n++;
+    t.n++; print = foldLap(print, s);
     if (s.timeout) { t.timeouts++; lines.push(`${recipe.id}: timeout`); }
     if (s.nonFinite) { t.nonFinite++; lines.push(`${recipe.id}: non-finite state`); }
     t.falls += s.falls; t.clean += s.clean; t.hard += s.hard; t.rows += s.rows; t.hits += s.hits; t.t1 += s.t1; t.t2 += s.t2;
@@ -372,6 +412,7 @@ register('laps', () => {
   return {
     summary: `${t.n} tracks: mean lap ${lapMean.toFixed(1)} s at ${mean(t.speeds).toFixed(1)} m/s, ${t.hits} of ${t.rows} rows hit, ${t.hops} crest hops on ${t.hopTracks} tracks`,
     metrics: [
+      printMetric('physics fingerprint of the 120 laps', print, 'laps'),
       metric('timeouts', t.timeouts, t.timeouts <= R.timeouts, R.timeouts, 'hard', '0'),
       metric('non-finite state', t.nonFinite, t.nonFinite <= R.nonFinite, R.nonFinite, 'hard', '0'),
       metric('falls', t.falls, t.falls <= R.falls, R.falls, 'soft', '0'),
@@ -400,12 +441,13 @@ register('laps', () => {
 // ---------------------------------------------------------------------------------------------------------------
 function raceSample(mode, raceSeed, speedScale) {
   const R = LIMITS.race, lines = [], list = [];
+  let print = 0x811c9dc5;
   catalogTracks().forEach(({ recipe, track: tr }, k) => {
     if (!ctx.flags.full && k % R.sampleEvery !== 0) return;
     if (tr.error) { lines.push(`${recipe.id}: build failed`); return; }
     const st = runRace(tr, { mode, laps: R.laps, aiCount: R.aiCount, aiSkill: R.aiSkill, raceSeed, speedScale });
     st.race = null;
-    list.push(st);
+    list.push(st); print = hashStep(print, st.hash);
     if (st.unfinished) lines.push(`${recipe.id}: ${st.unfinished} racers did not finish`);
     for (const v of st.violations) lines.push(v);
     if (ctx.flags.verbose) {
@@ -417,7 +459,7 @@ function raceSample(mode, raceSeed, speedScale) {
   const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
   t.cl = cl; t.winnerLap = mean(t.winnerLaps); t.spread = mean(t.spreads); t.hitPct = (100 * (t.obstacleHits || 0)) / Math.max(1, t.rowCrossings || 0);
   t.racersAll = list.length * (1 + R.aiCount);
-  return { t, lines, tracks: list.length };
+  return { t, lines, tracks: list.length, print };
 }
 const inBand = (v, [lo, hi]) => v >= lo && v <= hi;
 const raceSummary = (t, tracks) => `${tracks} tracks: winner lap ${t.winnerLap.toFixed(2)} s, ${t.unfinished} unfinished, ` +
@@ -426,12 +468,13 @@ const invariantMetric = (t) => metric('invariant violations (07 section 7.3, ite
 
 register('race-speed', () => {
   const R = LIMITS['race-speed'];
-  const { t, lines, tracks } = raceSample('speed', R.raceSeed, 1);
+  const { t, lines, tracks, print } = raceSample('speed', R.raceSeed, 1);
   const cl = t.cl, hardPct = (100 * t.hardLandings) / Math.max(1, t.landings);
   return {
     summary: raceSummary(t, tracks),
     metrics: [
       invariantMetric(t),
+      printMetric('physics fingerprint of the races', print, 'speed', !ctx.flags.full),
       metric(`racers that did not finish (of ${t.racersAll})`, t.unfinished, t.unfinished <= R.unfinished, R.unfinished, 'hard', '0'),
       metric('falls (wreck gap or abyss)', t.falls, t.falls <= R.falls, `<= ${R.falls}`, 'soft', '0'),
       metric('stuck respawns (wreck manual)', t.stuck, t.stuck <= R.stuck, R.stuck, 'soft', '0'),
@@ -458,7 +501,7 @@ register('race-speed', () => {
 
 register('race-combat', () => {
   const R = LIMITS['race-combat'];
-  const { t, lines, tracks } = raceSample('combat', R.raceSeed, 1);
+  const { t, lines, tracks, print } = raceSample('combat', R.raceSeed, 1);
   const cl = t.cl, hardPct = (100 * t.hardLandings) / Math.max(1, t.landings);
   const fired = (w) => t.fired[w] || 0;
   const weaponsLow = ['PLASMA_BOLT', 'SEEKER_MISSILE', 'SHOCK_MINE', 'AEGIS_SHIELD'].filter((w) => fired(w) < R.firedMin);
@@ -467,6 +510,7 @@ register('race-combat', () => {
     summary: `${raceSummary(t, tracks)}; fired ${JSON.stringify(t.fired)}, ${t.weaponHits} weapon hits, ${t.projectileBlocks} shots stopped by obstacles`,
     metrics: [
       invariantMetric(t),
+      printMetric('physics fingerprint of the races', print, 'combat', !ctx.flags.full),
       metric(`racers that did not finish (of ${t.racersAll})`, t.unfinished, t.unfinished <= R.unfinished, `<= ${R.unfinished}`, 'soft', ''),
       metric('weapons fired fewer than 30 times', weaponsLow.length ? weaponsLow.join(' ') : 'none', weaponsLow.length === 0, `each >= ${R.firedMin}`, 'soft'),
       metric('hits by weapons', t.weaponHits, t.weaponHits >= R.weaponHitsMin, `>= ${R.weaponHitsMin}`, 'soft'),
@@ -493,13 +537,14 @@ register('race-fast', () => {
   const R = LIMITS['race-fast'];
   const scale = ctx.flags.speedScale ?? R.speedScale, std = scale === R.speedScale;
   const cls = std ? 'soft' : 'report';
-  const { t, lines, tracks } = raceSample('speed', R.raceSeed, scale);
+  const { t, lines, tracks, print } = raceSample('speed', R.raceSeed, scale);
   const cl = t.cl;
   const rowsWant = ctx.flags.full ? [LIMITS.rows.kept[2], LIMITS.rows.planned] : R.rowsActive;
   return {
     summary: `speedScale ${scale}, ${raceSummary(t, tracks)}`,
     metrics: [
       invariantMetric(t),
+      printMetric('physics fingerprint of the races', print, 'fast', !ctx.flags.full && std),
       metric(`racers that did not finish (of ${t.racersAll})`, t.unfinished, t.unfinished <= R.unfinished, R.unfinished, 'hard', '0'),
       metric('rows active over the sample', `${t.rowsActive} of ${t.rowsAll}`, t.rowsActive === rowsWant[0] && t.rowsAll === rowsWant[1], `${rowsWant[0]} of ${rowsWant[1]}`, std ? 'hard' : 'report', '280 of 308'),
       metric('falls (wreck gap or abyss)', t.falls, t.falls <= R.falls, `<= ${R.falls}`, cls, '0'),
@@ -640,6 +685,14 @@ register('art', () => {
     lines: acc.lines,
   };
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// garage, cars, balance (--balance): the Stage 3 part table (scripts/lib/garageChecks.mjs) and the car geometry
+// (scripts/lib/carChecks.mjs)
+// ---------------------------------------------------------------------------------------------------------------
+register('garage', () => garageCheck({ tracks: catalogTracks(), limits: LIMITS.garage, metric }));
+register('cars', () => carsCheck({ limits: LIMITS.cars, metric }));
+register('balance', () => balanceCheck({ tracks: catalogTracks(), limits: LIMITS.balance, metric }), { optIn: 'balance' });
 
 // ---------------------------------------------------------------------------------------------------------------
 // accept (--accept): 480 recipes outside the catalog (reference run-accept.mjs)

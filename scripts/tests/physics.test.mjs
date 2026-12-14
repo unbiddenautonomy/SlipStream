@@ -7,7 +7,7 @@ import {
 import { buildFrames } from '../../src/engine/spline.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { getRecipe } from '../../src/tracks/catalog.js';
-import { carSolver, prepTrack, sample, frameIdx, giveBoost } from '../../src/engine/carPhysics.js';
+import { carSolver, prepTrack, sample, frameIdx, giveBoost, specGrip } from '../../src/engine/carPhysics.js';
 import { prepAi, aiDrive } from '../../src/engine/ai.js';
 import { createAux, createEnv } from '../../src/engine/race.js';
 import { TUNING } from '../../src/engine/tuning.js';
@@ -88,10 +88,13 @@ test('drift on a wide R 600 pad: tier 1 after 0.90 s, tier 2 after 2.00 s, relea
   assert.equal(r.state.driftDir, 0);
 });
 
-/** Drive the novice-01 jump from 120 m before the gap at 95 m/s; `trim` uses the controller's pitch output. */
-function jump(trim) {
+/**
+ * Drive the novice-01 jump from 120 m before the gap at 95 m/s; `trim` uses the controller's pitch output, otherwise
+ * `pitch` is held while the car is in the air.
+ */
+function jump(trim, spec = {}, pitch = 0) {
   const track = catalogTrack('cyber_grid-novice-01');
-  const r = rig(track);
+  const r = rig(track, { spec });
   const gapS = track.gaps[0].tStart * track.length;
   assert.ok(Math.abs(gapS - 748.5) < 1, `gap at ${gapS}`);
   r.aux.s = gapS - 120; r.state.speed = 95;
@@ -101,6 +104,7 @@ function jump(trim) {
   for (let i = 0; i < 600 && !r.of('jump_land').length; i++) {
     const inp = drive();
     if (trim) inp.pitch = aiDrive(r.state, r.aux, r.tk, r.n * DT, { drift: false, avoid: false, others: null, padTarget: null }, ctl).pitch;
+    else if (r.state.isAirborne) inp.pitch = pitch;
     r.step(inp);
     if (r.state.isAirborne) lastPitch = r.state.pitch;
   }
@@ -274,4 +278,92 @@ test('aux.out is reset at the top of every step and the public state is written'
   assert.equal(r.state.vx, r.state.speed * Math.sin(r.aux.psiV));
   assert.equal(r.state.yawSlip, r.aux.beta + r.aux.driftVis);
   assert.equal(r.aux.lastGroundS, r.aux.s);
+});
+
+// ------------------------------------------------------------------------------------------------ contract set 4
+test('specGrip: exactly 1 for neutral fields; highSpeedGrip fades in from 60 to 100 m/s, bankedGrip with 1 - nY', () => {
+  const sp = (init) => createVehicleSpec(init);
+  for (const v of [0, 59, 60, 80, 100, 140]) for (const nY of [1, 0.7, 0, -1]) assert.equal(specGrip(sp(), v, nY), 1);
+  const hs = sp({ highSpeedGrip: 0.9 });
+  assert.equal(specGrip(hs, 60, 1), 1);
+  assert.ok(Math.abs(specGrip(hs, 80, 1) - 0.95) < 1e-12);
+  assert.ok(Math.abs(specGrip(hs, 100, 1) - 0.9) < 1e-12);
+  assert.ok(Math.abs(specGrip(hs, 150, 1) - 0.9) < 1e-12, 'no further change above 100 m/s');
+  const bk = sp({ bankedGrip: 1.28 });
+  assert.equal(specGrip(bk, 100, 1), 1);
+  assert.ok(Math.abs(specGrip(bk, 100, 0.5) - 1.14) < 1e-12);
+  assert.ok(Math.abs(specGrip(bk, 100, 0) - 1.28) < 1e-12);
+  assert.ok(Math.abs(specGrip(bk, 100, -1) - 1.28) < 1e-12, 'a ceiling counts as a wall');
+  assert.ok(Math.abs(specGrip(sp({ highSpeedGrip: 0.9, bankedGrip: 1.28 }), 100, 0) - 0.9 * 1.28) < 1e-12);
+});
+
+test('highSpeedGrip scales the available grip of the solver, by speed at speedScale 1', () => {
+  const at = (speed, spec, config) => { const r = rig(straight(), { spec, config }); r.state.speed = speed; r.step(drive({ steer: 1 })); return r.aux.aG; };
+  assert.ok(Math.abs(at(100, { highSpeedGrip: 0.9 }) / at(100, {}) - 0.9) < 1e-12);
+  assert.equal(at(60, { highSpeedGrip: 0.9 }), at(60, {}));
+  assert.ok(Math.abs(at(80, { highSpeedGrip: 0.9 }) / at(80, {}) - 0.95) < 1e-12);
+  // at speedScale 1.25 the fade runs from 75 to 125 m/s
+  assert.equal(at(75, { highSpeedGrip: 0.9 }, { speedScale: 1.25 }), at(75, {}, { speedScale: 1.25 }));
+  assert.ok(Math.abs(at(125, { highSpeedGrip: 0.9 }, { speedScale: 1.25 }) / at(125, {}, { speedScale: 1.25 }) - 0.9) < 1e-12);
+});
+
+test('driftScrub scales the speed a drift scrubs off', () => {
+  const track = synth('pad600', () => toTrackDef(buildFrames(circle(600, 188), 0), { baseWidth: 400 }));
+  const lost = (driftScrub) => {
+    const r = rig(track, { spec: { driftScrub } }), dir = Math.sign(r.tk.kL[0]);
+    r.state.speed = 70;
+    for (let i = 0; i < 240; i++) r.step(drive({ steer: dir, airBrake: true, throttle: 0 }));
+    assert.equal(r.of('drift_start').length, 1);
+    return 70 - r.state.speed;
+  };
+  const base = lost(1), less = lost(0.8), more = lost(1.2);
+  assert.ok(less < base && base < more, `${less} < ${base} < ${more}`);
+  assert.ok(base - less > 0.5 && more - base > 0.5, `2 s of drift lose ${less.toFixed(2)}, ${base.toFixed(2)}, ${more.toFixed(2)} m/s`);
+});
+
+test('landingStability scales both landing windows', () => {
+  // no input lands 19.9 degrees nose-up: hard for the default car, clean inside a window of 18 x 1.15 = 20.7 degrees
+  const { r, land } = jump(false, { landingStability: 1.15 });
+  assert.equal(land.detail, 'clean');
+  assert.equal(r.aux.out.landed, 2);
+  const boost = r.of('boost');
+  assert.equal(boost.length, 1); assert.equal(boost[0].detail, 'landing');
+  assert.ok(boost[0].value >= 0.07 && boost[0].value < 0.08, `boost ${boost[0].value} (the weak end of the clean window)`);
+  assert.equal(jump(false, { landingStability: 0.9 }).land.detail, 'hard');
+  // a steady nose-down input of 0.33 lands at about 8.7 degrees: clean for the default car, perfect once the perfect
+  // window is 12 degrees, and at the weak end of clean when the windows are 3 and 9 degrees
+  const mid = (landingStability) => jump(false, { landingStability }, -0.33);
+  const std = mid(1), wide = mid(2), narrow = mid(0.5);
+  assert.equal(std.land.detail, 'clean');
+  assert.ok(std.pitchDeg > 7 && std.pitchDeg < 10, `pitch at touchdown ${std.pitchDeg} (reference 8.6)`);
+  assert.equal(wide.land.detail, 'perfect');
+  assert.ok(Math.abs(wide.r.of('boost')[0].value - 0.14) < 1e-12);
+  assert.equal(narrow.land.detail, 'clean');
+  assert.ok(narrow.r.of('boost')[0].value < 0.08 && narrow.r.of('boost')[0].value < std.r.of('boost')[0].value);
+});
+
+test('landingBoost scales the boost of a clean or perfect landing', () => {
+  const boost = jump(true, { landingBoost: 1.4 }).r.of('boost');
+  assert.equal(boost.length, 1);
+  assert.ok(Math.abs(boost[0].value - 0.14 * 1.4) < 1e-12, `boost ${boost[0].value}`);
+  assert.equal(jump(false, { landingBoost: 1.4 }).r.of('boost').length, 0, 'a hard landing still gives none');
+});
+
+test('a spec without the optional fields drives exactly like the default car', () => {
+  const old = {}; for (const k of Object.keys(createVehicleSpec())) if (!['highSpeedGrip', 'bankedGrip', 'landingStability', 'landingBoost', 'driftScrub', 'siphonGain', 'padRecharge'].includes(k)) old[k] = createVehicleSpec()[k];
+  const run = (spec) => {
+    const track = catalogTrack('cyber_grid-novice-01');
+    const state = createRacerState(0), aux = createAux(spec), tk = prepTrack(track);
+    const env = createEnv(track, tk, createRaceConfig(), () => {}, [aux]);
+    aux.ai = prepAi(tk, 0.78, spec);
+    aux.s = 0; state.speed = 60;
+    const ctl = createInputState(), trace = [];
+    for (let i = 0; i < 2400; i++) {
+      aiDrive(state, aux, tk, i * DT, { drift: true, avoid: false, others: null, padTarget: null }, ctl);
+      aux.accelMul = 1; env.time = (i + 1) * DT; carSolver.step(state, ctl, env, DT);
+      if (i % 120 === 0) trace.push(state.t, state.x, state.speed, state.pitch);
+    }
+    return trace;
+  };
+  assert.deepEqual(run(old), run(createVehicleSpec()));
 });
