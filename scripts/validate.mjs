@@ -19,6 +19,7 @@ import { padHash, obstacleHash, validateFairness, prepRows, activeObstacles, nex
 import { runLap } from '../src/engine/lapSim.js';
 import { runRace, sumRaces } from './lib/raceHarness.mjs';
 import { createRoadAccumulator, measureTrack, ROAD_TYPES } from './lib/roadMeasure.mjs';
+import { createArtAccumulator, measureObstacles } from './lib/artMeasure.mjs';
 import { surfaceSteps } from './lib/synthTracks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -109,6 +110,10 @@ export const LIMITS = Object.freeze({
     rings: 2400,                // per track (reference max 2246, mean 1846)
     tris: { deck: 60000, trim: 56000, canopy: 18000, median: 6200, paint: 2600 },   // per track (reference 53592, 49300, 15936, 5520, 2228)
     voOpen: [-0.12, 0], voHalfpipe: 0.145, voTunnel: 0.105,          // m (reference -0.12 .. 0, 0.1411, 0.1011); split exactly 0
+  },
+  art: {                        // Stage 2 prompt 8.3; every limit hard, totals report. All 120 tracks, each with its own theme's kit.
+    hitMismatch: 0, intrusion: 0, overCount: 0,
+    paintItems: 20, paintTris: 600, paintBad: 0,                     // obstacle paint per track (reference 16, 496, 0)
   },
 });
 
@@ -578,6 +583,34 @@ register('road', () => {
       metric('fork cap triangles (total)', acc.forkCaps, true, '', 'report', '190 on 120'),
       metric('canopy runs (total)', acc.canopyRuns, true, '', 'report', '30 on 120'),
       metric('build ms per track: rings + buffers', `${(acc.msRings / n).toFixed(1)} + ${(acc.msBuffers / n).toFixed(1)}`, true, '', 'report', '3.1 + 10.5'),
+    ],
+    lines: acc.lines,
+  };
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// art: what stands on and beside the road (Stage 2 prompt 8.3; ports reference run-obstacles.mjs, run-landmarks.mjs, run-plan.mjs)
+// ---------------------------------------------------------------------------------------------------------------
+register('art', () => {
+  const R = LIMITS.art, acc = createArtAccumulator();
+  for (const { recipe, track: tr } of catalogTracks()) {
+    if (tr.error) { acc.lines.push(`${recipe.id}: build failed`); continue; }
+    acc.tracks++;
+    measureObstacles(recipe.id, tr, acc);
+  }
+  if (Object.keys(acc.bad).length) acc.lines.push(`failures by kind: ${JSON.stringify(acc.bad)}`);
+  const kinds = Object.entries(acc.kinds).map(([k, v]) => `${k} ${v}`).join(', ');
+  return {
+    summary: `${acc.tracks} tracks: ${acc.obstacles} obstacles, ${acc.samples} poses, ${acc.hitMismatch} HIT mismatches, ${acc.intrusion} intrusions`,
+    metrics: [
+      metric(`obstacle poses whose HIT parts differ from blockedIntervals (of ${acc.samples})`, acc.hitMismatch, acc.hitMismatch === R.hitMismatch, R.hitMismatch, 'hard', '0 of 181056'),
+      metric('parts below 2.0 m inside the road and outside a blocked interval', acc.intrusion, acc.intrusion === R.intrusion, R.intrusion, 'hard', '0'),
+      metric(`part counts above PARTS_PER_KIND (most parts on one obstacle ${acc.maxParts})`, acc.overCount, acc.overCount === R.overCount, R.overCount, 'hard', '0; 9'),
+      metric('obstacle paint items per track, max', acc.paintItemsMax, acc.paintItemsMax <= R.paintItems, `<= ${R.paintItems}`, 'hard', '16'),
+      metric('obstacle paint triangles per track, max', acc.paintTrisMax, acc.paintTrisMax <= R.paintTris, `<= ${R.paintTris}`, 'hard', '496'),
+      metric('bad obstacle paint items', acc.paintBad, acc.paintBad === R.paintBad, R.paintBad, 'hard', '0'),
+      metric(`obstacles (total): ${kinds}`, acc.obstacles, true, '', 'report', '1886'),
+      metric('instances needed on the busiest track [BOX, PRISM, WALL]', acc.perGeoMax.join(', '), true, '', 'report', '97, 76, 22'),
     ],
     lines: acc.lines,
   };

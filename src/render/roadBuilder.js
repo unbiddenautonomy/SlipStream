@@ -14,6 +14,7 @@ import {
 import { FRAME_COUNT } from '../contracts.js';
 import { buildRoadBuffers, buildGapCaps, buildCanopy, buildMedian, buildPaint } from './roadProfile.js';
 import { GLOW, RENDER_ORDER, glowColor, glowGain, bloomGuard } from './glow.js';
+import { obstaclePaint } from './obstaclePose.js';
 
 /**
  * @param track  a TrackDef
@@ -115,7 +116,11 @@ export function createRoad({ track, rings, def, assets }) {
     /** The deck markings of the obstacles in `defs` (the one place besides load and look where the road allocates). */
     setObstaclePaint(defs) {
       clearObstaclePaint();
-      void defs;                                      // kinds 7 to 9 come from obstaclePose.obstaclePaint (slice 5)
+      const L = track.length, F = track.frames, list = [];
+      for (const d of defs) obstaclePaint(d, F[Math.round(d.t * FRAME_COUNT) % FRAME_COUNT].width, L, list);
+      if (!list.length) return;
+      const mesh = buildPaint(rings, list);
+      if (mesh.index.length) obstacleMesh = add(paintGeometry(mesh), paintMat, RENDER_ORDER.paint);
     },
     /** clock: the render clock (paint and glass animation); tau: obstacle time (race time, or the Studio's). */
     update(clock, tau) {

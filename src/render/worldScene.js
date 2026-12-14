@@ -12,6 +12,7 @@ import { Scene, FogExp2, HemisphereLight, DirectionalLight, PointLight, Object3D
 import { QUALITY_PROFILES } from './quality.js';
 import { prepFrames, buildRings } from './roadProfile.js';
 import { createRoad } from './roadBuilder.js';
+import { createObstacleSkins } from './obstacleSkins.js';
 
 const CLOCK_WRAP = 3600;                              // s: the render clock keeps shader time precise in a long session
 const POINT_LIGHTS = 4;
@@ -31,13 +32,15 @@ export function createWorldScene({ pipeline, themes, camera }) {
   scene.add(camera);
   const lights = { hemi, sun, points };
 
-  let track = null, hooks = null, prep = null, rings = null, road = null;
+  let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null;
   let theme = null;                                   // the theme hooks whose environment stands (main swaps hooks.theme before setLook)
   let profile = pipeline.profile;
   let fogBase = scene.fog.density, fogScale = 1;
   let clock = 0, studioTime = 0;
   let obstacleDefs = [];
   const overrides = [];                               // Object3Ds returned by skinObstacle / buildAnchor, removed on load and look
+  const obstacleOverrides = new Map();                // obstacle id -> its theme override (shown only while the obstacle is active)
+  let skip = new Set();                               // ids the obstacle kit does not draw
 
   /** The ThemeBuildContext of contract set 3 (a superset of Stage 1's { track, scene, quality }). */
   const buildContext = () => ({
@@ -48,13 +51,27 @@ export function createWorldScene({ pipeline, themes, camera }) {
   function clearOverrides() {
     for (const o of overrides) o.removeFromParent();
     overrides.length = 0;
+    obstacleOverrides.clear();
   }
   /** Ask the theme for its override points. The four built-in themes return null everywhere. */
   function applyOverrides(ctx) {
     clearOverrides();
     theme.skinRoad(ctx);
-    for (const d of track.obstacles) { const o = theme.skinObstacle(d, ctx); if (o && o instanceof Object3D) { scene.add(o); overrides.push(o); } }
+    for (const d of track.obstacles) {
+      const o = theme.skinObstacle(d, ctx);
+      if (o && o instanceof Object3D) { scene.add(o); overrides.push(o); obstacleOverrides.set(d.id, o); }
+    }
     for (const a of track.anchors) { const o = theme.buildAnchor(a, ctx); if (o && o instanceof Object3D) { scene.add(o); overrides.push(o); } }
+    const nextSkip = new Set(obstacleOverrides.keys());
+    const changed = nextSkip.size !== skip.size || [...nextSkip].some((id) => !skip.has(id));
+    skip = nextSkip;
+    if (changed) obstacles.setObstacles(obstacleDefs, skip);
+    showOverrides();
+  }
+  function showOverrides() {
+    if (!obstacleOverrides.size) return;
+    const active = new Set(obstacleDefs.map((d) => d.id));
+    for (const [id, o] of obstacleOverrides) o.visible = active.has(id);
   }
   function environment(ctx) {
     theme.buildEnvironment(ctx);
@@ -64,6 +81,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
 
   function clearTrack() {
     clearOverrides();
+    if (obstacles) { obstacles.dispose(); obstacles = null; }
     if (road) { road.dispose(); road = null; }
     if (theme) theme.dispose();
     track = null; hooks = null; theme = null; prep = null; rings = null;
@@ -77,7 +95,13 @@ export function createWorldScene({ pipeline, themes, camera }) {
     rings = buildRings(track, prep);
     road = createRoad({ track, prep, rings, def, assets });
     scene.add(road.group);
-    road.setObstaclePaint(obstacleDefs = track.obstacles);
+    obstacleDefs = track.obstacles;
+    road.setObstaclePaint(obstacleDefs);
+    obstacles = createObstacleSkins({ track, def });
+    scene.add(obstacles.group);
+    skip = new Set();
+    obstacles.setObstacles(obstacleDefs, skip);
+    obstacles.update(studioTime);
     const ctx = buildContext();
     applyOverrides(ctx);
     environment(ctx);
@@ -90,6 +114,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     hooks = stageHooks; theme = hooks.theme;
     const def = themes.get(theme.id), assets = themes.assets(def.id);
     road.setLook(def, assets);
+    obstacles.setLook(def);
     const ctx = buildContext();
     applyOverrides(ctx);
     environment(ctx);
@@ -105,12 +130,14 @@ export function createWorldScene({ pipeline, themes, camera }) {
     setObstacles(defs) {
       obstacleDefs = defs;
       if (road) road.setObstaclePaint(defs);
+      if (obstacles) { obstacles.setObstacles(defs, skip); showOverrides(); }
     },
     setStudioTime(tau) { studioTime = tau; },
     update(race, view, dt) {
       clock = (clock + dt) % CLOCK_WRAP;
       const tau = race ? race.time : studioTime;
       if (road) road.update(clock, tau);
+      if (obstacles) obstacles.update(tau);
       void view;
     },
     setQuality(p) { profile = p || QUALITY_PROFILES.MEDIUM; },
@@ -123,13 +150,14 @@ export function createWorldScene({ pipeline, themes, camera }) {
     onEvent(e) { void e; },
     info() {
       const r = pipeline.renderer.info;
-      return { geometries: r.memory.geometries, textures: r.memory.textures, programs: r.programs ? r.programs.length : 0, obstaclePartCount: 0, landmarkPartCount: 0 };
+      return { geometries: r.memory.geometries, textures: r.memory.textures, programs: r.programs ? r.programs.length : 0, obstaclePartCount: obstacles ? obstacles.parts : 0, landmarkPartCount: 0 };
     },
     /** For the art check and the debug overlay. */
     get track() { return track; },
     get rings() { return rings; },
     get prep() { return prep; },
     get road() { return road; },
+    get obstacleSkins() { return obstacles; },
     get obstacles() { return obstacleDefs; },
     dispose() {
       clearTrack();
