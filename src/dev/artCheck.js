@@ -1,10 +1,12 @@
 // src/dev/artCheck.js — the in-browser art check (Stage 2 prompt 6.16), loaded only by /?artcheck=1
 //
-// runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop }) -> Promise<{ pass, lines }>
+// runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop, gridRace, garage }) -> Promise<{ pass, lines }>
 //
 // Stops the frame loop and runs four checks on the real world scene: leak (only emitters may bloom), glow budget and
 // invalid pixels, memory (twenty track and look switches leave geometries, textures and programs where they were) and
-// overrides (a theme's skinObstacle / buildAnchor take those parts out of the kits). One line per check, then
+// overrides (a theme's skinObstacle / buildAnchor take those parts out of the kits). Stage 3 adds the cars (part 5: the
+// garage models on a grid under every look, bloom guard, glow budget, memory and programs over grid changes). One line
+// per check, then
 // `artcheck: PASS` or `artcheck: FAIL (n)`, to the console and to a <pre id="artcheck"> over the canvas.
 // The measuring is the harness's `measure` (reference web/main.js), ported.
 import { WebGLRenderTarget, FloatType, Vector3, Object3D } from 'three';
@@ -23,7 +25,7 @@ export const ART_CHECK = Object.freeze({
 const wrap01 = (v) => v - Math.floor(v);
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop }) {
+export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop, gridRace }) {
   const renderer = pipeline.renderer;
   const pre = document.createElement('pre');
   pre.id = 'artcheck';
@@ -47,16 +49,16 @@ export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackBy
   let failures = 0;
 
   /** Render without post-processing into the float target and read the linear HDR pixels (harness `measure`). */
-  function measure(glowOff) {
+  function measure(glowOff, target = scene.scene, cam = camera) {
     const saved = [], seen = new Set();
-    if (glowOff) scene.scene.traverse((o) => {
+    if (glowOff) target.traverse((o) => {
       const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
       if (!mats.length) return;
       if (mats.some((m) => m.userData && m.userData.glow)) { saved.push([o, 'visible', o.visible]); o.visible = false; return; }
       // a material shared by two meshes is saved once: saved twice, the second entry would restore the zero (B15)
       for (const m of mats) if (m.emissiveIntensity !== undefined && !seen.has(m)) { seen.add(m); saved.push([m, 'emissiveIntensity', m.emissiveIntensity]); m.emissiveIntensity = 0; }
     });
-    renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene.scene, camera);
+    renderer.setRenderTarget(rt); renderer.clear(); renderer.render(target, cam);
     renderer.readRenderTargetPixels(rt, 0, 0, W, H, px); renderer.setRenderTarget(null);
     for (let i = saved.length - 1; i >= 0; i--) { const [o, k, v] = saved[i]; o[k] = v; }
     let over = 0, nan = 0, max = 0;
@@ -173,6 +175,50 @@ export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackBy
   const ovOk = base[0] - patched[0] === wantObstacle && base[1] - patched[1] === wantAnchor && restored[0] === base[0] && restored[1] === base[1];
   say(`overrides: ${ovOk ? 'ok' : 'FAIL'}  obstacle parts ${base[0]} -> ${patched[0]} (expected -${wantObstacle}) -> ${restored[0]}, landmark parts ${base[1]} -> ${patched[1]} (expected -${wantAnchor}) -> ${restored[1]}`);
   if (!ovOk) failures++;
+
+  // ---- 5: cars (Stage 3). The grid of a race that is built and never stepped, under every look.
+  if (gridRace) {
+    loadTrackById(ART_CHECK.tracks[0]); scene.setFogScale(1); scene.setFirstPerson?.(false);
+    const pos = new Vector3(), right = new Vector3(), up = new Vector3(), back = new Vector3();
+    const aimCar = () => {
+      const m = scene.ships.getMatrix(0);
+      if (!m) return false;
+      m.extractBasis(right, up, back); pos.setFromMatrixPosition(m); up.normalize(); back.normalize();
+      camera.position.copy(pos).addScaledVector(back, 7.5).addScaledVector(up, 2.2);
+      look.copy(pos).addScaledVector(back, -6);
+      camera.up.copy(up); camera.fov = 72;
+      camera.aspect = W / H; camera.clearViewOffset(); camera.updateProjectionMatrix();
+      camera.lookAt(look); camera.updateMatrixWorld();
+      return true;
+    };
+    const drawGrid = (g) => { scene.update(g.race, g.view, 0); scene.update(g.race, g.view, 0); };
+    const carFails = [];
+    let carLeakMax = 0, carGlowMax = 0, carNan = 0;
+    for (const id of THEME_IDS) {
+      setLook(id);
+      const g = gridRace(1);
+      drawGrid(g);
+      if (!aimCar()) { carFails.push(`${id}: no player car`); continue; }
+      const off = measure(true), on = measure(false);
+      carLeakMax = Math.max(carLeakMax, off.over); carGlowMax = Math.max(carGlowMax, on.over); carNan += off.nan + on.nan;
+      if (off.over > 0) carFails.push(`${id}: ${off.over.toFixed(4)} above ${BLOOM.threshold} with every emitter off`);
+      if (on.over > ART_CHECK.glowBudget) carFails.push(`${id}: bloom share ${on.over.toFixed(4)} (limit ${ART_CHECK.glowBudget})`);
+      if (off.nan + on.nan) carFails.push(`${id}: ${off.nan + on.nan} non-finite pixels`);
+      await tick();
+    }
+    const ids = () => (renderer.info.programs || []).map((p) => p.id).join(',');
+    const pair = () => { for (const seed of [1, 2]) { const g = gridRace(seed); drawGrid(g); aimCar(); pipeline.render(scene.scene, camera, 0.016); } };
+    pair(); const memA = snap(), progA = ids();
+    pair(); const memB = snap(), progB = ids();
+    if (!memA.every((v, i) => v === memB[i])) carFails.push(`memory: geometries ${memA[0]} -> ${memB[0]}, textures ${memA[1]} -> ${memB[1]}, programs ${memA[2]} -> ${memB[2]} over two grid pairs`);
+    if (progA !== progB) carFails.push('programs: the program list changed between grid pairs');
+    scene.update(null, null, 0);
+    const carsOk = carFails.length === 0;
+    say(`cars: ${carsOk ? 'ok' : 'FAIL'}  4 looks, emitters off largest share ${carLeakMax.toFixed(4)}, bloom share largest ${carGlowMax.toFixed(4)} (limit ${ART_CHECK.glowBudget}), non-finite ${carNan}; memory [${memA.join(', ')}] -> [${memB.join(', ')}], programs ${progA === progB ? 'unchanged' : 'CHANGED'}`);
+    for (const f of carFails) say(`  cars: ${f}`);
+    if (!carsOk) failures++;
+    await tick();
+  }
 
   rt.dispose();
   const pass = failures === 0;

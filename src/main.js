@@ -542,5 +542,11 @@ if (params.has('artcheck') && useWorld) {
   };
   import('./dev/artCheck.js').then((m) => m.runArtCheck({
     pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop: () => renderer.setAnimationLoop(null),
+    gridRace: (raceSeed) => {                  // the loaded track's grid: built as startRace builds a race, never stepped
+      const race = createRace(state.track, raceConfigFor(state.track, state.hooks,
+        { ...raceOptions('studio'), mode: 'speed', aiCount: 7, ghost: false }, raceSeed));
+      return { race, view: { track: state.track, racers: race.racers.map((r) => poseOf(r, newPose())), ghost: null, hidePlayer: false, alpha: 1 } };
+    },
+    garage,                                    // the object of createGarageHooks
   }));
 }
