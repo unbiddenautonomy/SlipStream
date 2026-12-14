@@ -5,9 +5,10 @@
 //   setLook(hooks), setQuality(profile), setFogScale(k), setFirstPerson(on), setReducedMotion(on), onEvent(e), info() }
 //
 // Created once. It owns the Scene, its FogExp2 (restyled, never replaced), the light rig (1 hemisphere, 1 directional,
-// 4 point lights; created once, restyled, none casts a shadow) and, per track, the kits that stand on the road. The theme
-// hooks own the surroundings: sky, fog and light values, reflections, scenery. Presentation only: it reads the track,
-// the obstacle defs and the public race state, never race.aux.
+// 4 point lights; created once, restyled, none casts a shadow) and, per track, the kits that stand on the road: road,
+// signs, obstacle skins, landmarks, ships. The theme hooks own the surroundings: sky, fog and light values, reflections,
+// scenery. Presentation only: it reads the track, the obstacle defs and the public race state, never race.aux.
+// update order (4.3): render clock, tau, road, obstacles (at tau), signs, landmarks, ships; nothing reads the camera pose.
 import { Scene, FogExp2, HemisphereLight, DirectionalLight, PointLight, Object3D } from 'three';
 import { QUALITY_PROFILES } from './quality.js';
 import { prepFrames, buildRings } from './roadProfile.js';
