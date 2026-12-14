@@ -13,6 +13,11 @@
 // recordKey(recipe, vehicle); the jet's fixed numbers and its four options show only with Jet selected. The chunk editor,
 // Approve and the par lap stay car-only.
 //
+// Stage 5 (prompt 8.4), through deps.meta = { credits(), medalOf(recordKey), isUnlocked(kind, id), priceOf(kind, id),
+// buy(kind, id), notices(), resetProgress() }: a credits readout; the medal held beside each track; the medal times and
+// the best lap in the track panel; a locked Jet-Extreme tier shows its price and an Unlock button (its courses can be
+// previewed, not raced); Reset progress with a typed confirmation. Without deps.meta none of it shows.
+//
 // Keys pressed inside the panel belong to it (the panel carries data-own-keys, which input.js leaves alone).
 import { THEME_IDS, DIFFICULTY_TIERS, STORAGE_KEYS, KEYMAP, createVehicleSpec, createJetSpec } from '../contracts.js';
 import { recipesFor, makeRandomRecipe, nextSeed, seedFromText, trackKey, recordKey, trackName, hex8, getRecipe, buildCatalog } from '../tracks/catalog.js';
@@ -25,6 +30,8 @@ import { prepAi } from '../engine/ai.js';
 import { loadBest, loadCustomTracks, addCustomTrack } from '../engine/storage.js';
 import { checkCuratedTrack, signatureFamilies, overridesSource } from '../tracks/curation.js';
 import { formatTime } from './hud.js';
+import { medalTimes, jetTierOf, JET_TIER_IDS } from '../meta/progression.js';
+import { medalMark, creditsMark, creditsText } from './awardView.js';
 
 const CACHE_SIZE = 8;
 const SKILLS = [['Rookie', 0.3], ['Pro', 0.6], ['Elite', 0.9]];
@@ -64,6 +71,7 @@ export const chipChunks = (track) => track.chunks.filter((c) => c.role === 'outb
 
 export function createTrackStudio(root, deps) {
   const { settings, storage } = deps;
+  const meta = deps.meta || null;
   const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; };
   const btn = (parent, text, onClick, cls = '') => { const b = el('button', `st-btn ${cls}`, parent, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 
@@ -78,7 +86,9 @@ export function createTrackStudio(root, deps) {
   // ---------------------------------------------------------------------------------------------- layout
   const panel = el('div', 'studio hidden', root);
   panel.dataset.ownKeys = '1';
-  el('div', 'st-title', panel, 'SLIPSTREAM · TRACK STUDIO');
+  const titleRow = el('div', 'st-row st-titlerow', panel);
+  el('div', 'st-title', titleRow, 'SLIPSTREAM · TRACK STUDIO');
+  const creditsN = meta ? creditsMark(titleRow, meta.credits(), 'st-credits') : null;
   const vehRow = el('div', 'st-row st-vehicle', panel);
   el('span', 'st-label', vehRow, 'Vehicle');
   const vehBtns = [['car', 'Car'], ['jet', 'Jet']].map(([v, label]) => btn(vehRow, label, () => setVehicle(v), 'small'));
@@ -95,6 +105,10 @@ export function createTrackStudio(root, deps) {
   el('span', 'st-label', sourceRow, 'Source');
   const sourceBtns = [['catalog', 'Catalog'], ['mine', 'My Tracks']].map(([v, label]) => btn(sourceRow, label, () => { S.source = v; leaveEdit(); renderList(true); }, 'small'));
   const lockEl = el('div', 'st-lock hidden', panel, JETS_ONLY);
+  // Stage 5: a Jet-Extreme tier the player does not own
+  const tierLockRow = el('div', 'st-row st-tierlock hidden', panel);
+  const tierLockText = el('span', 'st-note', tierLockRow, '');
+  const tierBuyBtn = btn(tierLockRow, 'Unlock', () => buyTier(), 'small');
   const list = el('div', 'st-list', panel);
   const seedRow = el('div', 'st-row', panel);
   el('span', 'st-label', seedRow, 'Seed');
@@ -147,6 +161,21 @@ export function createTrackStudio(root, deps) {
   const raceBtn = btn(panel, 'RACE', () => { if (canAct()) deps.race(); }, 'st-race');
   const msgEl = el('div', 'st-msg', panel);
   const storageEl = el('div', 'st-warn hidden', panel, NO_STORAGE);
+  const noticeEl = el('div', 'st-warn hidden', panel, '');
+  // Stage 5: Reset progress, with a typed confirmation; it removes the stored progression only
+  const resetRow = el('div', 'st-row st-reset', panel);
+  const resetBtn = meta ? btn(resetRow, 'Reset progress', () => { resetBox.classList.toggle('hidden'); resetInput.value = ''; resetInput.focus(); }, 'small') : null;
+  const resetBox = el('div', 'st-row hidden', resetRow);
+  el('span', 'st-note', resetBox, 'Type RESET to remove all credits, medals, unlocks, cups and streaks:');
+  const resetInput = el('input', 'st-seed', resetBox); resetInput.type = 'text';
+  const resetGo = btn(resetBox, 'Reset', () => {
+    if (resetInput.value.trim() !== 'RESET') return;
+    meta.resetProgress(); resetBox.classList.add('hidden'); flash = 'Progress reset'; renderList(false); render();
+  }, 'small');
+  resetInput.addEventListener('input', () => { resetGo.disabled = resetInput.value.trim() !== 'RESET'; });
+  resetInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); resetGo.click(); } });
+  resetGo.disabled = true;
+  if (!resetBtn) resetRow.classList.add('hidden');
   const curEl = el('div', 'st-curate hidden', panel);
 
   const strip = el('div', 'studio-strip hidden', root);
@@ -193,9 +222,14 @@ export function createTrackStudio(root, deps) {
       const b = btn(list, '', () => { leaveEdit(); select(r); }, 'st-item');
       b.classList.toggle('on', sameRecipe(r, S.recipe));
       b.disabled = locked;
-      const best = loadBest(recordKey(r, vehicleOf(r, vehicle())), storage);
+      const key = recordKey(r, vehicleOf(r, vehicle())), best = loadBest(key, storage);
       el('span', 'st-name', b, (picks && picks[r.id] ? '★ ' : '') + r.name);
       if (isJetGroup()) el('span', 'st-theme', b, themeName(r.themeId));
+      if (meta) {
+        const m = el('span', 'st-medal', b), k = meta.medalOf(key);
+        if (k >= 0) medalMark(m, k);
+        else if (!tierOpen(r)) el('span', 'st-price', m, `${creditsText(tierPrice(r))} cr`);
+      }
       el('span', 'st-tier', b, DIFFICULTY_TIERS[r.tier]);
       el('span', 'st-best', b, best && best.lapTime !== null ? formatTime(best.lapTime) : '—');
     });
@@ -209,6 +243,19 @@ export function createTrackStudio(root, deps) {
     const n = items[Math.max(0, Math.min(items.length - 1, k + (e.key === 'ArrowDown' ? 1 : -1)))];
     n.focus(); n.click();
   });
+
+  // ---------------------------------------------------------------------------------------------- Stage 5: jet tiers
+  /** Whether a recipe's Jet-Extreme tier is open (circuits and the Novice tier always are). */
+  const tierOpen = (r) => !meta || !r || r.vehicle !== 'jet' || meta.isUnlocked('track', r.id);
+  const tierPrice = (r) => (meta ? meta.priceOf('jetTier', JET_TIER_IDS[Math.max(0, jetTierOf(r.id))]) : 0);
+  function buyTier() {
+    const r = S.recipe;
+    if (!meta || !r || tierOpen(r)) return;
+    const res = meta.buy('jetTier', JET_TIER_IDS[jetTierOf(r.id)]);
+    if (res.ok) flash = `${DIFFICULTY_TIERS[r.tier]} jet courses unlocked`;
+    else if (res.reason === 'credits') flash = `${creditsText(tierPrice(r) - meta.credits())} more credits needed`;
+    renderList(false); render();
+  }
 
   // ---------------------------------------------------------------------------------------------- building
   /** Show a recipe: build it after one animation frame so the "Generating…" label paints (04 section 4.4). */
@@ -256,6 +303,7 @@ export function createTrackStudio(root, deps) {
   function canAct() {
     if (S.status !== 'ready' || !S.track || !S.recipe) return false;
     if (!raceable(S.recipe, vehicle())) return false;          // a jet course is never raced as a car
+    if (!tierOpen(S.recipe)) return false;                     // Stage 5: a locked tier can be previewed, not raced
     if (S.edit) { const q = sequenceIssues(S.edit.seq); if (q.errors.length || q.pending.length) return false; }
     return trackKey(S.track.recipe) === trackKey(S.recipe);
   }
@@ -436,6 +484,13 @@ export function createTrackStudio(root, deps) {
     for (const p of t.pads) pads[p.type] = (pads[p.type] || 0) + 1;
     // the par lap runs the car AI's speed profile: it means nothing for a jet, so it is left out for one
     el('span', '', head, ` · ${(t.length / 1000).toFixed(2)} km${vehicleOf(r, vehicle()) === 'jet' ? '' : ` · par ${fmtPar(parLap(t))}`}`);
+    if (meta) {                                                 // Stage 5: the medal times for this vehicle and the best lap
+      const veh = vehicleOf(r, vehicle()), times = medalTimes(t, veh), best = loadBest(recordKey(r, veh), storage);
+      const row = el('div', 'st-medals', statsEl);
+      times.forEach((tm, k) => { const c = el('span', 'st-medal-time', row); medalMark(c, k); el('span', '', c, formatTime(tm)); });
+      const you = el('span', 'st-medal-time', row);
+      el('span', 'st-label', you, 'Best'); el('span', '', you, formatTime(best && best.lapTime !== null ? best.lapTime : null));
+    }
     if (!S.edit) {
       const tail = t.recipe.chunkSequence ? t.recipe.chunkSequence.length : Infinity;
       chipChunks(t).forEach((c, k) => el('span', `st-chip${k >= tail ? ' dim' : ''}`, chipsEl, c.chunkId));
@@ -456,6 +511,15 @@ export function createTrackStudio(root, deps) {
     msgEl.className = `st-msg${S.status === 'error' ? ' st-error' : ''}`;
     msgEl.textContent = S.status === 'building' ? 'Generating…' : S.status === 'error' ? S.message
       : S.recipe && !raceable(S.recipe, vehicle()) ? JETS_ONLY : flash;
+    const tierLocked = !!S.recipe && raceable(S.recipe, vehicle()) && !tierOpen(S.recipe);
+    tierLockRow.classList.toggle('hidden', !tierLocked);
+    if (tierLocked) {
+      tierLockText.textContent = `${DIFFICULTY_TIERS[S.recipe.tier]} jet courses are locked.`;
+      tierBuyBtn.textContent = `Unlock for ${creditsText(tierPrice(S.recipe))} credits`;
+    }
+    if (creditsN) creditsN.textContent = creditsText(meta.credits());
+    const notes = meta ? meta.notices() : [];
+    noticeEl.textContent = notes.join(' '); noticeEl.classList.toggle('hidden', !notes.length);
     flash = S.status === 'building' ? flash : '';
     storageEl.classList.toggle('hidden', storage.isPersistent());
     for (const b of list.querySelectorAll('.st-item')) b.classList.remove('on');
@@ -495,6 +559,8 @@ export function createTrackStudio(root, deps) {
     get recipe() { return S.recipe; },
     get track() { return S.track; },
     get state() { return S; },
+    /** Stage 5: the progression changed (credits, medals, unlocks): redraw the list and the panel. */
+    refresh() { if (open) { renderList(false); render(); } },
     dispose() { panel.remove(); strip.remove(); },
   };
 }

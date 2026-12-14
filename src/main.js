@@ -26,7 +26,7 @@ import {
 import { getRecipe as getCarRecipe, makeRandomRecipe, seedFromText, recordKey } from './tracks/catalog.js';
 import { buildCourse, getJetRecipe } from './tracks/jetCourses.js';
 import { createMetaGame } from './meta/metaGame.js';
-import { medalTimes } from './meta/progression.js';
+import { medalTimes, priceOf } from './meta/progression.js';
 import { officialKey } from './meta/officialTracks.js';
 import { dayKeyOf } from './meta/dailyChallenge.js';
 import { shortRoll } from './render/jetPose.js';
@@ -178,7 +178,29 @@ const studio = createTrackStudio(ui, {
   onSound: () => applySound(),
   garage: () => openGarage(),
   onJetOptions: (key) => applyJetOption(key),
+  meta: {                                             // Stage 5: credits, medals, the jet tiers, Reset progress
+    credits: () => meta.getState().credits,
+    medalOf: (key) => meta.medalOf(key),
+    isUnlocked, priceOf,
+    buy: (kind, id) => meta.buy(kind, id),
+    notices: () => metaNotices(),
+    resetProgress: () => { storage.remove(STORAGE_KEYS.progression); meta.reload(); resanitizeLoadout(); },
+  },
 });
+metaViews.add(() => studio.refresh());
+metaViews.add(() => { if (state.garageView) state.garageView.ui.refresh(); });
+/** The lines the Studio shows about where progress is kept (critique item 12). */
+function metaNotices() {
+  if (meta.isNewerSave()) return ['Your progress was saved by a newer version of Slipstream: this session is not saved.'];
+  if (!storage.isPersistent()) return ['Storage unavailable: progress will not be kept after this page closes.'];
+  return [];
+}
+/** After the Sandbox goes off or progress is reset: a borrowed part, paint or glow falls back to the starter one. */
+function resanitizeLoadout() {
+  const fitted = garage.setLoadout(garage.getLoadout());
+  const v = state.garageView;
+  if (v) { v.ui.setLoadout(fitted); v.scene.show(fitted); }
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The garage (Stage 3 prompt 6.15): its own scene, drawn instead of the world while state.app is 'garage'
@@ -199,7 +221,11 @@ function ensureGarageView() {
       if (name === 'back') closeGarage();
       else if (name === 'test') { if (state.track) { garageReturn = true; hideGarage(); startRace('testDrive'); } }
       else if (name === 'reset') { const fitted = garage.reset(); panel.setLoadout(fitted); lab.show(fitted); }
-      else if (name === 'locked') hud.toast('LOCKED');          // Stage 5 replaces this line
+    },
+    shop: {                                           // Stage 5: prices, Buy and the Sandbox switch
+      priceOf, credits: () => meta.getState().credits, sandbox: () => meta.getState().sandbox,
+      buy: (kind, id) => meta.buy(kind, id),
+      setSandbox: (on) => { meta.setSandbox(on); if (!on) resanitizeLoadout(); },
     },
     onOrbit: (dx, dy) => lab.drag(dx, dy), onZoom: (f) => lab.zoom(f), onHold: (on) => lab.hold(on),
   });
