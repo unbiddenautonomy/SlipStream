@@ -248,8 +248,20 @@ A second vehicle class, `vehicleType: 'jet'`, next to the car. Cars stay the pri
 | `src/tracks/catalog.js` | `recordKey(recipe, vehicleType)`. |
 | `src/ui/input.js` | Roll keys (`Z`, `X`, pad stick presses), the double tap of a steer key, `setDoubleTap`. |
 | `scripts/lib/jetChecks.mjs`, `scripts/golden/jetCourses.v1.json` | The `jets` check and the fixture of the 30 courses. |
+| `src/render/jetRig.js` | `JET`, `createJetKit({ quality })`, `buildJetModel(kit, request)`: the jet as a `ShipModel` (sweep, nozzles and flames, air-brake, navigation lights, paint); `garageHooks.createShipModel` returns it for `vehicleType: 'jet'`. |
+| `src/render/jetPose.js` | `jetBasis` (a jet's position and axes from `t, x, y, heading, pitch, roll`) and `shortRoll` (a roll interpolated the short way round). |
+| `src/render/jetElementSkins.js` | Rings, the four aerial hazards with gate posts and deck markings, the corridor grids and the tunnel funnel, built once per race from `race.jetElements` and `race.tk.jet`. |
+| `src/render/jetCorridor.js` | The scenery-in-corridor rule: `hideInCorridor`, `restoreHidden`, `countIntrusions`. |
+| `src/render/shipRig.js`, `cameraRig.js`, `worldScene.js`, `src/main.js` | Jet branches: the pose and shadow; CHASE and FIRST_PERSON for a jet (`TUNING.camera.JET`); `worldScene.setJetRace({ elements, corridor })` (`null` clears); `?vehicle=jet`, `?assist=0`, jet courses by id, `recordKey` for records and ghosts. |
 
-The render and interface files of Stage 4 (`jetRig.js`, `jetElementSkins.js`, the jet branches of `shipRig`, `cameraRig`, `worldScene`, `hud`, `audio`, `trackStudio`, `main.js`) are listed here as they land.
+The interface files of Stage 4 (the canopy, `hud`, `audio`, `trackStudio`, settings) are listed here as they land.
+
+#### Drawing a jet
+- **Pose.** A jet is placed with `jetBasis`, which builds on `jetToWorld`: heading and pitch turn the forward axis in the plain frame, the roll turns about it. Rivals' and ghosts' rolls between two steps go through `shortRoll`, so a roll across ±π does not spin the long way.
+- **Cameras.** CHASE follows in track coordinates: its offset is smoothed in `(t, x, y)` and clamped above the deck, inside a tube and inside the side walls, and it banks at most 16° with the jet. FIRST_PERSON sits at the pilot's eye and keeps the horizon level through a barrel roll unless the roll camera is `spin` and reduced motion is off.
+- **The model.** The wings sweep about a pivot at `(0.90, 0.90)` in the model's frame (span 5.41 m to 4.17 m); a pivot further aft would not shrink the span. Its light is restrained (ground rule 8): the nozzles, two navigation lights and one thin racer-colour band, all through `glowColor` and `bloomGuard`.
+- **Hazards are their boxes.** Each hazard's blocking parts (`skins.hitParts`) cover exactly its `aerialBox`, clipped to the space a jet can be in; `jetSkins.test.mjs` compares them at 16 phases. Masts and gate posts stand outside the side walls (`xs + SIDE_MARGIN + 0.5`), where no jet can be, so nothing drawn in the corridor is harmless. A debris slab tumbles ±2° and is scaled so its turned shape stays inside its box.
+- **Scenery inside the corridor.** In a jet race any landmark, board or prop instance that reaches inside `|x| ≤ xs + 2`, `0 ≤ y ≤ yh + 2` is hidden (zero-scale matrix; a plain mesh is made invisible) and given back when the race ends. The test uses the instance's bounding box in the plain frame of each frame it crosses; the bounding sphere only picks those frames, since a tall thin mast's sphere would reach far outside it. The `jets` check counts these instances on all 150 courses: 3,280 of 63,793 are hidden (at most 51 on one course), and none is drawn inside after the rule.
 
 #### The plain frame
 A car's `(t, x, y)` follows the road surface (`trackToWorld` bends `x` around a halfpipe or a tube). A jet's does not:
@@ -307,7 +319,7 @@ The barrel roll (0.45 s, 12 % charge, 1.8 s cooldown from its start, never when 
 | `ProgressionHooks` | called by `main.js` from the event drain and by `trackStudio.js` on Approve; the engine never calls a hook | Stage 5 |
 | `TrackRecipe` + `GRAMMAR_VERSION` | deterministic rebuild from a few bytes | Stage 5 share codec, daily seed |
 | `STORAGE_KEYS` | all persistence | Stages 3 and 5 (in use: `STORAGE_KEYS.garage`) |
-| `PartLoadoutHooks.createShipModel(request)` → `ShipModel` (`null` or missing: the stock car) | the ship rig talks only to the `ShipModel` shape (in use: `shipRig.js`; `ShipCue` per frame, `model.update` replaces the rig's animation) | Stage 3 liveries and parts (in use: `garageHooks.js`), Stage 4 jets (`request.vehicleType`) |
+| `PartLoadoutHooks.createShipModel(request)` → `ShipModel` (`null` or missing: the stock car) | the ship rig talks only to the `ShipModel` shape (in use: `shipRig.js`; `ShipCue` per frame, `model.update` replaces the rig's animation) | Stage 3 liveries and parts (in use: `garageHooks.js`), Stage 4 jets (in use: `request.vehicleType: 'jet'` returns `buildJetModel`) |
 | `ThemeHooks.skinObstacle(def, ctx)`, `buildAnchor(anchor, ctx)` returning an `Object3D` | replaces the kit's parts for one obstacle (skip set) or anchor (landmark rebuild) | Stage 3 and 5 themed sets |
 | `ThemeDef.scenery` (a kit of three props) and `PROP_SHAPES` | macro scenery | new themes |
 | `pipeline.makeEnvironment(envScene, sigma)`, `themes.assets(id).env` | reflection captures | Stage 3 showroom (in use: `assets(id).carEnv`, the cars' capture in a race) |
