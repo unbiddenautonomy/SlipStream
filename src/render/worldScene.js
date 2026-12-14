@@ -15,6 +15,7 @@ import { createRoad } from './roadBuilder.js';
 import { createObstacleSkins } from './obstacleSkins.js';
 import { createTrackSigns } from './trackSigns.js';
 import { createLandmarks } from './anchors.js';
+import { createShipRig } from './shipRig.js';
 
 const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
 const CLOCK_WRAP = 3600;                              // s: the render clock keeps shader time precise in a long session
@@ -35,11 +36,11 @@ export function createWorldScene({ pipeline, themes, camera }) {
   scene.add(camera);
   const lights = { hemi, sun, points };
 
-  let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null, signs = null, landmarks = null;
+  let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null, signs = null, landmarks = null, ships = null;
   let theme = null;                                   // the theme hooks whose environment stands (main swaps hooks.theme before setLook)
   let profile = pipeline.profile;
   let fogBase = scene.fog.density, fogScale = 1;
-  let clock = 0, studioTime = 0;
+  let clock = 0, studioTime = 0, firstPerson = false;
   let obstacleDefs = [];
   const overrides = [];                               // Object3Ds returned by skinObstacle / buildAnchor, removed on load and look
   const obstacleOverrides = new Map();                // obstacle id -> its theme override (shown only while the obstacle is active)
@@ -97,6 +98,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     if (obstacles) { obstacles.dispose(); obstacles = null; }
     if (signs) { signs.dispose(); signs = null; }
     if (landmarks) { landmarks.dispose(); landmarks = null; }
+    if (ships) { ships.dispose(); ships = null; }
     if (road) { road.dispose(); road = null; }
     if (theme) theme.dispose();
     track = null; hooks = null; theme = null; prep = null; rings = null;
@@ -121,6 +123,9 @@ export function createWorldScene({ pipeline, themes, camera }) {
     obstacles.update(studioTime);
     anchorSkip = new Set();
     buildLandmarks(def);
+    ships = createShipRig({ track, prep, def, hooks, quality: profile.id });
+    ships.setFirstPerson(firstPerson);
+    scene.add(ships.group);
     const ctx = buildContext();
     applyOverrides(ctx);
     environment(ctx);
@@ -136,6 +141,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     obstacles.setLook(def);
     signs.setLook(def);
     landmarks.setLook(def);
+    ships.setLook(def);
     const ctx = buildContext();
     applyOverrides(ctx);
     environment(ctx);
@@ -161,14 +167,14 @@ export function createWorldScene({ pipeline, themes, camera }) {
       if (obstacles) obstacles.update(tau);
       if (signs) signs.update(clock);
       if (landmarks) landmarks.update(clock);
-      void view;
+      if (ships) ships.update(race, view, dt);
     },
     setQuality(p) { profile = p || QUALITY_PROFILES.MEDIUM; },
     setFogScale(k) {
       fogScale = k;
       scene.fog.density = fogBase * fogScale;
     },
-    setFirstPerson(on) { void on; },
+    setFirstPerson(on) { firstPerson = !!on; if (ships) ships.setFirstPerson(firstPerson); },
     setReducedMotion(on) { void on; },
     onEvent(e) { void e; },
     info() {
@@ -183,6 +189,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     get obstacleSkins() { return obstacles; },
     get signs() { return signs; },
     get landmarks() { return landmarks; },
+    get ships() { return ships; },
     get obstacles() { return obstacleDefs; },
     dispose() {
       clearTrack();
