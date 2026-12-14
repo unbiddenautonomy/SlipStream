@@ -36,6 +36,24 @@ test('results menu: a cup race goes on to the next race and never offers a resta
   const { resultItems, RESULT_ITEMS } = await import('../../src/ui/hud.js');
   assert.equal(resultItems(null), RESULT_ITEMS);
   assert.equal(resultItems({ award: null, daily: null, cup: null }), RESULT_ITEMS);
-  assert.deepEqual(resultItems({ cup: { done: false } }).map((x) => x[1]), ['next', 'cups']);
-  assert.deepEqual(resultItems({ cup: { done: true } }).map((x) => x[1]), ['cups', 'studio']);
+  assert.deepEqual(resultItems({ cup: { done: false } }).map((x) => x[1]), ['next', 'cups', 'share']);
+  assert.deepEqual(resultItems({ cup: { done: true } }).map((x) => x[1]), ['cups', 'studio', 'share']);
+});
+
+test('share link: one function builds it; a catalog track is 6 characters and decodes to the same recipe and vehicle', async () => {
+  const { buildShareLink, catalogIndexOf } = await import('../../src/ui/shareLink.js');
+  const { decodeShare } = await import('../../src/meta/shareCodec.js');
+  const c = getRecipe('solar_ruins-pro-02'), j = buildJetCatalog()[29], cat = shareCatalog();
+  assert.equal(catalogIndexOf(j), 149);
+  for (const [recipe, vehicle] of [[c, 'car'], [c, 'jet'], [j, 'jet']]) {
+    const link = buildShareLink({ recipe, vehicle, base: 'https://example.test/' });
+    assert.equal(link.chars, 6);
+    assert.ok(link.url.startsWith('https://example.test/#c='));
+    const d = decodeShare(link.url.slice(link.url.indexOf('#')), (i) => cat[i] || null);
+    assert.equal(d.ok, true); assert.equal(d.recipe.id, recipe.id); assert.equal(d.vehicle, vehicle); assert.equal(d.ghost, null);
+  }
+  const random = { ...c, id: 'seed-x', seed: 12345, source: 'custom' };
+  assert.equal(catalogIndexOf(random), -1);
+  const d = decodeShare(buildShareLink({ recipe: random }).code);
+  assert.equal(d.ok, true); assert.equal(d.recipe.source, 'shared'); assert.equal(d.recipe.seed, 12345);
 });

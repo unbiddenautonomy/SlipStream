@@ -225,3 +225,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; col
 .daily-bounties .tick { display: inline-block; width: 14px; height: 14px; border: 1px solid rgba(200, 220, 255, 0.4); border-radius: 3px; font-size: 11px; line-height: 14px; text-align: center; }
 .daily-bounties li.done .tick { background: rgba(120, 170, 130, 0.35); }
 .daily-summary { margin: 0 auto 10px; text-align: left; max-width: 420px; }
+.share-panel { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); width: 520px; max-width: calc(100% - 40px); box-sizing: border-box; padding: 12px 14px; background: rgba(6, 10, 20, 0.95); border: 1px solid rgba(127, 216, 255, 0.25); border-radius: 6px; pointer-events: auto; display: flex; flex-direction: column; gap: 8px; font-size: 13px; z-index: 5; outline: none; }
+.share-opt { font-size: 12px; display: flex; gap: 6px; align-items: center; }
+.share-url { width: 100%; box-sizing: border-box; font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.challenge-banner { right: auto; width: 460px; top: 20px; }
+.challenge-line { margin: 0 auto 10px; font-size: 15px; font-weight: 600; }

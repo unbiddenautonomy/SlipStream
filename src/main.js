@@ -26,7 +26,7 @@ import {
 import { getRecipe as getCarRecipe, makeRandomRecipe, seedFromText, recordKey } from './tracks/catalog.js';
 import { buildCourse, getJetRecipe } from './tracks/jetCourses.js';
 import { createMetaGame } from './meta/metaGame.js';
-import { medalTimes, priceOf } from './meta/progression.js';
+import { medalTimes, priceOf, medalFor } from './meta/progression.js';
 import { officialKey } from './meta/officialTracks.js';
 import { dayKeyOf } from './meta/dailyChallenge.js';
 import { shortRoll } from './render/jetPose.js';
@@ -44,8 +44,11 @@ import { createThemeManager } from './themes/themeManager.js';
 import { resolveQuality, nextQuality } from './render/quality.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
-import { createHud, pauseItems, resultItems } from './ui/hud.js';
-import { createCupsScreen, createDailyCard } from './ui/metaScreens.js';
+import { createHud, pauseItems, resultItems, formatTime } from './ui/hud.js';
+import { createCupsScreen, createDailyCard, createChallengeBanner } from './ui/metaScreens.js';
+import { buildShareLink, createSharePanel } from './ui/shareLink.js';
+import { decodeShare, ghostRecordFromShare } from './meta/shareCodec.js';
+import { shareCatalog } from './meta/officialTracks.js';
 import { CUPS } from './meta/cups.js';
 import { resolveDaily, dailyChallenge, dailyView, raceOffer } from './meta/dailyChallenge.js';
 import { createTrackStudio, vehicleOf } from './ui/trackStudio.js';
@@ -179,6 +182,7 @@ const studio = createTrackStudio(ui, {
   race: () => startRace('studio'),
   cups: () => cupsScreen.open(),
   daily: () => openDaily(),
+  share: (recipe) => openShare(recipe, vehicleOf(recipe, settings.vehicle)),
   onApproved: (recipe) => { if (state.hooks) state.hooks.progression.onTrackApproved(recipe); },
   onSound: () => applySound(),
   garage: () => openGarage(),
@@ -244,6 +248,50 @@ function startDaily() {
     speedScale: 1, crestHops: true, ghost: true, dayKey: c.dayKey, attempt: c.attempt,
   };
   startRace('daily');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sharing (Stage 5 prompt 8.2): the Share button builds a link (shareLink.js) and copies it; a #c= link received at
+// boot or on hashchange opens the challenge banner. decodeShare and validateTrackRecipe are the only way in.
+// ---------------------------------------------------------------------------------------------------------------
+let shareTarget = null;
+const sharePanel = createSharePanel(ui, {
+  build: (includeGhost) => {
+    const { recipe, vehicle } = shareTarget, stored = loadGhost(storage, recordKey(recipe, vehicle));
+    const link = buildShareLink({ recipe, vehicle, ghost: includeGhost ? stored : null, base: location.origin + location.pathname });
+    return { ...link, hasGhost: !!stored };
+  },
+});
+function openShare(recipe, vehicle) { if (!recipe) return; shareTarget = { recipe, vehicle }; sharePanel.open(); }
+
+const challengeBanner = createChallengeBanner(ui, { onRace: () => { clearHash(); raceChallenge(); }, onDismiss: () => { clearHash(); state.challenge = null; } });
+const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
+const LINK_DAMAGED = 'This challenge link is damaged or from another version';
+/** Read a #c= link: the banner over the Studio preview of its track, or one line when it cannot be used. */
+function readChallengeLink() {
+  if (!location.hash.startsWith('#c=')) return false;
+  const cat = shareCatalog(), d = decodeShare(location.hash, (i) => cat[i] || null);
+  const track = d.ok ? buildCourse(d.recipe) : null;
+  if (!d.ok || !track || track.error) { clearHash(); infoLine.textContent = LINK_DAMAGED; return false; }
+  if (state.app !== 'studio') toStudio();
+  cupsScreen.close(); dailyCard.close();
+  showBuiltTrack(track); studio.adopt(track); studio.open(track.recipe);
+  const lap = d.ghost ? d.ghost.lapTime : null;
+  state.challenge = { recipe: d.recipe, vehicle: d.vehicle, track, ghost: d.ghost };
+  challengeBanner.open({ trackName: track.recipe.name, vehicle: d.vehicle, lapTime: lap, lapTimeText: lap !== null ? formatTime(lap) : '', medal: lap !== null ? medalFor(lap, medalTimes(track, d.vehicle)) : -1 });
+  return true;
+}
+window.addEventListener('hashchange', () => readChallengeLink());
+/** A solo standard race of 3 laps on the received track, against the friend's ghost (never stored; a link unlocks nothing). */
+function raceChallenge() {
+  const c = state.challenge;
+  if (!c) return;
+  if (state.track !== c.track) { showBuiltTrack(c.track); studio.adopt(c.track); }
+  state.raceSpec = {
+    vehicle: c.vehicle, mode: 'speed', laps: 3, aiCount: 0, aiSkill: 0.6, raceSeed: null, speedScale: 1, crestHops: true, ghost: true,
+    ghostRecord: c.ghost ? ghostRecordFromShare(c.ghost, c.track.length, c.vehicle, recordKey(c.recipe, c.vehicle)) : null,
+  };
+  startRace('challenge');
 }
 
 /** Load and start the next race of the cup in progress. A race left before its finish is run again with the same seeds. */
@@ -500,8 +548,9 @@ function startRace(kind = state.raceKind) {
     standard: state.standard, autopilot: raceOpts.autopilot, attempt: raceOpts.attempt | 0, dayKey: raceOpts.dayKey ?? null,
   });
   if (!state.raceMeta) { if (state.app !== 'studio') toStudio(); openDaily(); return; }     // a daily card of another day: show today's
-  const ghost = loadGhost(storage, state.trackKey);
-  if (ghost) touchGhostIndex(storage, state.trackKey);
+  const friend = kind === 'challenge' && state.raceSpec ? state.raceSpec.ghostRecord : null;   // Stage 5: the friend's ghost
+  const ghost = friend || loadGhost(storage, state.trackKey);
+  if (ghost && !friend) touchGhostIndex(storage, state.trackKey);
   const race = createRace(track, config, { playerAutopilot: raceOpts.autopilot, ghost });
   state.race = race;
   audio.startRace(track, config);
@@ -562,7 +611,10 @@ function showResults() {
   const opened = openTiers().findIndex((on, k) => on && !opensBefore[k]);
   const summary = meta.lastSummary(), d = summary && summary.daily;
   const dailyInfo = d ? { texts: dailyChallenge(d.dayKey, state.raceMeta.attempt).bounties.map((b) => b.text(d.offer)), held: dailyView(meta.getState(), d.dayKey).bounties } : null;
-  state.resultsData = { results: state.race.results, summary, credits: meta.getState().credits, cupInfo: { opens: opened }, dailyInfo };
+  const me = state.race.results.find((r) => r.isPlayer), friendLap = state.raceKind === 'challenge' && state.raceSpec && state.raceSpec.ghostRecord ? state.raceSpec.ghostRecord.lapTime : null;
+  const challengeLine = friendLap === null ? '' : !me || me.bestLapTime === null ? 'No lap to compare with the ghost'
+    : me.bestLapTime < friendLap ? `You beat the ghost by ${(friendLap - me.bestLapTime).toFixed(2)} s` : `The ghost was ${(me.bestLapTime - friendLap).toFixed(2)} s faster`;
+  state.resultsData = { results: state.race.results, summary, credits: meta.getState().credits, cupInfo: { opens: opened }, dailyInfo, challengeLine };
   hud.show('results', { ...state.resultsData, index: 0 });
   input.clearEdges();
 }
@@ -590,6 +642,7 @@ function menuPick(menu, item) {
     else if (item === 'studio') toStudio();
     else if (item === 'next') runCupRace();
     else if (item === 'cups') { toStudio(); cupsScreen.open(); }
+    else if (item === 'share') openShare(state.recipe, state.raceMeta ? state.raceMeta.vehicle : vehicleFor(state.recipe));
   }
 }
 
@@ -725,6 +778,7 @@ window.addEventListener('blur', () => pause());
     if (track.error) { infoLine.textContent = `${recipe.id}: ${track.error} ${JSON.stringify(track.problems || track.reasons)}`; studio.open(); }
     else { showBuiltTrack(track); studio.adopt(track); if (wantStudio) studio.open(recipe); else startRace('url'); }
   } else studio.open(getRecipe(settings.lastRecipeId) || getRecipe('cyber_grid-novice-01'));
+  if (!direct) readChallengeLink();                    // Stage 5: a challenge link, read once per boot (and on hashchange)
 }
 
 if (params.get('verify') === '1') {

@@ -46,11 +46,11 @@ export function pauseItems(jet, settings = {}) {
 }
 
 /** The results screen's items. A cup race goes on to the next race, never restarts a booked race (Stage 5). */
-export const RESULT_ITEMS = Object.freeze([['Restart (R)', 'restart'], ['Studio (Enter)', 'studio']]);
+export const RESULT_ITEMS = Object.freeze([['Restart (R)', 'restart'], ['Studio (Enter)', 'studio'], ['Share', 'share']]);
 export function resultItems(summary) {
   const cup = summary && summary.cup;
   if (!cup) return RESULT_ITEMS;
-  return cup.done ? [['Cups (Enter)', 'cups'], ['Studio', 'studio']] : [['Next race (Enter)', 'next'], ['Cups', 'cups']];
+  return cup.done ? [['Cups (Enter)', 'cups'], ['Studio', 'studio'], ['Share', 'share']] : [['Next race (Enter)', 'next'], ['Cups', 'cups'], ['Share', 'share']];
 }
 
 /** The jet's keys for the pause menu's controls card. */
@@ -400,6 +400,7 @@ export function createHud(root, handlers = {}) {
     // Stage 5: the award; it counts up only the first time this summary is shown (a menu move redraws the screen)
     if (data.summary && data.summary.cup) renderCupSummary(resultsEl, data.summary.cup, data.results, data.cupInfo || {});
     if (data.summary && data.summary.daily) renderDailySummary(resultsEl, data.summary.daily, data.dailyInfo || {});
+    if (data.challengeLine) el('div', 'challenge-line', resultsEl, data.challengeLine);
     renderAward(resultsEl, data.summary || null, { credits: data.credits || 0, animate: data.summary !== lastSummary });
     lastSummary = data.summary || null;
     const box = el('div', 'menu-items', resultsEl);
