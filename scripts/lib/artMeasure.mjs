@@ -6,6 +6,7 @@ import { obstacleParts, obstaclePaint, ROLE, FLAG, STRIDE, MAX_PARTS, PARTS_PER_
 import * as RP from '../../src/render/roadProfile.js';
 import { planLandmarks, BEACONS, beaconReach } from '../../src/render/anchors.js';
 import { planSigns } from '../../src/render/trackSigns.js';
+import { planScenery } from '../../src/render/scenery.js';
 
 export const POSES_PER_OBSTACLE = 96;
 
@@ -19,6 +20,8 @@ export function createArtAccumulator() {
     anchors: 0, beacons: 0, hoops: 0, gantries: 0, masts: 0, dropped: 0, lmParts: 0, lmPartsMax: 0, hoopsMax: 0, badBasis: 0, minFit: Infinity,
     // signs (run-plan.mjs)
     turn: 0, sharp: 0, fork: 0, turnMax: 0, forkMax: 0, noTurn: 0, badBoard: 0, badSide: 0,
+    // scenery (run-plan.mjs)
+    sceneryRuns: 0, subset: 0, propGap: Infinity, props: { max: 0, min: Infinity, sum: 0 },
   };
 }
 
@@ -122,4 +125,23 @@ export function measureSigns(id, tr, acc) {
   }
   acc.turn += nt; acc.fork += nf; acc.turnMax = Math.max(acc.turnMax, nt); acc.forkMax = Math.max(acc.forkMax, nf); if (!nt) acc.noTurn++;
   return signs;
+}
+
+/** Scenery of one track with one kit (run-plan.mjs, scenery part): the rank rule, the props at density 1, their clearance. */
+export function measureScenery(id, tr, kit, acc) {
+  const all = [0.35, 0.7, 1.0].map((d) => planScenery(tr, kit, d));
+  acc.sceneryRuns++;
+  const key = (p) => `${p.x},${p.y},${p.z},${p.scale}`, byRank = (d) => all[2].filter((p) => p.rank < d).map(key).join('|');
+  if (all[0].map(key).join('|') === byRank(0.35) && all[1].map(key).join('|') === byRank(0.7)) acc.subset++;
+  else acc.lines.push(`${id}: scenery of a lower density is not the rank-filtered plan`);
+  const n = all[2].length;
+  acc.props.max = Math.max(acc.props.max, n); acc.props.min = Math.min(acc.props.min, n); acc.props.sum += n;
+  const F = tr.frames;
+  for (const p of all[2]) {
+    const R = kit.props.find((k) => k.id === p.prop).radius * p.scale;
+    for (let j = 0; j < F.length; j++) {
+      const f = F[j], d = Math.hypot(f.position.x - p.x, f.position.y - p.y, f.position.z - p.z) - R - 0.5 * f.width;
+      if (d < acc.propGap) acc.propGap = d;
+    }
+  }
 }

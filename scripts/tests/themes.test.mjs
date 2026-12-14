@@ -61,3 +61,17 @@ test('themes: createSkyMaterial', () => {
     m.dispose();
   }
 });
+
+test('themes: each theme carries a scenery kit of three props with positive weights', () => {
+  for (const def of Object.values(THEME_DEFS)) {
+    const k = def.scenery;
+    assert.ok(k && Object.isFrozen(k), `${def.id}.scenery frozen`);
+    assert.ok(Number.isInteger(k.seed) && k.fill > 0 && k.fill <= 1, `${def.id}.scenery seed and fill`);
+    assert.ok(isColour(k.body.color) && k.body.metalness >= 0 && k.body.roughness > 0, `${def.id}.scenery body`);
+    assert.equal(k.props.length, 3, `${def.id}: three props`);
+    for (const p of k.props) {
+      assert.ok(p.weight > 0 && p.radius > 0 && p.sMin > 0 && p.sMax >= p.sMin && p.yMax >= p.yMin, `${def.id}.${p.id}`);
+      assert.ok(p.glow === undefined || isColour(p.glow), `${def.id}.${p.id}.glow`);
+    }
+  }
+});

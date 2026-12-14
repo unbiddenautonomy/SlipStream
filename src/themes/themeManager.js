@@ -9,6 +9,7 @@ import { THEME_IDS, createThemeHooks, createTrackFrame } from '../contracts.js';
 import { RENDER_ORDER } from '../render/glow.js';
 import { deckLayers, trimLayers, bake, toMaps } from '../render/proceduralTextures.js';
 import { createSkyMaterial } from './skyShader.js';
+import { createScenery } from '../render/scenery.js';
 import cyber_grid from './cyberGrid.js';
 import astral_vortex from './astralVortex.js';
 import solar_ruins from './solarRuins.js';
@@ -61,7 +62,7 @@ export function createThemeManager({ pipeline }) {
   function hooksFor(id) {
     const def = get(id);
     const UP = new Vector3(0, 1, 0), dir = new Vector3(0, 1, 0), target = new Vector3(), frame = createTrackFrame();
-    const built = { scenery: null };                  // the scenery arrives with slice 7 (6.9)
+    const built = { scenery: null };                  // what buildEnvironment made that setQuality reaches
     let a = null, dome = null, scene = null, lights = null, track = null;
     const hooks = createThemeHooks(def.id, {
       label: def.label,
@@ -77,6 +78,9 @@ export function createThemeManager({ pipeline }) {
         dome = new Mesh(domeGeometry, a.sky);
         dome.renderOrder = RENDER_ORDER.sky; dome.frustumCulled = false;
         scene.add(dome);
+        if (built.scenery) built.scenery.dispose();
+        built.scenery = track ? createScenery({ track, kit: def.scenery, density: ctx.density ?? 1 }) : null;
+        if (built.scenery) scene.add(built.scenery.group);
         dir.set(0, 1, 0);
         live.set(hooks, built);
       },
