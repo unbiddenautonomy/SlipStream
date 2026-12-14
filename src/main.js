@@ -10,6 +10,8 @@
 //         the Studio's own choices apply to its races)
 // Settings, best laps and ghosts live in storage.js (04 section 4.3); a URL parameter overrides a stored setting for
 // this page only. Without raceSeed each race takes the next settings.raceCounter, so repeat races vary.
+// Sound (audio.js, 06 sections 6.8 and 6.9) starts on the first key or pointer press; M mutes everything, N switches
+// the music; the volumes are set in the Studio. The Studio itself is silent.
 import { ACESFilmicToneMapping, Color, PerspectiveCamera, SRGBColorSpace, WebGLRenderer } from 'three';
 import {
   THEME_IDS, FIXED_DT, MAX_SUBSTEPS, createStageHooks, createThemeHooks, createRaceConfig,
@@ -20,6 +22,7 @@ import { buildTrack } from './engine/trackGrammar.js';
 import { createRace } from './engine/race.js';
 import { storage, loadSettings, saveSettings, loadBest, recordBest } from './engine/storage.js';
 import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
+import { createAudio } from './engine/audio.js';
 import { createDebugScene } from './render/debugScene.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
@@ -72,7 +75,18 @@ const state = { track: null, race: null, hooks: null, recipe: null, previewTime:
 const settings = loadSettings();
 const input = createInput(window, navigator);
 const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item) });
-if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, debugScene, renderer, input, hud, timeScale: 1 });
+const audio = createAudio();
+/** Hand the stored sound settings to the synthesizer. */
+function applySound() {
+  audio.setMuted(settings.muted); audio.setVolume(settings.volume);
+  audio.setMusic(settings.music); audio.setMusicVolume(settings.musicVolume);
+}
+applySound();
+// browsers allow audio only after a user gesture, and a gamepad button is not one (01 item F6)
+const unlockAudio = () => audio.unlock();
+window.addEventListener('keydown', unlockAudio, true);
+window.addEventListener('pointerdown', unlockAudio, true);
+if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, debugScene, renderer, input, hud, audio, timeScale: 1 });
 
 function recipeFromUrl() {
   if (params.has('seed')) {
@@ -101,6 +115,7 @@ const studio = createTrackStudio(ui, {
   testDrive: () => startRace('testDrive'),
   race: () => startRace('studio'),
   onApproved: (recipe) => { if (state.hooks) state.hooks.progression.onTrackApproved(recipe); },
+  onSound: () => applySound(),
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -217,6 +232,7 @@ function startRace(kind = state.raceKind) {
   if (ghost) touchGhostIndex(storage, state.trackKey);
   const race = createRace(track, config, { playerAutopilot: raceOpts.autopilot, ghost });
   state.race = race;
+  audio.startRace(track, config);
   const best = loadBest(state.trackKey);
   view.storedBestLap = best ? best.lapTime : null;
   view.ghost = null; view.ghostWas = false;
@@ -238,6 +254,7 @@ function startRace(kind = state.raceKind) {
 /** Back to the Studio with the same recipe and refreshed best-lap text (04 section 4.4, "Return from a race"). */
 function toStudio() {
   state.race = null;
+  audio.endRace();
   hud.hide('race'); hud.hide('pause'); hud.hide('results');
   infoLine.classList.remove('hidden');
   if (state.track) { debugScene.setObstacles(state.track.obstacles); cameraRig.setMode('ORBIT'); cameraRig.setOrbitTrack(state.track); }
@@ -295,6 +312,7 @@ function onEvent(e) {
 function fanOut(e) {
   hud.onEvent(e);
   cameraRig.onEvent(e);
+  audio.onEvent(e);
   state.hooks.progression.onRaceEvent(e, hookCtx());
   onEvent(e);
 }
@@ -307,8 +325,8 @@ function uiActions() {
     if (on) hud.show('debug'); else hud.hide('debug');
     debugScene.setDebugVisible(on);
   }
-  if (a('mute')) toggleSetting('muted', 'MUTED', 'SOUND ON');   // audio arrives in slice 12; the choice is kept now
-  a('musicToggle');                                  // music arrives in slice 12
+  if (a('mute')) { toggleSetting('muted', 'MUTED', 'SOUND ON'); audio.setMuted(settings.muted); }
+  if (a('musicToggle')) { toggleSetting('music', 'MUSIC ON', 'MUSIC OFF'); audio.setMusic(settings.music); }
   if (state.app === 'studio') {
     a('camera'); a('ghostToggle'); a('pause'); a('menuUp'); a('menuDown'); a('menuOk'); a('menuBack'); a('restart');
     if (a('enter')) studio.raceShortcut();          // Enter outside the panel: RACE
@@ -413,11 +431,18 @@ renderer.setAnimationLoop((now) => {
   if (state.race && state.app !== 'studio') {
     previewOffset(false);
     interpolate(loop.alpha);
-    hud.setDebugInfo({ fps: loop.fps, msPerStep: loop.stepMs, padId: input.padId, storage: storage.isPersistent() ? 'persistent' : 'memory only (not saved)' });
+    const song = audio.song;
+    hud.setDebugInfo({ fps: loop.fps, msPerStep: loop.stepMs, padId: input.padId, storage: storage.isPersistent() ? 'persistent' : 'memory only (not saved)',
+      song: song ? `${song.hash} (${song.bpm} bpm, ${audio.music ? audio.music.mode : 'no sound yet'})` : null });
     debugScene.update(state.race, view, dtReal);
     cameraRig.update(view, state.app === 'paused' ? 0 : dtReal);
     hud.update(state.race, view);
-    if (state.hooks) state.hooks.theme.update(dtReal, { time: state.race.time, player: state.race.racers[0] });
+    const player = state.race.racers[0], laps = state.race.config.laps;
+    audio.update(player, view.track, dtReal, {
+      phase: state.race.phase, paused: state.app === 'paused',
+      finalLap: laps >= 2 && player.lap >= laps && !player.finished,
+    });
+    if (state.hooks) state.hooks.theme.update(dtReal, { time: state.race.time, player });
   } else {
     previewOffset(true);
     state.previewTime += dtReal;

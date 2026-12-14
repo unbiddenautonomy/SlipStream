@@ -3,7 +3,8 @@
 // main.js to show them, test drive them or race them through `deps`:
 //
 //   createTrackStudio(root, deps) -> { open(), close(), select(recipe), isOpen(), raceShortcut(), recipe, track, dispose() }
-//   deps = { settings, saveSettings(), storage, curateMode, showTrack(track), testDrive(), race(), onApproved(recipe) }
+//   deps = { settings, saveSettings(), storage, curateMode, showTrack(track), testDrive(), race(), onApproved(recipe),
+//            onSound() }   (onSound: the volume sliders changed settings.volume or settings.musicVolume)
 //
 // Keys pressed inside the panel belong to it (the panel carries data-own-keys, which input.js leaves alone).
 import { THEME_IDS, DIFFICULTY_TIERS, STORAGE_KEYS, createVehicleSpec } from '../contracts.js';
@@ -85,6 +86,17 @@ export function createTrackStudio(root, deps) {
   const lapsSel = sel('Laps', [1, 2, 3, 4, 5].map((n) => [String(n), n]), () => Math.max(1, Math.min(5, settings.laps)), (v) => { settings.laps = Number(v); });
   const rivalsSel = sel('Rivals', [0, 1, 2, 3, 4, 5, 6, 7].map((n) => [String(n), n]), () => settings.aiCount, (v) => { settings.aiCount = Number(v); });
   const skillSel = sel('Skill', SKILLS, () => SKILLS.reduce((b, s) => (Math.abs(s[1] - settings.aiSkill) < Math.abs(b[1] - settings.aiSkill) ? s : b))[1], (v) => { settings.aiSkill = Number(v); });
+  const soundRow = el('div', 'st-row st-opts', panel);
+  const range = (label, get, set) => {
+    const w = el('label', 'st-sel', soundRow, label + ' ');
+    const r = el('input', 'st-range', w);
+    r.type = 'range'; r.min = '0'; r.max = '100'; r.step = '5';
+    r.addEventListener('input', () => { set(Number(r.value) / 100); if (deps.onSound) deps.onSound(); });
+    r.addEventListener('change', () => deps.saveSettings());
+    return { sync: () => { r.value = String(Math.round(get() * 100)); } };
+  };
+  const volumeRange = range('Volume', () => settings.volume, (v) => { settings.volume = v; });
+  const musicRange = range('Music', () => settings.musicVolume, (v) => { settings.musicVolume = v; });
   const raceBtn = btn(panel, 'RACE', () => { if (canAct()) deps.race(); }, 'st-race');
   const msgEl = el('div', 'st-msg', panel);
   const storageEl = el('div', 'st-warn hidden', panel, NO_STORAGE);
@@ -329,7 +341,7 @@ export function createTrackStudio(root, deps) {
   // ---------------------------------------------------------------------------------------------- render
   function renderOptions() {
     modeBtns.forEach((b, k) => b.classList.toggle('on', ['speed', 'combat'][k] === settings.mode));
-    lapsSel.sync(); rivalsSel.sync(); skillSel.sync();
+    lapsSel.sync(); rivalsSel.sync(); skillSel.sync(); volumeRange.sync(); musicRange.sync();
   }
   function renderStrip() {
     const t = S.status === 'ready' || (S.edit && S.track) ? S.track : null, r = t ? t.recipe : S.recipe;

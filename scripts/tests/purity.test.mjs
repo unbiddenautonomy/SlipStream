@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** Files that produce hashed data. The list grows slice by slice; it is complete after slice 12. */
+/** Files that produce hashed data (complete since slice 12 added the song generator). */
 export const GENERATOR_FILES = [
   'src/engine/dmath.js',
   'src/engine/prng.js',
@@ -21,6 +21,7 @@ export const GENERATOR_FILES = [
   'src/engine/chunkLibrary.js',
   'src/engine/trackGrammar.js',
   'src/engine/obstacles.js',
+  'src/engine/musicPattern.js',
   'src/tracks/catalog.js',
 ];
 export const MATH_ALLOWED = new Set(['abs', 'min', 'max', 'floor', 'ceil', 'round', 'trunc', 'sign', 'sqrt', 'imul', 'PI']);
