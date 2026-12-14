@@ -348,6 +348,8 @@ export function createShipRig({ track, prep, def, hooks, quality }) {
     update,
     /** The root matrix of a shown model, or null. Local -Z is the nose, +Z the tail, +X the right side. */
     getMatrix(id) { const s = slots[id]; return s && s.shown ? s.model.root.matrix : null; },
+    /** The glow colour of racer id's model (the rail colour before it is built). */
+    glowOf(id) { const s = slots[id]; return s ? s.glow : palette.rail; },
     /** Number of models built and shown (debug overlay, art check). */
     get counts() { let built = 0, shown = 0; for (const s of slots) if (s) { built++; if (s.shown) shown++; } return { built, shown, shadows: shadows.count, drones: drones[0].count }; },
     dispose() {

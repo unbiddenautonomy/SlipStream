@@ -5,10 +5,11 @@
 //   setLook(hooks), setQuality(profile), setFogScale(k), setFirstPerson(on), setReducedMotion(on), onEvent(e), info() }
 //
 // Created once. It owns the Scene, its FogExp2 (restyled, never replaced), the light rig (1 hemisphere, 1 directional,
-// 4 point lights; created once, restyled, none casts a shadow) and, per track, the kits that stand on the road: road,
-// signs, obstacle skins, landmarks, ships. The theme hooks own the surroundings: sky, fog and light values, reflections,
+// 4 point lights; created once, restyled, none casts a shadow), the cockpit visor (camera-bound, created once) and, per
+// track, the kits that stand on the road: road, signs, obstacle skins, landmarks, ships, combat effects. The theme hooks own the surroundings: sky, fog and light values, reflections,
 // scenery. Presentation only: it reads the track, the obstacle defs and the public race state, never race.aux.
-// update order (4.3): render clock, tau, road, obstacles (at tau), signs, landmarks, ships; nothing reads the camera pose.
+// update order (4.3): render clock, tau, road, obstacles (at tau), signs, landmarks, ships, effects, target, visor;
+// nothing reads the camera pose.
 import { Scene, FogExp2, HemisphereLight, DirectionalLight, PointLight, Object3D } from 'three';
 import { QUALITY_PROFILES } from './quality.js';
 import { prepFrames, buildRings } from './roadProfile.js';
@@ -17,6 +18,9 @@ import { createObstacleSkins } from './obstacleSkins.js';
 import { createTrackSigns } from './trackSigns.js';
 import { createLandmarks } from './anchors.js';
 import { createShipRig } from './shipRig.js';
+import { createCombatVfx } from './combatVfx.js';
+import { createCockpitVisor } from './cockpitVisor.js';
+import { pickTarget } from './targeting.js';
 
 const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
 const CLOCK_WRAP = 3600;                              // s: the render clock keeps shader time precise in a long session
@@ -36,12 +40,14 @@ export function createWorldScene({ pipeline, themes, camera }) {
   scene.add(hemi, sun, ...points);
   scene.add(camera);
   const lights = { hemi, sun, points };
+  const visor = createCockpitVisor({ camera, scene });   // camera-bound, created once, restyled on load and look
+  const target = { id: -1, distance: 0, kind: 0 };
 
-  let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null, signs = null, landmarks = null, ships = null;
+  let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null, signs = null, landmarks = null, ships = null, vfx = null;
   let theme = null;                                   // the theme hooks whose environment stands (main swaps hooks.theme before setLook)
   let profile = pipeline.profile;
   let fogBase = scene.fog.density, fogScale = 1;
-  let clock = 0, studioTime = 0, firstPerson = false;
+  let clock = 0, studioTime = 0, firstPerson = false, reducedMotion = false;
   let obstacleDefs = [];
   const overrides = [];                               // Object3Ds returned by skinObstacle / buildAnchor, removed on load and look
   const obstacleOverrides = new Map();                // obstacle id -> its theme override (shown only while the obstacle is active)
@@ -99,6 +105,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     if (obstacles) { obstacles.dispose(); obstacles = null; }
     if (signs) { signs.dispose(); signs = null; }
     if (landmarks) { landmarks.dispose(); landmarks = null; }
+    if (vfx) { vfx.dispose(); vfx = null; }
     if (ships) { ships.dispose(); ships = null; }
     if (road) { road.dispose(); road = null; }
     if (theme) theme.dispose();
@@ -127,10 +134,23 @@ export function createWorldScene({ pipeline, themes, camera }) {
     ships = createShipRig({ track, prep, def, hooks, quality: profile.id });
     ships.setFirstPerson(firstPerson);
     scene.add(ships.group);
+    vfx = createCombatVfx({ track, prep, def, camera, lights: points, ships, quality: profile });
+    vfx.setReducedMotion(reducedMotion);
+    scene.add(vfx.group);
+    visor.setLook(def);
     const ctx = buildContext();
     applyOverrides(ctx);
     environment(ctx);
+    compile();
+  }
+
+  /** Compiles every program the frame can need, hidden objects included (the visor, the lock marker, the speed lines),
+   *  so that nothing compiles on its first appearance in the middle of a race. Load and look time only. */
+  function compile() {
+    const hidden = [];
+    scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
     pipeline.compile(scene, camera);
+    for (const o of hidden) o.visible = false;
   }
 
   function setLook(stageHooks) {
@@ -143,10 +163,12 @@ export function createWorldScene({ pipeline, themes, camera }) {
     signs.setLook(def);
     landmarks.setLook(def);
     ships.setLook(def);
+    vfx.setLook(def);
+    visor.setLook(def);
     const ctx = buildContext();
     applyOverrides(ctx);
     environment(ctx);
-    pipeline.compile(scene, camera);
+    compile();
   }
 
   return {
@@ -169,15 +191,20 @@ export function createWorldScene({ pipeline, themes, camera }) {
       if (signs) signs.update(clock);
       if (landmarks) landmarks.update(clock);
       if (ships) ships.update(race, view, dt);
+      if (vfx) vfx.update(race, view, dt);
+      const player = race && race.racers ? race.racers[0] : null;
+      if (player && firstPerson && track) pickTarget(race.racers, player, track.length, target);
+      else { target.id = -1; target.distance = 0; target.kind = 0; }
+      visor.update(race, view, dt, target, target.id >= 0 && ships ? ships.getMatrix(target.id) : null);
     },
-    setQuality(p) { profile = p || QUALITY_PROFILES.MEDIUM; },
+    setQuality(p) { profile = p || QUALITY_PROFILES.MEDIUM; if (vfx) vfx.setQuality(profile); },
     setFogScale(k) {
       fogScale = k;
       scene.fog.density = fogBase * fogScale;
     },
-    setFirstPerson(on) { firstPerson = !!on; if (ships) ships.setFirstPerson(firstPerson); },
-    setReducedMotion(on) { void on; },
-    onEvent(e) { void e; },
+    setFirstPerson(on) { firstPerson = !!on; if (ships) ships.setFirstPerson(firstPerson); visor.setVisible(firstPerson); },
+    setReducedMotion(on) { reducedMotion = !!on; if (vfx) vfx.setReducedMotion(reducedMotion); visor.setReducedMotion(reducedMotion); },
+    onEvent(e) { if (vfx) vfx.onEvent(e); },
     info() {
       const r = pipeline.renderer.info;
       return { geometries: r.memory.geometries, textures: r.memory.textures, programs: r.programs ? r.programs.length : 0, obstaclePartCount: obstacles ? obstacles.parts : 0, landmarkPartCount: landmarks ? landmarks.stats.parts : 0 };
@@ -191,9 +218,13 @@ export function createWorldScene({ pipeline, themes, camera }) {
     get signs() { return signs; },
     get landmarks() { return landmarks; },
     get ships() { return ships; },
+    get vfx() { return vfx; },
+    get visor() { return visor; },
+    get target() { return target; },
     get obstacles() { return obstacleDefs; },
     dispose() {
       clearTrack();
+      visor.dispose();
       camera.removeFromParent();
     },
   };

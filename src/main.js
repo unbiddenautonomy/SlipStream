@@ -11,6 +11,8 @@
 //   quality=low|medium|high                                      render quality for this page (V cycles and stores it)
 //   debug=1                                                      Stage 1's flat debug scene, bloom off (the Stage 2 world
 //                                                                scene is the default)
+//   artcheck=1                                                   the in-browser art check (src/dev/artCheck.js); it stops
+//                                                                the frame loop and prints artcheck: PASS or FAIL
 // Keys 1 to 4 show the track in another theme's look and 0 returns to its own (world scene; not stored, music unchanged).
 // Settings, best laps and ghosts live in storage.js (04 section 4.3); a URL parameter overrides a stored setting for
 // this page only. Without raceSeed each race takes the next settings.raceCounter, so repeat races vary.
@@ -56,8 +58,14 @@ const themes = useWorld ? createThemeManager({ pipeline }) : null;
 const scene = useWorld ? createWorldScene({ pipeline, themes, camera }) : createDebugScene();
 if (!useWorld) { pipeline.setBloomStrength(0); scene.scene.background = new Color(0x05070d); }
 const cameraRig = createCameraRig(camera);
-/** 6.15 item 7: the world scene hides the player's car in first person (the Studio's orbit camera never is). */
-const applyFirstPerson = () => scene.setFirstPerson?.(state.app !== 'studio' && cameraRig.mode === 'FIRST_PERSON');
+/** 6.15 item 7: in first person the world scene hides the player's car and shows the cockpit visor, whose band replaces
+ *  the DOM speed, Flow, Capacitor and weapon readouts (the Studio's orbit camera never is first person). */
+const FP_READOUTS = ['speed', 'flow', 'capacitor', 'weapon'];
+const applyFirstPerson = () => {
+  const fp = state.app !== 'studio' && cameraRig.mode === 'FIRST_PERSON';
+  scene.setFirstPerson?.(fp);
+  for (const name of FP_READOUTS) { if (fp && useWorld) hud.hide(name); else hud.show(name); }
+};
 
 // In the Studio the preview is centred in the space right of the 340 px panel and above the stats strip.
 const STUDIO_PANEL = 340, STUDIO_STRIP = 90;
@@ -111,11 +119,15 @@ function recipeFromUrl() {
   return getRecipe(params.get('track') || settings.lastRecipeId) || getRecipe('cyber_grid-novice-01');
 }
 
-/** Show a built track in the preview (the Studio's showTrack): the scene, all its obstacles, the orbit camera. */
-function showBuiltTrack(track) {
+/**
+ * Show a built track in the preview (the Studio's showTrack): the scene, all its obstacles, the orbit camera.
+ * `patch` (the art check's override test only) rewrites the theme hooks before the scene sees them.
+ */
+function showBuiltTrack(track, patch) {
   if (state.hooks && !useWorld) scene.dispose();       // the world scene disposes the previous track itself
   state.look = track.recipe.themeId;
   const hooks = createStageHooks({ theme: themes ? themes.hooksFor(state.look) : createThemeHooks(state.look) });
+  if (patch) hooks.theme = patch(hooks.theme);
   scene.loadTrack(track, hooks);
   scene.setObstacles(track.obstacles);
   scene.setFogScale?.(state.app === 'studio' ? 0.35 : 1);
@@ -505,3 +517,15 @@ renderer.setAnimationLoop((now) => {
   }
   pipeline.render(scene.scene, camera, dtReal);
 });
+
+// 6.15 item 10: the in-browser art check (/?artcheck=1, world scene only). The dynamic import keeps it out of the main chunk.
+if (params.has('artcheck') && useWorld) {
+  const loadTrackById = (id, patch) => {
+    const track = buildTrack(getRecipe(id));
+    if (track.error) throw new Error(`${id}: ${track.error}`);
+    showBuiltTrack(track, patch);
+  };
+  import('./dev/artCheck.js').then((m) => m.runArtCheck({
+    pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop: () => renderer.setAnimationLoop(null),
+  }));
+}
