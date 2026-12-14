@@ -15,6 +15,8 @@
 // Stage 5 (prompt 8.3, 8.4): setMedals(times) shows, in a standard race, the next medal time above this race's best lap
 // under the lap timer, and a short line at the end of a lap that earns a better medal; the results screen shows the award
 // of metaGame.lastSummary() (awardView.js). setConcealed(on) hides the race HUD for Photo Mode without resetting it.
+// Hardening pass (prompt 9.2): a wreck toast names its cause (WRECK_CAUSES, car or jet), the lap toast shows the
+// difference to the best lap known before it (lapDeltaText), and setHold(text) shows the resume hold's 3, 2, 1.
 import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
 import { JE } from '../engine/jetElements.js';
@@ -80,19 +82,40 @@ const TOASTS = {
   hit: () => 'HIT',
   shield_block: () => 'BLOCKED',
   limp_enter: () => 'SYSTEM LIMP',
-  wreck: (e) => (e.detail === 'corridor' ? 'OUT OF BOUNDS' : 'WRECKED'),
+  wreck: (e, ctx) => (WRECK_CAUSES[e.detail] ? WRECK_CAUSES[e.detail][ctx.jet ? 1 : 0] : null) || 'WRECKED',
   ring: () => `+${JE.RING_CHARGE} %`,
   deflect: () => 'DEFLECTED',
-  lap: (e) => formatTime(e.value),
+  lap: (e, ctx) => { const d = lapDeltaText(e.value, ctx.lapRef); return d ? `${formatTime(e.value)}  ${d}` : formatTime(e.value); },
   weapon_pickup: (e) => e.detail.replace(/_/g, ' '),
   projectile_block: () => 'SHOT BLOCKED',
 };
 
-/** The toast the HUD shows for an event, or null: only the player's (racer 0) events toast. */
-export function toastFor(e) {
+/** What a wreck toast names (hardening prompt 9.2 b), [car, jet] by the event's detail; null where it does not occur. */
+export const WRECK_CAUSES = Object.freeze({
+  gap: Object.freeze(['MISSED THE JUMP', 'TOO LOW']),
+  abyss: Object.freeze(['OFF THE EDGE', 'WRECKED']),
+  corridor: Object.freeze(['OUT OF BOUNDS', 'OUT OF BOUNDS']),
+  limp_hit: Object.freeze(['WRECKED', 'WRECKED']),
+  manual: Object.freeze(['RESET', 'RESET']),
+});
+/**
+ * The difference of a lap to the best lap known before it (hardening prompt 9.2 c): '−0.412' when faster, '+0.394' when
+ * slower (a true minus sign, three decimals), '' with no reference.
+ */
+export function lapDeltaText(lapSeconds, referenceSeconds) {
+  if (!Number.isFinite(lapSeconds) || !Number.isFinite(referenceSeconds) || !(referenceSeconds > 0)) return '';
+  const d = Math.round((lapSeconds - referenceSeconds) * 1000) / 1000;
+  return `${d < 0 ? '\u2212' : '+'}${Math.abs(d).toFixed(3)}`;
+}
+
+/**
+ * The toast the HUD shows for an event, or null: only the player's (racer 0) events toast.
+ * ctx: { jet: the player flies a jet, lapRef: the best lap known before this one (s) or null }
+ */
+export function toastFor(e, ctx = {}) {
   if (e.racerId !== 0) return null;
   const f = TOASTS[e.type];
-  return (f && f(e)) || null;
+  return (f && f(e, ctx)) || null;
 }
 
 export function createHud(root, handlers = {}) {
@@ -175,6 +198,7 @@ export function createHud(root, handlers = {}) {
   const resultsEl = el('div', 'menu results hidden', root);
 
   let lastSpeedAt = -1, countUntil = 0, lastLap = -1, toasts = [];
+  let curRace = null, curView = null, raceBestLap = Infinity;          // hardening: the lap toast's reference
   let jetShown = false, outsideSince = -1, vortexUntil = 0, ringsLap = 0, ringsLapOf = -1;   // Stage 4
   const shown = new Set();
 
@@ -237,6 +261,7 @@ export function createHud(root, handlers = {}) {
   // ---------------------------------------------------------------------------------------------- per frame
   function update(race, view) {
     if (!race) return;
+    curRace = race; curView = view;
     if (race.track !== mapTrack) drawMapBase(race.track);
     const me = race.racers[0], n = race.racers.length, laps = race.config.laps;
     setText(pos, `${me.rank} / ${n}`);
@@ -370,7 +395,14 @@ export function createHud(root, handlers = {}) {
     if (e.racerId === 0 && e.type === 'boost' && e.detail === 'vortex') vortexUntil = nowS() + J.VORTEX.time;
     if (e.type === 'countdown_tick') { setText(countEl, String(e.value)); countUntil = 0; return; }
     if (e.type === 'go') { setText(countEl, 'GO'); countUntil = nowS() + 0.8; return; }
-    toast(toastFor(e));
+    let lapRef = null;
+    if (e.racerId === 0 && e.type === 'lap') {                          // the best lap known before this one
+      const stored = curView && Number.isFinite(curView.storedBestLap) ? curView.storedBestLap : Infinity;
+      const ref = Math.min(stored, raceBestLap);
+      lapRef = Number.isFinite(ref) ? ref : null;
+      raceBestLap = Math.min(raceBestLap, e.value);
+    }
+    toast(toastFor(e, { jet: !!(curRace && curRace.jetRace), lapRef }));
   }
 
   // ---------------------------------------------------------------------------------------------- menus
@@ -414,7 +446,7 @@ export function createHud(root, handlers = {}) {
 
   function show(name, data = {}) {
     shown.add(name);
-    if (name === 'race') { hud.classList.remove('hidden'); raceMedal = -1; lastLap = -1; ringsLapOf = -1; vortexUntil = 0; outsideSince = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
+    if (name === 'race') { hud.classList.remove('hidden'); raceMedal = -1; lastLap = -1; raceBestLap = Infinity; curRace = null; ringsLapOf = -1; vortexUntil = 0; outsideSince = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
     else if (name === 'pause') {
       menu(pauseEl, 'PAUSED', pauseItems(!!data.jet, data.settings), data.index || 0, 'pause');
       if (data.jet) {                                   // Stage 4: the jet's keys
@@ -448,6 +480,8 @@ export function createHud(root, handlers = {}) {
     isShown: (name) => shown.has(name),
     /** Stage 5 Photo Mode: hide the race HUD (true) or show it again (false) without resetting it, as show('race') does. */
     setConcealed(on) { hud.classList.toggle('concealed', !!on); },
+    /** Hardening: the resume hold's 3, 2, 1 in the countdown element ('' clears it). */
+    setHold(text) { setText(countEl, text); countUntil = 0; },
     menuSize: { pause: PAUSE_ITEMS.length, results: RESULT_ITEMS.length },
   };
 }

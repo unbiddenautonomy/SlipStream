@@ -123,3 +123,37 @@ test('"Open a code": a full link, a bare code and white space all end as the cod
   // a code-shaped string that is not a real code reaches decodeShare, which refuses it (the banner's one line)
   assert.equal(decodeShare('#c=' + codeFromInput('ZZZZZZ'), () => null).ok, false);
 });
+
+// ------------------------------------------------------------------------------------------------ controls and HUD
+import { RESUME_HOLD, needsHold, holdCount, holdStep } from '../../src/ui/resumeHold.js';
+import { toastFor, lapDeltaText, WRECK_CAUSES } from '../../src/ui/hud.js';
+
+test('the resume hold: 3, 2, 1 over 1.2 s of real time, only from a pause taken while racing; the pause key goes back', () => {
+  assert.equal(RESUME_HOLD, 1.2);
+  assert.deepEqual(['grid', 'countdown', 'racing', 'finished'].map(needsHold), [false, false, true, false]);
+  assert.deepEqual([0, 0.39, 0.4, 0.79, 0.8, 1.19, 1.2, 5].map(holdCount), [3, 3, 2, 2, 1, 1, 0, 0]);
+  assert.equal(holdStep('resuming', 0.5), 'resuming');
+  assert.equal(holdStep('resuming', 1.2), 'race');
+  assert.equal(holdStep('resuming', 0.5, true), 'paused');
+  assert.equal(holdStep('resuming', 2, true), 'paused');
+  assert.equal(holdStep('paused', 2), 'paused');
+});
+
+test('a wreck toast names its cause, for a car and for a jet', () => {
+  const w = (detail, jet) => toastFor({ type: 'wreck', racerId: 0, detail, value: 0 }, { jet });
+  assert.deepEqual(['gap', 'abyss', 'corridor', 'limp_hit', 'manual', 'other', ''].map((d) => w(d, false)),
+    ['MISSED THE JUMP', 'OFF THE EDGE', 'OUT OF BOUNDS', 'WRECKED', 'RESET', 'WRECKED', 'WRECKED']);
+  assert.deepEqual(['gap', 'corridor', 'limp_hit', 'manual', 'other'].map((d) => w(d, true)), ['TOO LOW', 'OUT OF BOUNDS', 'WRECKED', 'RESET', 'WRECKED']);
+  assert.equal(toastFor({ type: 'wreck', racerId: 3, detail: 'gap' }, { jet: false }), null, 'only the player toasts');
+  assert.ok(Object.isFrozen(WRECK_CAUSES));
+});
+
+test('the lap toast: the time and its difference to the best lap known before it', () => {
+  assert.equal(lapDeltaText(58.214, 58.626), '−0.412');
+  assert.equal(lapDeltaText(59.02, 58.626), '+0.394');
+  assert.equal(lapDeltaText(58.214, null), '');
+  assert.equal(lapDeltaText(58.214, Infinity), '');
+  assert.equal(toastFor({ type: 'lap', racerId: 0, value: 58.214 }, { lapRef: 58.626 }), '0:58.214  −0.412');
+  assert.equal(toastFor({ type: 'lap', racerId: 0, value: 58.214 }, { lapRef: null }), '0:58.214');
+  assert.equal(toastFor({ type: 'lap', racerId: 0, value: 58.214 }), '0:58.214');
+});

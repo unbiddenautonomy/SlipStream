@@ -11,7 +11,7 @@ test('hud: ring, deflect and wreck:corridor toasts; only the player\'s', () => {
   assert.equal(toastFor(ev('ring', { value: 4 })), '+15 %');
   assert.equal(toastFor(ev('deflect', { detail: 'SEEKER_MISSILE', otherId: 3 })), 'DEFLECTED');
   assert.equal(toastFor(ev('wreck', { detail: 'corridor' })), 'OUT OF BOUNDS');
-  assert.equal(toastFor(ev('wreck', { detail: 'gap' })), 'WRECKED');
+  assert.equal(toastFor(ev('wreck', { detail: 'gap' }), { jet: true }), 'TOO LOW');        // hardening 9.2 b: the cause is named
   assert.equal(toastFor(ev('ring', { racerId: 2 })), null);
 });
 
