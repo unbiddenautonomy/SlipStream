@@ -11,6 +11,8 @@
 import { THEME_IDS, DIFFICULTY_TIERS } from '../contracts.js';
 import { CUPS, CUP, cupDone } from '../meta/cups.js';
 import { cupName, trophyMark, medalMark } from './awardView.js';
+import { formatTime } from './hud.js';
+import { countdownText } from '../meta/dailyChallenge.js';
 
 const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; };
 const btn = (parent, text, onClick, cls = '') => { const b = el('button', `st-btn ${cls}`, parent, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
@@ -87,9 +89,13 @@ export function createCupsScreen(root, deps) {
 
 /**
  * The Daily Challenge card (prompt 8.4).
- *   createDailyCard(root, { onStart(), onClose() }) -> { open(view), close(), isOpen(), show(view), dispose() }
+ *   createDailyCard(root, { onStart(), onClose(), msLeft(), onNewDay(), onShare() })
+ *     -> { open(view), close(), isOpen(), show(view), dispose() }
  *   view = { dayKey, valid, challenge (resolveDaily's answer or null), bountyTexts: [3 strings], ticks: [3 booleans],
- *            multiplier, streak, bestStreak, themeName, vehicleName }
+ *            multiplier, streak, bestStreak, themeName, vehicleName, tag, best, log }
+ *   Hardening pass (prompt 4.2 a): the day is the UTC date; a line with the track tag and the time to the next track,
+ *   updated once a second while the card is open (msLeft() growing means the day turned: onNewDay()); today's personal
+ *   best and up to six earlier days; Share today's track.
  */
 export function createDailyCard(root, deps) {
   const panel = el('div', 'meta-screen daily-card hidden', root);
@@ -100,7 +106,7 @@ export function createDailyCard(root, deps) {
     if (!open || !view) return;
     panel.textContent = '';
     const head = el('div', 'ms-head', panel);
-    el('div', 'ms-title', head, `DAILY CHALLENGE · ${view.dayKey}`);
+    el('div', 'ms-title', head, `DAILY CHALLENGE · ${view.dayKey} UTC`);
     btn(head, 'Close', () => close(), 'small');
     const c = view.challenge;
     if (!view.valid) { el('div', 'st-warn', panel, 'The date on this device is earlier than your last challenge.'); }
@@ -109,21 +115,56 @@ export function createDailyCard(root, deps) {
     for (const [k, v] of [['Theme', view.themeName], ['Difficulty', DIFFICULTY_TIERS[c.tier]], ['Vehicle', c.vehicle === 'jet' ? 'Jet' : 'Car'], ['Mode', c.mode === 'combat' ? 'Combat' : 'Speed'], ['Race', `${c.laps} laps · ${c.aiCount} rivals`]]) {
       const f = el('div', 'daily-fact', facts); el('span', 'st-label', f, k); el('span', '', f, v);
     }
+    const tagLine = el('div', 'ms-note daily-tag', panel, '');
+    el('span', '', tagLine, `Track ${view.tag || '----'} · the same for every player today · next track in `);
+    clockEl = el('span', 'daily-clock', tagLine, deps.msLeft ? countdownText(deps.msLeft()) : '');
     const list = el('ul', 'daily-bounties', panel);
     view.bountyTexts.forEach((t, k) => { const li = el('li', view.ticks[k] ? 'done' : '', list); el('span', 'tick', li, view.ticks[k] ? '✓' : ''); el('span', '', li, t); el('span', 'ms-note', li, '+250'); });
     el('div', 'ms-note', panel, view.multiplier > 1 ? '×3 credits on your first finish today' : 'Bonus claimed');
     el('div', 'ms-note', panel, `Streak ${view.streak} · best ${view.bestStreak}`);
-    const go = btn(panel, 'Start daily race', () => deps.onStart(), 'st-race');
+    el('div', 'daily-pb', panel, dailyBestText(view.best));
+    const earlier = dailyLogLines(view.log, view.dayKey);
+    if (earlier.length) { const ul = el('ul', 'daily-log', panel); for (const t of earlier) el('li', '', ul, t); }
+    const row = el('div', 'st-row', panel);
+    const go = btn(row, 'Start daily race', () => deps.onStart(), 'st-race');
     go.disabled = !view.valid;
+    if (deps.onShare) btn(row, "Share today's track", () => deps.onShare(), 'small');
     go.focus();
   }
-  function close() { if (!open) return; open = false; panel.classList.add('hidden'); if (deps.onClose) deps.onClose(); }
+  // the countdown: one text node, once a second, only while the card is open
+  let clockEl = null, timer = 0, lastMs = Infinity;
+  function tick() {
+    if (!open || !deps.msLeft) return;
+    const ms = deps.msLeft();
+    if (ms > lastMs) { lastMs = ms; if (deps.onNewDay) deps.onNewDay(); return; }   // the day has turned
+    lastMs = ms;
+    if (clockEl) clockEl.textContent = countdownText(ms);
+  }
+  function startClock() { stopClock(); lastMs = deps.msLeft ? deps.msLeft() : Infinity; timer = setInterval(tick, 1000); }
+  function stopClock() { if (timer) clearInterval(timer); timer = 0; }
+  function close() { if (!open) return; open = false; stopClock(); panel.classList.add('hidden'); if (deps.onClose) deps.onClose(); }
   return {
-    open(v) { view = v; open = true; panel.classList.remove('hidden'); render(); panel.focus(); },
-    show(v) { view = v; render(); },
+    open(v) { view = v; open = true; panel.classList.remove('hidden'); render(); startClock(); panel.focus(); },
+    show(v) { view = v; render(); if (open) lastMs = deps.msLeft ? deps.msLeft() : Infinity; },
     close, isOpen: () => open,
-    dispose() { panel.remove(); },
+    dispose() { stopClock(); panel.remove(); },
   };
+}
+
+/** The card's personal-best line: 'Your best today · lap 0:58.214 · race 3:01.552 · P2 · 3 runs'. */
+export function dailyBestText(best) {
+  if (!best || !(best.runs > 0)) return 'No finished run today yet';
+  const parts = ['Your best today'];
+  if (best.lapMs > 0) parts.push(`lap ${formatTime(best.lapMs / 1000)}`);
+  if (best.totalMs > 0) parts.push(`race ${formatTime(best.totalMs / 1000)}`);
+  if (best.rank > 0) parts.push(`P${best.rank}`);
+  parts.push(`${best.runs} ${best.runs === 1 ? 'run' : 'runs'}`);
+  return parts.join(' · ');
+}
+/** Up to six earlier days of the log, newest first: '2026-12-13 · 0:59.871 · P3'. */
+export function dailyLogLines(log, dayKey, max = 6) {
+  return (Array.isArray(log) ? log : []).filter((e) => e && e.dayKey !== dayKey).slice(0, max)
+    .map((e) => [e.dayKey, e.lapMs > 0 ? formatTime(e.lapMs / 1000) : '-:--.---', e.rank > 0 ? `P${e.rank}` : ''].filter(Boolean).join(' · '));
 }
 
 /**

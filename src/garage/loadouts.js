@@ -64,6 +64,13 @@ export const RIVAL_SALT = 0x4c4f4144;      // 'LOAD'
  * `allow(kind, id)` lets Stage 5 keep parts out of the rivals' hands; by default they may use everything.
  * The order of the draws is part of the contract: the liveries, the glows, then one column per slot in SLOTS order.
  */
+/**
+ * The build the rivals are drawn around (hardening prompt 4.2 c): the player's own in a single race, so no rival wears
+ * the player's paint or drives the player's build; the garage's base loadout in a daily, so the seven rival builds and
+ * paints depend on the day alone and every player meets the same grid.
+ */
+export const rivalBasis = (playerLoadout, daily) => (daily ? DEFAULT_LOADOUT : playerLoadout);
+
 export function rivalLoadouts({ seed, raceSeed = 0, count = 7, player = DEFAULT_LOADOUT, allow = () => true }) {
   const rng = mulberry32(hash32(seed >>> 0, raceSeed >>> 0, RIVAL_SALT));
   const shuffle = (list) => { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = randInt(rng, i + 1), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
