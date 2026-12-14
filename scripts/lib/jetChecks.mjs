@@ -15,7 +15,9 @@ import { prepJet } from '../../src/engine/jetPhysics.js';
 import { planJetElements, validateJetElements } from '../../src/engine/jetElements.js';
 import { createRace } from '../../src/engine/race.js';
 import { JC, buildJetCatalog, buildJetCourse } from '../../src/tracks/jetCourses.js';
+import { THEME_DEFS } from '../../src/themes/themeManager.js';
 import { runRace, sumRaces } from './raceHarness.mjs';
+import { measureCorridorScenery } from './artMeasure.mjs';
 
 const J = TUNING.jet;
 export const JET_GOLDEN_PATH = new URL('../golden/jetCourses.v1.json', import.meta.url);
@@ -150,9 +152,16 @@ export function jetsCheck({ tracks, limits: R, metric, print, flags }) {
   const all = [...tracks.filter((e) => !e.track.error), ...jetTracks];
   const acc = { denMin: Infinity, stepX: 0, stepY: 0, yhMin: Infinity, xsMin: Infinity };
   let corridorBad = 0, planBad = 0, ringsAll = 0, hazardsAll = 0, ringless = 0, plans = 0;
+  const scen = { before: 0, after: 0, instances: 0, worst: 0, worstId: '', byTheme: {} };
   for (const { recipe, track } of all) {
     const tk0 = prepared(track);
     corridorBad += corridorFaults(tk0, acc);
+    // scenery, landmarks and boards inside the corridor, before and after the draw rule (8.5)
+    const sm = measureCorridorScenery(track, THEME_DEFS[recipe.themeId], tk0.jet);
+    scen.before += sm.before; scen.after += sm.after; scen.instances += sm.instances;
+    scen.byTheme[recipe.themeId] = (scen.byTheme[recipe.themeId] || 0) + sm.before;
+    if (sm.before > scen.worst) { scen.worst = sm.before; scen.worstId = recipe.id; }
+    if (sm.after) lines.push(`SCENERY ${recipe.id}: ${sm.after} instances still drawn inside the corridor`);
     for (const scale of R.scales) {
       const floor = Math.max(MIN_SPACING, O.REACTION_TIME * scale * createJetSpec().topSpeed);
       const tk = prepared(track, floor);
@@ -198,6 +207,9 @@ export function jetsCheck({ tracks, limits: R, metric, print, flags }) {
       metric('  least 1 - |kL| xs - max(0, kV) yh outside tubes', acc.denMin, true, `>= ${J.DEN_SOFT} unless at both floors`, 'report'),
       metric('  lowest ceiling and narrowest half width (m)', `${acc.yhMin.toFixed(2)}, ${acc.xsMin.toFixed(2)}`, true, '', 'report'),
       metric('  steepest corridor slope, side and ceiling (m per m)', `${acc.stepX.toFixed(3)}, ${acc.stepY.toFixed(3)}`, acc.stepX <= J.FLARE_X + 1e-6 && acc.stepY <= J.FLARE_Y + 1e-6, `<= ${J.FLARE_X}, ${J.FLARE_Y}`, 'hard'),
+      metric(`scenery, landmark and board instances drawn inside the corridor after the rule (${all.length} courses)`, scen.after, scen.after === 0, 0, 'hard', '0'),
+      metric(`  hidden by the rule, total of ${scen.instances} (by theme: ${Object.entries(scen.byTheme).map(([k, v]) => `${k} ${v}`).join(', ')})`, scen.before, true, '', 'report'),
+      metric(`  most hidden on one course (${scen.worstId})`, scen.worst, true, '', 'report'),
       metric(`ring and hazard plan faults (${plans} plans)`, planBad, planBad === 0, 0, 'hard', '0'),
       metric(`courses with fewer than ${R.ringsMin} rings`, ringless, ringless === 0, 0, 'hard', '0'),
       metric('  rings and aerial hazards per course, mean', `${(ringsAll / all.length).toFixed(1)}, ${(hazardsAll / all.length).toFixed(1)}`, true, '', 'report'),

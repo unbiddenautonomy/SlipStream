@@ -7,16 +7,24 @@
 // A race view is { track, time, player } where player carries the interpolated pose { t, x, y, pitch, suspension }
 // and the public state the camera reads { speed, vx, yawSlip, boostTimer }. Presentation only: nothing here feeds
 // back into the simulation, so the shake may use ordinary trigonometry and the render clock.
+// Stage 4: when view.player.jet is set the camera follows a jet (prompt 8.4). It is placed in track coordinates, kept
+// inside the deck, the tube and the side walls (view.corridor is the race's per-track data with tk.jet) and converted
+// with jetToWorld, so it follows the course through loops, shafts and inverted pieces. Neither view follows a barrel
+// roll unless setRollCamera('spin') asks for it and reduced motion is off.
 import { Box3, Vector3 } from 'three';
 import { createTrackFrame } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
 import { surfaceBasis } from '../engine/trackProfile.js';
 import { clamp, lerp, smoothstep } from '../engine/prng.js';
+import { jetToWorld, deckHeight, canopy } from '../engine/jetPhysics.js';
+import { sample } from '../engine/carPhysics.js';
+import { jetBasis } from './jetPose.js';
 
 const CAM = TUNING.camera;
 /** Studio preview orbit (plan 04 section 4.4). */
 const ORBIT = CAM.ORBIT;
-const CH = CAM.CHASE, FP = CAM.FP, TR = CAM.TRAUMA;
+const CH = CAM.CHASE, FP = CAM.FP, TR = CAM.TRAUMA, JC = CAM.JET, J = TUNING.jet;
+const JET_EYE = [0, 0.40, -0.95];     // the pilot's eye in the jet's model space (jetRig JET.EYE)
 const DEG = Math.PI / 180;
 const RACE_NEAR = 0.3, RACE_FAR = 6000;
 const SPRING_DT = 1 / 240;            // the thump spring is integrated in substeps of at most this much
@@ -36,6 +44,9 @@ export function createCameraRig(camera) {
   const eye = new Vector3(), look = new Vector3(), right = new Vector3(), tmp = new Vector3();
   let fov = CH.FOV_MIN, rollRate = 0, trauma = 0, thump = 0, thumpVel = 0, clock = 0;
   let needSnap = true;
+  // jet camera state: the smoothed offset from the jet in track coordinates, the camera's bank, the spin of a roll
+  const jet = { ds: JC.BACK, dx: 0, dy: JC.RISE, bank: 0, spinDir: 0, rollCamera: 'steady', speedScale: 1 };
+  const jfr = createTrackFrame(), jP = new Vector3(), jF = new Vector3(), jU = new Vector3(), CAN = { rho: 0, cy: 0 };
 
   function setOrbitTrack(track) {
     box.makeEmpty();
@@ -119,6 +130,7 @@ export function createCameraRig(camera) {
   function snap(view) {
     if (!view || !view.track || mode === 'ORBIT') { needSnap = true; return; }
     const p = view.player;
+    if (p.jet) { snapJet(view); return; }
     view.track.getFrameAt(p.t, fr);
     surfaceBasis(fr, p.x, eX, nL);
     nLprev.copy(nL); up.copy(nL); rollRate = 0; thump = 0; thumpVel = 0;
@@ -167,9 +179,85 @@ export function createCameraRig(camera) {
     }
   }
 
+  // ------------------------------------------------------------------------------------------------- the jet's cameras
+  const speedFracJet = (p) => clamp(p.speed / (jet.speedScale * JC.SPEED_REF), 0, 1);
+  function jetFov(p) { const f = smoothstep(speedFracJet(p)), boost = p.boostTimer > 0 ? CAM.BOOST_FOV : 0; return mode === 'FIRST_PERSON' ? lerp(FP.FOV_MIN, fovRange(FP.FOV_MIN, FP.FOV_MAX), f) + boost : lerp(CH.FOV_MIN, fovRange(CH.FOV_MIN, CH.FOV_MAX), f) + boost; }
+  /** The chase offset this frame wants: behind along the heading's share, above, lowered as the jet climbs. */
+  function chaseTarget(p, out) {
+    const a = CH.SLIP_SHARE * p.heading, gamma = Math.asin(clamp(p.vy / Math.max(p.speed, 1), -1, 1));
+    out.ds = JC.BACK * Math.cos(a); out.dx = -JC.BACK * Math.sin(a); out.dy = JC.RISE - JC.PITCH_SHARE * JC.BACK * Math.sin(gamma);
+    return out;
+  }
+  const want = { ds: 0, dx: 0, dy: 0 };
+  /** Clamp a camera point (s, x, y) inside the corridor's solids: above the deck, inside a tube, inside the side walls. */
+  function clampJet(tk, s, x, y, out) {
+    const L = tk.L, sw = ((s % L) + L) % L, q = sw / tk.ds, i = Math.min(tk.N - 1, Math.floor(q)), f = tk.track.frames[i], jt = tk.jet;
+    const W = sample(tk.W, q), blend = sample(tk.blend, q);
+    const xm = sample(jt.xs, q) + J.SIDE_MARGIN - JC.SIDE_IN;
+    x = clamp(x, -xm, xm);
+    if (!f.isGap) y = Math.max(y, deckHeight(f.profileType, W, blend, x, sample(tk.lift, q)) + JC.DECK_CLEAR);
+    if (jt.tube[i]) {
+      canopy(W, blend, CAN);
+      const r = CAN.rho - JC.TUBE_CLEAR, dy = y - CAN.cy, d = Math.hypot(x, dy);
+      if (d > r) { x *= r / d; y = CAN.cy + dy * (r / d); }
+    }
+    out.s = sw; out.x = x; out.y = y;
+    return out;
+  }
+  const cpt = { s: 0, x: 0, y: 0 };
+  function snapJet(view) {
+    const p = view.player;
+    chaseTarget(p, want); jet.ds = want.ds; jet.dx = want.dx; jet.dy = want.dy;
+    jet.bank = 0; jet.spinDir = 0; jet.speedScale = view.speedScale || 1;
+    view.track.getFrameAt(p.t, fr); up.copy(fr.normal); nLprev.copy(fr.normal);
+    rollRate = 0; thump = 0; thumpVel = 0;
+    fov = jetFov(p);
+    needSnap = false;
+  }
+  function updateJet(view, dt) {
+    if (needSnap) snapJet(view);
+    clock += dt;
+    const p = view.player, tk = view.corridor, fpMode = mode === 'FIRST_PERSON';
+    trauma = Math.max(0, trauma - CAM.TRAUMA_DECAY * dt);
+    stepThump(dt);
+    const steerBank = p.steer * J.BANK_MAX;
+    if (fpMode) {
+      jet.bank = damp(jet.bank, JC.FP_BANK_SHARE * steerBank, JC.FP_BANK_LAMBDA, dt);
+      jetBasis(view.track, p, jP, jF, jU, jfr, false);
+      right.crossVectors(jF, jU);
+      eye.copy(jP).addScaledVector(right, JET_EYE[0]).addScaledVector(jU, JET_EYE[1]).addScaledVector(jF, -JET_EYE[2]);
+      look.copy(eye).addScaledVector(jF, FP.LOOK);
+      up.copy(jU);
+      let roll = jet.bank;
+      if (jet.rollCamera === 'spin' && !reducedMotion && p.barrelTimer > 0 && jet.spinDir) roll += jet.spinDir * 2 * Math.PI * smoothstep(1 - p.barrelTimer / J.ROLL_TIME);
+      up.applyAxisAngle(jF, roll);
+    } else {
+      jet.bank = clamp(damp(jet.bank, JC.BANK_SHARE * steerBank, JC.BANK_LAMBDA, dt), -JC.BANK_MAX, JC.BANK_MAX);
+      chaseTarget(p, want);
+      const k = 1 - Math.exp(-JC.OFFSET_LAMBDA * dt);
+      jet.ds += (want.ds - jet.ds) * k; jet.dx += (want.dx - jet.dx) * k; jet.dy += (want.dy - jet.dy) * k;
+      const s = p.t * tk.L;
+      clampJet(tk, s - jet.ds, p.x + jet.dx, p.y + jet.dy + thump, cpt);
+      jetToWorld(view.track, cpt.s / tk.L, cpt.x, cpt.y, eye, jfr);
+      smoothUp(jfr.normal, CH.UP_LAMBDA, dt);
+      jetToWorld(view.track, (((s + JC.LOOK_AHEAD) % tk.L) + tk.L) % tk.L / tk.L, p.x, p.y + JC.LOOK_UP, look, fr);
+      tmp.subVectors(look, eye).normalize();
+      up.applyAxisAngle(tmp, jet.bank);
+    }
+    fov = damp(fov, jetFov(p), CAM.FOV_LAMBDA, dt);
+    setProjection(fov);
+    const amount = reducedMotion ? 0 : trauma * trauma * (fpMode ? FP.SHAKE_SCALE : 1);
+    const n0 = Math.sin(2 * Math.PI * CAM.SHAKE_FREQS[0] * clock), n1 = Math.sin(2 * Math.PI * CAM.SHAKE_FREQS[1] * clock + 1.7), n2 = Math.sin(2 * Math.PI * CAM.SHAKE_FREQS[2] * clock + 3.4);
+    right.subVectors(look, eye).cross(up).normalize();
+    camera.position.copy(eye).addScaledVector(right, amount * CAM.SHAKE_MAX_OFFSET * n1).addScaledVector(up, amount * CAM.SHAKE_MAX_OFFSET * n2);
+    camera.up.copy(up);
+    camera.lookAt(look);
+    if (amount > 0) { camera.rotateX(amount * CAM.SHAKE_MAX_ANGLE * n0); camera.rotateY(amount * CAM.SHAKE_MAX_ANGLE * n1); camera.rotateZ(amount * CAM.SHAKE_MAX_ANGLE * n2); }
+  }
+
   function update(view, dt) {
     if (mode === 'ORBIT') updateOrbit(dt);
-    else if (view && view.track) updateRace(view, dt);
+    else if (view && view.track) { if (view.player.jet && view.corridor) updateJet(view, dt); else updateRace(view, dt); }
   }
 
   /** Player events add trauma or kick the thump spring (06 section 6.3, "Shake and thump"). */
@@ -188,6 +276,7 @@ export function createCameraRig(camera) {
         break;
       case 'wreck': trauma += TR.WRECK; break;
       case 'respawn': needSnap = true; break;
+      case 'barrel_roll': if (e.value !== 0) jet.spinDir = e.value; break;
       default:
     }
     trauma = Math.min(1, trauma);
@@ -204,6 +293,12 @@ export function createCameraRig(camera) {
     update,
     onEvent,
     setReducedMotion(b) { reducedMotion = !!b; },
+    /** 'steady' (default: no view follows a barrel roll) or 'spin' (the first-person view turns with it). */
+    setRollCamera(m) { jet.rollCamera = m === 'spin' ? 'spin' : 'steady'; },
+    /** The jet camera's bank, in radians (tests and the debug overlay). */
+    get jetBank() { return jet.bank; },
+    /** The chase camera's last point in track coordinates { s, x, y } (tests). */
+    get jetPoint() { return cpt; },
     get reducedMotion() { return reducedMotion; },
     /** For the debug overlay and the dev checks. */
     get debug() { return { fov, trauma, thump, rollRate, up: up.clone() }; },

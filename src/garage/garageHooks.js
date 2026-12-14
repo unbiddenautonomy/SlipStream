@@ -3,11 +3,12 @@
 // No DOM and no WebGL calls: it runs in Node with createStorage(aFakeLocalStorage).
 //
 // createGarageHooks({ storage, isUnlocked, onLoadoutChanged })
-//   -> { hooks, getLoadout(), setLoadout(loadout), reset(), kit(level), dispose() }
+//   -> { hooks, getLoadout(), setLoadout(loadout), reset(), kit(level), jetKit(level), dispose() }
 import { STORAGE_KEYS, createPartLoadoutHooks, createVehicleSpec, completeVehicleSpec } from '../contracts.js';
 import { resolveSpec, fastestTopSpeed as fastestOf } from './carParts.js';
 import { LIVERIES, GLOWS, DEFAULT_LOADOUT, sanitizeLoadout, sameLoadout, toStored, fromStored, liveryOf, rivalLoadouts } from './loadouts.js';
 import { createCarKit, buildCarModel } from './carAssembler.js';
+import { createJetKit, buildJetModel } from '../render/jetRig.js';
 
 /**
  * The kit a racer's model is built from. HIGH: every car from the high kit. MEDIUM: the player from the high kit, rivals
@@ -30,6 +31,9 @@ export function createGarageHooks({ storage, isUnlocked = () => true, onLoadoutC
   const kits = { high: null, low: null };
   /** The session's kit of a detail level ('high' or 'low'), built on first use. It owns every car geometry and recycles the materials. */
   const kit = (level) => { const l = level === 'low' ? 'low' : 'high'; return kits[l] || (kits[l] = createCarKit({ quality: l })); };
+  const jetKits = { high: null, low: null };
+  /** The session's jet kit of a detail level, built on first use (Stage 4). */
+  const jetKit = (level) => { const l = level === 'low' ? 'low' : 'high'; return jetKits[l] || (jetKits[l] = createJetKit({ quality: l })); };
 
   const hooks = createPartLoadoutHooks({
     getDefaultLoadout: () => equipped,
@@ -38,7 +42,12 @@ export function createGarageHooks({ storage, isUnlocked = () => true, onLoadoutC
     resolveVehicleSpec: (loadout, base) => (base.type !== 'car' ? { ...base } : resolveSpec((loadout && loadout.parts) || {}, completeVehicleSpec(base))),
     describeLivery: (loadout) => { const l = sanitizeLoadout(loadout); return { body: LIVERIES[l.liveryId].primary, glow: GLOWS[l.glowId].color }; },
     createShipModel: (request) => {
-      if (request.vehicleType !== 'car') return null;                 // Stage 4's jets fall back to the rig's own model
+      if (request.vehicleType === 'jet') {                            // Stage 4: no parts and no build; the livery's colours or the theme's
+        return buildJetModel(jetKit(kitLevel(request.quality, request.role)), {
+          role: request.role, body: request.body, glow: request.glow, envMap: request.envMap ?? null, envMapIntensity: request.envMapIntensity ?? 1,
+        });
+      }
+      if (request.vehicleType !== 'car') return null;                 // any other class falls back to the rig's own model
       const l = sanitizeLoadout(request.loadout);                     // null (no build) gives the default build in the default paint
       return buildCarModel(kit(kitLevel(request.quality, request.role)), {
         parts: l.parts, livery: liveryOf(l.liveryId), glow: request.glow, role: request.role,
@@ -68,7 +77,8 @@ export function createGarageHooks({ storage, isUnlocked = () => true, onLoadoutC
     /** Back to the default build in the default paint. */
     reset: () => setLoadout(DEFAULT_LOADOUT),
     kit,
-    /** Frees both kits (every car geometry and every waiting material). Models built from them must be disposed first or after: both orders are safe. */
-    dispose() { for (const l of ['high', 'low']) if (kits[l]) { kits[l].dispose(); kits[l] = null; } },
+    jetKit,
+    /** Frees the car and jet kits (every geometry and every waiting material). Models built from them must be disposed first or after: both orders are safe. */
+    dispose() { for (const l of ['high', 'low']) { if (kits[l]) { kits[l].dispose(); kits[l] = null; } if (jetKits[l]) { jetKits[l].dispose(); jetKits[l] = null; } } },
   };
 }

@@ -4,9 +4,10 @@ import { FRAME_COUNT } from '../../src/contracts.js';
 import { blockedIntervals } from '../../src/engine/obstacles.js';
 import { obstacleParts, obstaclePaint, ROLE, FLAG, STRIDE, MAX_PARTS, PARTS_PER_KIND } from '../../src/render/obstaclePose.js';
 import * as RP from '../../src/render/roadProfile.js';
-import { planLandmarks, BEACONS, beaconReach } from '../../src/render/anchors.js';
-import { planSigns } from '../../src/render/trackSigns.js';
-import { planScenery } from '../../src/render/scenery.js';
+import { planLandmarks, BEACONS, beaconReach, createLandmarks } from '../../src/render/anchors.js';
+import { planSigns, createTrackSigns } from '../../src/render/trackSigns.js';
+import { planScenery, createScenery } from '../../src/render/scenery.js';
+import { meshesOf, countIntrusions, hideInCorridor } from '../../src/render/jetCorridor.js';
 
 export const POSES_PER_OBSTACLE = 96;
 
@@ -144,4 +145,20 @@ export function measureScenery(id, tr, kit, acc) {
       if (d < acc.propGap) acc.propGap = d;
     }
   }
+}
+
+/**
+ * Scenery in the jet corridor (Stage 4 prompt 8.5, 10.2): build the landmarks, boards and props of one track in its
+ * theme `def` as worldScene draws them, count the instances that reach inside the corridor `jt` (tk.jet) before and
+ * after the draw rule of jetCorridor.js. Returns { before, after, instances }.
+ */
+export function measureCorridorScenery(tr, def, jt) {
+  const lm = createLandmarks({ track: tr, def }), sg = createTrackSigns({ track: tr, def }), sc = createScenery({ track: tr, kit: def.scenery, density: 1 });
+  const meshes = meshesOf(lm.group, sg.group, sc.group);
+  const instances = meshes.reduce((a, m) => a + (m.isInstancedMesh ? m.count : 1), 0);
+  const before = countIntrusions(meshes, tr, jt);
+  hideInCorridor(meshes, tr, jt);
+  const after = countIntrusions(meshes, tr, jt);
+  lm.dispose(); sg.dispose(); sc.dispose();
+  return { before, after, instances };
 }

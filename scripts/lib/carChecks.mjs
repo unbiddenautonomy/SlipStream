@@ -21,7 +21,7 @@ const FLOAT_EPS = 1e-6;                                              // m: float
 const nameOf = (parts) => Object.values(parts).join(' + ');
 
 /** Faults of one indexed part geometry: non-finite numbers, normals that are not unit, indices out of range, inside-out triangles. */
-function geometryFaults(g) {
+export function geometryFaults(g) {
   const p = g.attributes.position.array, n = g.attributes.normal.array, ix = g.index.array, count = g.attributes.position.count;
   const out = { nan: 0, normal: 0, index: 0, winding: 0, shading: 0, degenerate: 0 };
   for (let i = 0; i < p.length; i++) if (!Number.isFinite(p[i]) || !Number.isFinite(n[i])) out.nan++;
@@ -43,7 +43,7 @@ function geometryFaults(g) {
 }
 
 /** Signed volume of a closed mesh (positive when its faces point outward). */
-function signedVolume(g) {
+export function signedVolume(g) {
   const p = g.attributes.position.array, ix = g.index.array;
   let v = 0;
   for (let i = 0; i < ix.length; i += 3) {
