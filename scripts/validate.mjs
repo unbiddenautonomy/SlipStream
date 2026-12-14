@@ -84,7 +84,19 @@ export const LIMITS = Object.freeze({
     vMax: 187.5,                // soft, m/s
     winnerLap: [46, 57],        // soft, s
   },
-  determinism: { tracks: [0, 60], raceSeed: 1 },   // hard: same seeds same hash, raceSeed + 1 another hash
+  'race-combat': {              // Combat mode, raceSeed 2; every band is a designed guess (07 section 7.4)
+    raceSeed: 2,
+    unfinished: 1,              // soft, of 240
+    firedMin: 30,               // soft, each of the four weapons over the sample
+    weaponHitsMin: 30,          // soft
+    shieldBlocksMin: 1,         // soft
+    falls: 2, stuck: 0, hardLandingPct: 3,   // soft, as race-speed
+    wallPerCarLap: 0.5,         // soft, s
+    bumpsPerCarLap: 3.0,        // soft
+    obstacleHitPct: 4,          // soft
+    winnerLap: [54, 68],        // soft, s
+  },
+  determinism: { tracks: [0, 60], raceSeed: 1, modes: ['speed', 'combat'] },   // hard: same seeds same hash, raceSeed + 1 another
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -421,6 +433,39 @@ register('race-speed', () => {
   };
 });
 
+register('race-combat', () => {
+  const R = LIMITS['race-combat'];
+  const { t, lines, tracks } = raceSample('combat', R.raceSeed, 1);
+  const cl = t.cl, hardPct = (100 * t.hardLandings) / Math.max(1, t.landings);
+  const fired = (w) => t.fired[w] || 0;
+  const weaponsLow = ['PLASMA_BOLT', 'SEEKER_MISSILE', 'SHOCK_MINE', 'AEGIS_SHIELD'].filter((w) => fired(w) < R.firedMin);
+  const shots = fired('PLASMA_BOLT') + fired('SEEKER_MISSILE');
+  return {
+    summary: `${raceSummary(t, tracks)}; fired ${JSON.stringify(t.fired)}, ${t.weaponHits} weapon hits, ${t.projectileBlocks} shots stopped by obstacles`,
+    metrics: [
+      invariantMetric(t),
+      metric(`racers that did not finish (of ${t.racersAll})`, t.unfinished, t.unfinished <= R.unfinished, `<= ${R.unfinished}`, 'soft', ''),
+      metric('weapons fired fewer than 30 times', weaponsLow.length ? weaponsLow.join(' ') : 'none', weaponsLow.length === 0, `each >= ${R.firedMin}`, 'soft'),
+      metric('hits by weapons', t.weaponHits, t.weaponHits >= R.weaponHitsMin, `>= ${R.weaponHitsMin}`, 'soft'),
+      metric('shield blocks', t.shieldBlocks, t.shieldBlocks >= R.shieldBlocksMin, `>= ${R.shieldBlocksMin}`, 'soft'),
+      metric('falls (wreck gap or abyss)', t.falls, t.falls <= R.falls, `<= ${R.falls}`, 'soft'),
+      metric('stuck respawns (wreck manual)', t.stuck, t.stuck <= R.stuck, R.stuck, 'soft'),
+      metric(`hard landings (% of ${t.landings})`, hardPct, hardPct <= R.hardLandingPct, `<= ${R.hardLandingPct}%`, 'soft'),
+      metric('wall contact per car-lap (s)', t.wall / cl, t.wall / cl <= R.wallPerCarLap, `<= ${R.wallPerCarLap}`, 'soft'),
+      metric('bumps per car-lap', t.bumps / cl, t.bumps / cl <= R.bumpsPerCarLap, `<= ${R.bumpsPerCarLap}`, 'soft'),
+      metric(`obstacle hits (% of ${t.rowCrossings} row crossings)`, t.hitPct, t.hitPct <= R.obstacleHitPct, `<= ${R.obstacleHitPct}%`, 'soft'),
+      metric("winner's mean lap (s)", t.winnerLap, inBand(t.winnerLap, R.winnerLap), R.winnerLap.join(' to '), 'soft'),
+      metric('wrecks by limp_hit per car-lap', t.limpHitWrecks / cl, true, '', 'report'),
+      metric('weapons absorbed', t.absorbs, true, '', 'report'),
+      metric('pickups per car-lap', t.pickups / cl, true, '', 'report'),
+      metric('shots stopped by obstacles (share of bolts and seekers)', `${t.projectileBlocks} of ${shots} (${((100 * t.projectileBlocks) / Math.max(1, shots)).toFixed(1)}%)`, true, '', 'report'),
+      metric('Limp entries per car-lap', t.limps / cl, true, '', 'report'),
+      metric('milliseconds per step (8 racers)', t.ms / t.steps, true, '', 'report'),
+    ],
+    lines,
+  };
+});
+
 register('race-fast', () => {
   const R = LIMITS['race-fast'];
   const scale = ctx.flags.speedScale ?? R.speedScale, std = scale === R.speedScale;
@@ -451,18 +496,18 @@ register('race-fast', () => {
 register('determinism', () => {
   const R = LIMITS.determinism, tracks = catalogTracks(), lines = [];
   let same = 0, differ = 0, n = 0;
-  for (const k of R.tracks) {
+  for (const k of R.tracks) for (const mode of R.modes) {
     const { recipe, track: tr } = tracks[k];
-    const opts = { mode: 'speed', laps: LIMITS.race.laps, aiCount: LIMITS.race.aiCount, aiSkill: LIMITS.race.aiSkill };
+    const opts = { mode, laps: LIMITS.race.laps, aiCount: LIMITS.race.aiCount, aiSkill: LIMITS.race.aiSkill };
     const a = runRace(tr, { ...opts, raceSeed: R.raceSeed }), b = runRace(tr, { ...opts, raceSeed: R.raceSeed });
     const c = runRace(tr, { ...opts, raceSeed: R.raceSeed + 1 });
     n++;
     if (a.hash === b.hash) same++;
     if (c.hash !== a.hash) differ++;
-    lines.push(`${recipe.id} speed: ${a.hash.toString(16)} ${b.hash.toString(16)}, raceSeed + 1: ${c.hash.toString(16)}`);
+    lines.push(`${recipe.id} ${mode}: ${a.hash.toString(16)} ${b.hash.toString(16)}, raceSeed + 1: ${c.hash.toString(16)}`);
   }
   return {
-    summary: `${n} tracks x 1 mode: ${same} identical reruns, ${differ} distinct with raceSeed + 1`,
+    summary: `${R.tracks.length} tracks x ${R.modes.length} modes: ${same} identical reruns, ${differ} distinct with raceSeed + 1`,
     metrics: [
       metric('same seeds give the same raceHash', `${same} of ${n}`, same === n, `${n} of ${n}`, 'hard'),
       metric('raceSeed + 1 gives another raceHash', `${differ} of ${n}`, differ === n, `${n} of ${n}`, 'hard'),

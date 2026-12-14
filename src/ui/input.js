@@ -51,6 +51,8 @@ for (const [a, codes] of Object.entries(MENU_KEYS)) for (const c of codes) { if 
 const BOUND = new Set([...CODE_ACTIONS.keys(), ...MENU_CODE_ACTIONS.keys()]);
 
 const isTextField = (el) => !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable === true);
+/** Keys pressed in a text field, or inside a panel marked data-own-keys (the Studio), belong to that element. */
+const ownsKeys = (el) => isTextField(el) || !!(el && typeof el.closest === 'function' && el.closest('[data-own-keys]'));
 
 export function createInput(target = globalThis.window, nav = globalThis.navigator) {
   const keysDown = new Set();               // codes held
@@ -63,7 +65,7 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
 
   function onKeyDown(e) {
     if (e.ctrlKey || e.altKey || e.metaKey) return;          // Ctrl and Alt are never bound
-    if (!BOUND.has(e.code) || isTextField(e.target)) return;
+    if (!BOUND.has(e.code) || ownsKeys(e.target)) return;
     e.preventDefault();
     if (e.repeat) return;
     keysDown.add(e.code);
@@ -71,7 +73,7 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
     for (const a of MENU_CODE_ACTIONS.get(e.code) || []) edges.add(a);
   }
   function onKeyUp(e) {
-    if (BOUND.has(e.code) && !isTextField(e.target)) e.preventDefault();
+    if (BOUND.has(e.code) && !ownsKeys(e.target)) e.preventDefault();
     keysDown.delete(e.code);
   }
   function onBlur() { keysDown.clear(); }

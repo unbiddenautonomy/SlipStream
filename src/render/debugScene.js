@@ -294,6 +294,7 @@ export function createDebugScene() {
   let carParts = null;          // shared geometries and materials, built once
   let cars = [];                // one record per racer of the current race
   let carsRace = null;
+  let ghostCar = null;          // the best-lap ghost (06 section 6.7): palette.ghostCar at 35% opacity
   const fwd0 = new Vector3(), carFwd = new Vector3(), carUp = new Vector3(), carRight = new Vector3();
 
   /** A wedge for the nose: full hull width, tapering from the hull's height to a blade, nose toward -Z. */
@@ -333,6 +334,44 @@ export function createDebugScene() {
   function disposeCars() {
     for (const c of cars) { scene.remove(c.group); c.hullMat.dispose(); }
     cars = []; carsRace = null;
+    if (ghostCar) { scene.remove(ghostCar.group); ghostCar.hullMat.dispose(); ghostCar.flameMat.dispose(); ghostCar = null; }
+    if (shots) shots.mesh.visible = false;
+  }
+
+  // projectiles: one InstancedMesh of POOL boxes posed from race.projectiles ({ active, kind, s, x }), coloured by kind
+  const SHOT_LOOK = {
+    PLASMA_BOLT: { color: new Color(0x66e0ff), size: [0.45, 0.45, 2.2], y: 0.6 },
+    SEEKER_MISSILE: { color: new Color(0xff6a3d), size: [0.55, 0.55, 1.8], y: 0.9 },
+    SHOCK_MINE: { color: new Color(0xffe14a), size: [1.3, 0.3, 1.3], y: 0.15 },
+  };
+  let shots = null;
+  function ensureShots(n) {
+    if (shots && shots.n >= n) return shots;
+    if (shots) { scene.remove(shots.mesh); shots.mesh.geometry.dispose(); shots.mesh.material.dispose(); }
+    const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ color: 0xffffff }), n);
+    mesh.frustumCulled = false;
+    for (let i = 0; i < n; i++) { mesh.setMatrixAt(i, ZERO); mesh.setColorAt(i, SHOT_LOOK.PLASMA_BOLT.color); }
+    scene.add(mesh);
+    shots = { mesh, n };
+    return shots;
+  }
+  function updateShots(race) {
+    const pool = race.projectiles;
+    if (!pool || !pool.length) { if (shots) shots.mesh.visible = false; return; }
+    const st = ensureShots(pool.length);
+    st.mesh.visible = true;
+    const L = track.length;
+    for (let i = 0; i < pool.length; i++) {
+      const p = pool[i];
+      if (!p.active) { st.mesh.setMatrixAt(i, ZERO); continue; }
+      const look = SHOT_LOOK[p.kind] || SHOT_LOOK.PLASMA_BOLT;
+      const t = ((p.s / L) % 1 + 1) % 1;
+      poseAt(t, p.x, look.y, look.size[0], look.size[1], look.size[2], m4);
+      st.mesh.setMatrixAt(i, m4);
+      st.mesh.setColorAt(i, look.color);
+    }
+    st.mesh.instanceMatrix.needsUpdate = true;
+    if (st.mesh.instanceColor) st.mesh.instanceColor.needsUpdate = true;
   }
 
   function buildCars(race) {
@@ -354,6 +393,21 @@ export function createDebugScene() {
       const aegis = add(P.aegis, P.aegisMat, 0, 0.2, 0);
       scene.add(group);
       cars.push({ group, hullMat, base: new Color(body), flame, drone, aegis });
+    }
+    if (race.ghost && race.ghost.state) {
+      const hullMat = new MeshBasicMaterial({ color: palette.ghostCar, transparent: true, opacity: 0.35, depthWrite: false });
+      const flameMat = new MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.35, depthWrite: false });
+      const group = new Group();
+      group.matrixAutoUpdate = false;
+      const add = (geo, mat, x, y, z) => { const m = new Mesh(geo, mat); m.position.set(x, y, z); group.add(m); return m; };
+      add(P.hull, hullMat, 0, 0, 0);
+      add(P.cabin, hullMat, 0, 0.47, 0.5);
+      add(P.nose, hullMat, 0, 0, -2.1);
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) add(P.pod, hullMat, sx * 1.05, -0.08, sz * 1.5);
+      const flame = add(P.flame, flameMat, 0, 0.05, 2.75);
+      group.visible = false;
+      scene.add(group);
+      ghostCar = { group, hullMat, flameMat, flame };
     }
     carsRace = race;
   }
@@ -377,6 +431,7 @@ export function createDebugScene() {
   function updateCars(race, view) {
     if (!race || !view || !view.racers) { if (cars.length) disposeCars(); return; }
     if (carsRace !== race) buildCars(race);
+    updateShots(race);
     const flashOn = Math.floor(race.time * LIMP_FLASH_HZ * 2) % 2 === 0;
     for (let id = 0; id < cars.length; id++) {
       const car = cars[id], r = race.racers[id], pose = view.racers[id];
@@ -389,6 +444,14 @@ export function createDebugScene() {
       car.drone.visible = hanging;
       const red = r.isLimpMode && flashOn;
       car.hullMat.color.set(red ? 0xff2020 : car.base);
+    }
+    if (ghostCar) {
+      ghostCar.group.visible = !!view.ghost;
+      if (view.ghost) {
+        poseCar(ghostCar, view.ghost, 0);
+        const g = race.ghost.state;
+        ghostCar.flame.visible = g.boostTimer > 0 || g.isOverdrive;
+      }
     }
   }
 
@@ -452,6 +515,7 @@ export function createDebugScene() {
   function disposeAll() {
     dispose();
     if (carParts) { for (const v of Object.values(carParts)) v.dispose(); carParts = null; }
+    if (shots) { scene.remove(shots.mesh); shots.mesh.geometry.dispose(); shots.mesh.material.dispose(); shots = null; }
   }
 
   return { scene, loadTrack, setObstacles, update, setStudioTime, setDebugVisible, dispose, disposeAll, get track() { return track; } };
