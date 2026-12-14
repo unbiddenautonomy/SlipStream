@@ -4,6 +4,8 @@ import { FRAME_COUNT } from '../../src/contracts.js';
 import { blockedIntervals } from '../../src/engine/obstacles.js';
 import { obstacleParts, obstaclePaint, ROLE, FLAG, STRIDE, MAX_PARTS, PARTS_PER_KIND } from '../../src/render/obstaclePose.js';
 import * as RP from '../../src/render/roadProfile.js';
+import { planLandmarks, BEACONS, beaconReach } from '../../src/render/anchors.js';
+import { planSigns } from '../../src/render/trackSigns.js';
 
 export const POSES_PER_OBSTACLE = 96;
 
@@ -13,6 +15,10 @@ export function createArtAccumulator() {
     // obstacles (run-obstacles.mjs)
     obstacles: 0, kinds: {}, samples: 0, hitMismatch: 0, intrusion: 0, overCount: 0, maxParts: 0, perGeoMax: [0, 0, 0],
     paintItemsMax: 0, paintTrisMax: 0, paintBad: 0, bad: {},
+    // landmarks (run-landmarks.mjs)
+    anchors: 0, beacons: 0, hoops: 0, gantries: 0, masts: 0, dropped: 0, lmParts: 0, lmPartsMax: 0, hoopsMax: 0, badBasis: 0, minFit: Infinity,
+    // signs (run-plan.mjs)
+    turn: 0, sharp: 0, fork: 0, turnMax: 0, forkMax: 0, noTurn: 0, badBoard: 0, badSide: 0,
   };
 }
 
@@ -73,4 +79,47 @@ export function measureObstacles(id, tr, acc, rings = RP.buildRings(tr, RP.prepF
   }
   for (let g = 0; g < 3; g++) acc.perGeoMax[g] = Math.max(acc.perGeoMax[g], geoTotal[g]);
   return { items: items.length, tris };
+}
+
+/** The largest beaconReach over the nine kinds, with the kind. */
+export function worstBeaconReach() {
+  let worst = 0, kind = '';
+  for (const [k, rows] of Object.entries(BEACONS)) { const r = beaconReach(rows); if (r > worst) { worst = r; kind = k; } }
+  return { reach: worst, kind };
+}
+
+/** Is a part's basis unit, mutually perpendicular, right-handed and finite? */
+export function basisOk(p, eps = 1e-6) {
+  const { X, Y, Z } = p;
+  for (const v of [...p.p, ...X, ...Y, ...Z, ...p.s]) if (!Number.isFinite(v)) return false;
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  if (Math.abs(dot(X, X) - 1) > eps || Math.abs(dot(Y, Y) - 1) > eps || Math.abs(dot(Z, Z) - 1) > eps) return false;
+  if (Math.abs(dot(X, Y)) > eps || Math.abs(dot(Y, Z)) > eps || Math.abs(dot(Z, X)) > eps) return false;
+  const det = X[0] * (Y[1] * Z[2] - Y[2] * Z[1]) - X[1] * (Y[0] * Z[2] - Y[2] * Z[0]) + X[2] * (Y[0] * Z[1] - Y[1] * Z[0]);
+  return det > 0.999;
+}
+
+/** Landmarks of one track (run-landmarks.mjs). Returns the plan. */
+export function measureLandmarks(id, tr, acc) {
+  const lm = planLandmarks(tr);
+  acc.anchors += tr.anchors.length; acc.beacons += lm.beacons; acc.hoops += lm.hoops; acc.gantries += lm.gantries; acc.masts += lm.masts; acc.dropped += lm.dropped;
+  acc.lmParts += lm.parts.length; acc.lmPartsMax = Math.max(acc.lmPartsMax, lm.parts.length); acc.hoopsMax = Math.max(acc.hoopsMax, lm.hoops);
+  acc.minFit = Math.min(acc.minFit, lm.minFit);
+  let bad = 0; for (const p of lm.parts) if (!basisOk(p)) bad++;
+  if (bad) acc.lines.push(`${id}: ${bad} landmark parts with a bad basis`);
+  acc.badBasis += bad;
+  return lm;
+}
+
+/** Turn and fork boards of one track (run-plan.mjs, signs part). Returns the plan. */
+export function measureSigns(id, tr, acc) {
+  const signs = planSigns(tr), F = tr.frames;
+  let nt = 0, nf = 0;
+  for (const s of signs) {
+    const f = F[s.frame];
+    if (f.profileType !== 'open' || !f.hasRails || f.isGap || f.t !== s.t) acc.badBoard++;
+    if (s.kind === 'turn') { nt++; if (s.sharp) acc.sharp++; if (s.side !== -s.dir) acc.badSide++; } else nf++;
+  }
+  acc.turn += nt; acc.fork += nf; acc.turnMax = Math.max(acc.turnMax, nt); acc.forkMax = Math.max(acc.forkMax, nf); if (!nt) acc.noTurn++;
+  return signs;
 }

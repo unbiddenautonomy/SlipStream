@@ -19,7 +19,7 @@ import { padHash, obstacleHash, validateFairness, prepRows, activeObstacles, nex
 import { runLap } from '../src/engine/lapSim.js';
 import { runRace, sumRaces } from './lib/raceHarness.mjs';
 import { createRoadAccumulator, measureTrack, ROAD_TYPES } from './lib/roadMeasure.mjs';
-import { createArtAccumulator, measureObstacles } from './lib/artMeasure.mjs';
+import { createArtAccumulator, measureObstacles, measureLandmarks, measureSigns, worstBeaconReach } from './lib/artMeasure.mjs';
 import { surfaceSteps } from './lib/synthTracks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -114,6 +114,9 @@ export const LIMITS = Object.freeze({
   art: {                        // Stage 2 prompt 8.3; every limit hard, totals report. All 120 tracks, each with its own theme's kit.
     hitMismatch: 0, intrusion: 0, overCount: 0,
     paintItems: 20, paintTris: 600, paintBad: 0,                     // obstacle paint per track (reference 16, 496, 0)
+    beaconReach: 30,                                                 // m, each kind (reference 28.1 to 29.6)
+    badBasis: 0, lmParts: 140, hoops: 40,                            // landmark parts and hoops per track (reference 119, 34)
+    badBoard: 0, turnBoards: 24, forkBoards: 6,                      // per track (reference 19, 4)
   },
 });
 
@@ -597,11 +600,15 @@ register('art', () => {
     if (tr.error) { acc.lines.push(`${recipe.id}: build failed`); continue; }
     acc.tracks++;
     measureObstacles(recipe.id, tr, acc);
+    measureLandmarks(recipe.id, tr, acc);
+    measureSigns(recipe.id, tr, acc);
   }
+  const reach = worstBeaconReach();
   if (Object.keys(acc.bad).length) acc.lines.push(`failures by kind: ${JSON.stringify(acc.bad)}`);
   const kinds = Object.entries(acc.kinds).map(([k, v]) => `${k} ${v}`).join(', ');
   return {
-    summary: `${acc.tracks} tracks: ${acc.obstacles} obstacles, ${acc.samples} poses, ${acc.hitMismatch} HIT mismatches, ${acc.intrusion} intrusions`,
+    summary: `${acc.tracks} tracks: ${acc.obstacles} obstacles, ${acc.samples} poses, ${acc.hitMismatch} HIT mismatches, ${acc.intrusion} intrusions; ` +
+      `${acc.lmParts} landmark parts, ${acc.turn + acc.fork} boards`,
     metrics: [
       metric(`obstacle poses whose HIT parts differ from blockedIntervals (of ${acc.samples})`, acc.hitMismatch, acc.hitMismatch === R.hitMismatch, R.hitMismatch, 'hard', '0 of 181056'),
       metric('parts below 2.0 m inside the road and outside a blocked interval', acc.intrusion, acc.intrusion === R.intrusion, R.intrusion, 'hard', '0'),
@@ -609,8 +616,18 @@ register('art', () => {
       metric('obstacle paint items per track, max', acc.paintItemsMax, acc.paintItemsMax <= R.paintItems, `<= ${R.paintItems}`, 'hard', '16'),
       metric('obstacle paint triangles per track, max', acc.paintTrisMax, acc.paintTrisMax <= R.paintTris, `<= ${R.paintTris}`, 'hard', '496'),
       metric('bad obstacle paint items', acc.paintBad, acc.paintBad === R.paintBad, R.paintBad, 'hard', '0'),
+      metric(`beaconReach, largest of the nine kinds (${reach.kind}), m`, reach.reach, reach.reach < R.beaconReach, `< ${R.beaconReach}`, 'hard', '28.1 to 29.6'),
+      metric('landmark bases not unit and right-handed, or not finite', acc.badBasis, acc.badBasis === R.badBasis, R.badBasis, 'hard', '0'),
+      metric('landmark parts per track, max', acc.lmPartsMax, acc.lmPartsMax <= R.lmParts, `<= ${R.lmParts}`, 'hard', '119'),
+      metric('hoops per track, max', acc.hoopsMax, acc.hoopsMax <= R.hoops, `<= ${R.hoops}`, 'hard', '34'),
+      metric('boards on a frame that is not open, railed and solid', acc.badBoard, acc.badBoard === R.badBoard, R.badBoard, 'hard', '0'),
+      metric('turn boards per track, max', acc.turnMax, acc.turnMax <= R.turnBoards, `<= ${R.turnBoards}`, 'hard', '19'),
+      metric('fork boards per track, max', acc.forkMax, acc.forkMax <= R.forkBoards, `<= ${R.forkBoards}`, 'hard', '4'),
       metric(`obstacles (total): ${kinds}`, acc.obstacles, true, '', 'report', '1886'),
       metric('instances needed on the busiest track [BOX, PRISM, WALL]', acc.perGeoMax.join(', '), true, '', 'report', '97, 76, 22'),
+      metric('beacons of anchors (total)', `${acc.beacons} of ${acc.anchors}`, true, '', 'report', '637 of 637'),
+      metric('hoops, gantries, masts, dropped parts (total)', `${acc.hoops}, ${acc.gantries}, ${acc.masts}, ${acc.dropped}`, true, '', 'report', '1266, 204, 120, 0'),
+      metric(`turn boards (sharp), fork boards (total; ${acc.noTurn} tracks without a turn board)`, `${acc.turn} (${acc.sharp}), ${acc.fork}`, true, '', 'report', '948 (185), 176'),
     ],
     lines: acc.lines,
   };

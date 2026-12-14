@@ -13,7 +13,10 @@ import { QUALITY_PROFILES } from './quality.js';
 import { prepFrames, buildRings } from './roadProfile.js';
 import { createRoad } from './roadBuilder.js';
 import { createObstacleSkins } from './obstacleSkins.js';
+import { createTrackSigns } from './trackSigns.js';
+import { createLandmarks } from './anchors.js';
 
+const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
 const CLOCK_WRAP = 3600;                              // s: the render clock keeps shader time precise in a long session
 const POINT_LIGHTS = 4;
 
@@ -32,7 +35,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
   scene.add(camera);
   const lights = { hemi, sun, points };
 
-  let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null;
+  let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null, signs = null, landmarks = null;
   let theme = null;                                   // the theme hooks whose environment stands (main swaps hooks.theme before setLook)
   let profile = pipeline.profile;
   let fogBase = scene.fog.density, fogScale = 1;
@@ -41,6 +44,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
   const overrides = [];                               // Object3Ds returned by skinObstacle / buildAnchor, removed on load and look
   const obstacleOverrides = new Map();                // obstacle id -> its theme override (shown only while the obstacle is active)
   let skip = new Set();                               // ids the obstacle kit does not draw
+  let anchorSkip = new Set();                         // anchor ids the landmark kit does not draw
 
   /** The ThemeBuildContext of contract set 3 (a superset of Stage 1's { track, scene, quality }). */
   const buildContext = () => ({
@@ -61,12 +65,21 @@ export function createWorldScene({ pipeline, themes, camera }) {
       const o = theme.skinObstacle(d, ctx);
       if (o && o instanceof Object3D) { scene.add(o); overrides.push(o); obstacleOverrides.set(d.id, o); }
     }
-    for (const a of track.anchors) { const o = theme.buildAnchor(a, ctx); if (o && o instanceof Object3D) { scene.add(o); overrides.push(o); } }
+    const nextAnchorSkip = new Set();
+    for (const a of track.anchors) {
+      const o = theme.buildAnchor(a, ctx);
+      if (o && o instanceof Object3D) { scene.add(o); overrides.push(o); nextAnchorSkip.add(a.id); }
+    }
     const nextSkip = new Set(obstacleOverrides.keys());
-    const changed = nextSkip.size !== skip.size || [...nextSkip].some((id) => !skip.has(id));
-    skip = nextSkip;
-    if (changed) obstacles.setObstacles(obstacleDefs, skip);
+    if (!sameSet(nextSkip, skip)) { skip = nextSkip; obstacles.setObstacles(obstacleDefs, skip); }
+    // the one exception to "a look change rebuilds no geometry": another set of overridden anchors
+    if (!sameSet(nextAnchorSkip, anchorSkip)) { anchorSkip = nextAnchorSkip; buildLandmarks(themes.get(theme.id)); }
     showOverrides();
+  }
+  function buildLandmarks(def) {
+    if (landmarks) landmarks.dispose();
+    landmarks = createLandmarks({ track, def, skip: anchorSkip });
+    scene.add(landmarks.group);
   }
   function showOverrides() {
     if (!obstacleOverrides.size) return;
@@ -82,6 +95,8 @@ export function createWorldScene({ pipeline, themes, camera }) {
   function clearTrack() {
     clearOverrides();
     if (obstacles) { obstacles.dispose(); obstacles = null; }
+    if (signs) { signs.dispose(); signs = null; }
+    if (landmarks) { landmarks.dispose(); landmarks = null; }
     if (road) { road.dispose(); road = null; }
     if (theme) theme.dispose();
     track = null; hooks = null; theme = null; prep = null; rings = null;
@@ -95,6 +110,8 @@ export function createWorldScene({ pipeline, themes, camera }) {
     rings = buildRings(track, prep);
     road = createRoad({ track, prep, rings, def, assets });
     scene.add(road.group);
+    signs = createTrackSigns({ track, def });
+    scene.add(signs.group);
     obstacleDefs = track.obstacles;
     road.setObstaclePaint(obstacleDefs);
     obstacles = createObstacleSkins({ track, def });
@@ -102,6 +119,8 @@ export function createWorldScene({ pipeline, themes, camera }) {
     skip = new Set();
     obstacles.setObstacles(obstacleDefs, skip);
     obstacles.update(studioTime);
+    anchorSkip = new Set();
+    buildLandmarks(def);
     const ctx = buildContext();
     applyOverrides(ctx);
     environment(ctx);
@@ -115,6 +134,8 @@ export function createWorldScene({ pipeline, themes, camera }) {
     const def = themes.get(theme.id), assets = themes.assets(def.id);
     road.setLook(def, assets);
     obstacles.setLook(def);
+    signs.setLook(def);
+    landmarks.setLook(def);
     const ctx = buildContext();
     applyOverrides(ctx);
     environment(ctx);
@@ -138,6 +159,8 @@ export function createWorldScene({ pipeline, themes, camera }) {
       const tau = race ? race.time : studioTime;
       if (road) road.update(clock, tau);
       if (obstacles) obstacles.update(tau);
+      if (signs) signs.update(clock);
+      if (landmarks) landmarks.update(clock);
       void view;
     },
     setQuality(p) { profile = p || QUALITY_PROFILES.MEDIUM; },
@@ -150,7 +173,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     onEvent(e) { void e; },
     info() {
       const r = pipeline.renderer.info;
-      return { geometries: r.memory.geometries, textures: r.memory.textures, programs: r.programs ? r.programs.length : 0, obstaclePartCount: obstacles ? obstacles.parts : 0, landmarkPartCount: 0 };
+      return { geometries: r.memory.geometries, textures: r.memory.textures, programs: r.programs ? r.programs.length : 0, obstaclePartCount: obstacles ? obstacles.parts : 0, landmarkPartCount: landmarks ? landmarks.stats.parts : 0 };
     },
     /** For the art check and the debug overlay. */
     get track() { return track; },
@@ -158,6 +181,8 @@ export function createWorldScene({ pipeline, themes, camera }) {
     get prep() { return prep; },
     get road() { return road; },
     get obstacleSkins() { return obstacles; },
+    get signs() { return signs; },
+    get landmarks() { return landmarks; },
     get obstacles() { return obstacleDefs; },
     dispose() {
       clearTrack();
