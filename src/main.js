@@ -261,6 +261,7 @@ const urlCam = params.get('cam') === 'fp' ? 'FIRST_PERSON' : params.get('cam') =
 let cameraMode = urlCam || (settings.cameraMode === 'FIRST_PERSON' ? 'FIRST_PERSON' : 'CHASE');
 scene.setReducedMotion?.(params.get('reducedMotion') === '1' || settings.reducedMotion);
 cameraRig.setReducedMotion(params.get('reducedMotion') === '1' || settings.reducedMotion);
+cameraRig.setRollCamera(params.get('rollCamera') || settings.rollCamera);   // Stage 4: 'steady' (default) or 'spin'
 /** Geometries, textures and programs for the debug overlay (the scene's own count when it has one). */
 function sceneInfo() {
   if (scene.info) return scene.info();
@@ -627,6 +628,7 @@ renderer.setAnimationLoop((now) => {
     hud.setDebugInfo({ fps: loop.fps, msPerStep: loop.stepMs, padId: input.padId, storage: storage.isPersistent() ? 'persistent' : 'memory only (not saved)',
       song: song ? `${song.hash} (${song.bpm} bpm, ${audio.music ? audio.music.mode : 'no sound yet'})` : null,
       render: pipeline.info(), memory: sceneInfo() });
+    view.cameraRoll = cameraRig.jetRoll || 0;           // the jet camera's roll of the last frame (the pitch ladder shows the rest)
     scene.update(state.race, view, dtReal);
     cameraRig.update(view, state.app === 'paused' ? 0 : dtReal);
     hud.update(state.race, view);
@@ -661,6 +663,16 @@ if (params.has('artcheck') && useWorld) {
         { ...raceOptions('studio'), mode: 'speed', aiCount: 7, ghost: false }, raceSeed));
       return { race, view: { track: state.track, racers: race.racers.map((r) => poseOf(r, newPose())), ghost: null, hidePlayer: false, alpha: 1 } };
     },
+    jetGrid: (raceSeed) => {                   // Stage 4: a jet race on the loaded track (a jet course or a circuit), never stepped
+      const config = raceConfigFor(state.track, state.hooks, { ...raceOptions('studio'), vehicle: 'jet', mode: 'speed', aiCount: 7, ghost: false }, raceSeed);
+      const race = createRace(state.track, config);
+      scene.setJetRace?.({ elements: race.jetElements, corridor: race.tk.jet });
+      const racers = race.racers.map((r) => poseOf(r, newPose()));
+      const me = race.racers[0], player = { ...racers[0], jet: true };
+      for (const k of PLAYER_KEYS) player[k] = me[k];
+      return { race, view: { track: state.track, racers, ghost: null, hidePlayer: false, alpha: 1, player, corridor: race.tk, speedScale: config.speedScale, cameraRoll: 0 } };
+    },
+    endJetGrid: () => scene.setJetRace?.(null),
     garage,                                    // the object of createGarageHooks
     garageView: () => ensureGarageView(),
     dropGarageView: () => disposeGarageView(),

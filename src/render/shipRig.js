@@ -5,7 +5,7 @@
 // RIVAL_GLOWS                                                                              racer ids 1..7, the same in every theme
 // createShipRig({ track, prep, def, hooks, quality, carEnv })
 //   -> { group, setLook(def, carEnv), setFirstPerson(on), update(race, view, dt), getMatrix(racerId), glowOf(racerId),
-//        getTrail(racerId), dispose() }
+//        getTrail(racerId), getTips(racerId), dispose() }
 //
 // A racer's model is built the first time update sees it: hooks.parts.createShipModel?.(request) ?? the stock car. The rig
 // owns root.matrix; the model owns everything below. Racers, the ghost and the interpolated poses are read exactly where
@@ -408,6 +408,8 @@ export function createShipRig({ track, prep, def, hooks, quality, carEnv = null 
       trail.anchors = a; trail.glow = s.glow;
       return trail;
     },
+    /** The two wing tips (model space, following the sweep) of a shown jet model, or null. */
+    getTips(id) { const s = slots[id]; return s && s.shown && s.model.tips ? s.model.tips : null; },
     /** Number of models built and shown (debug overlay, art check). */
     get counts() { let built = 0, shown = 0; for (const s of slots) if (s) { built++; if (s.shown) shown++; } return { built, shown, shadows: shadows.count, drones: drones[0].count }; },
     dispose() {

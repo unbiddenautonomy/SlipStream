@@ -25,7 +25,9 @@ import { hideInCorridor, restoreHidden, meshesOf } from './jetCorridor.js';
 import { createShipRig } from './shipRig.js';
 import { createCarTrails } from './carTrails.js';
 import { createCombatVfx } from './combatVfx.js';
-import { createCockpitVisor } from './cockpitVisor.js';
+import { createCockpitVisor, CAR_VISOR, JET_VISOR } from './cockpitVisor.js';
+import { createPitchLadder } from './jetLadder.js';
+import { createTipRibbons } from './jetTips.js';
 import { pickTarget } from './targeting.js';
 
 const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
@@ -47,10 +49,12 @@ export function createWorldScene({ pipeline, themes, camera }) {
   scene.add(camera);
   const lights = { hemi, sun, points };
   const visor = createCockpitVisor({ camera, scene });   // camera-bound, created once, restyled on load and look
+  const ladder = createPitchLadder({ camera });          // Stage 4: the jet canopy's pitch ladder, created once
   const target = { id: -1, distance: 0, kind: 0 };
 
   let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null, signs = null, landmarks = null, ships = null, trails = null, vfx = null;
   let jetSkins = null, jetData = null, jetHidden = null;   // Stage 4: the jet race's skins, plan and hidden scenery
+  let tips = null;                                    // Stage 4: wingtip vapour, in a jet race instead of the car trails
   let theme = null;                                   // the theme hooks whose environment stands (main swaps hooks.theme before setLook)
   let profile = pipeline.profile;
   let fogBase = scene.fog.density, fogScale = 1;
@@ -123,6 +127,8 @@ export function createWorldScene({ pipeline, themes, camera }) {
     if (landmarks) { landmarks.dispose(); landmarks = null; }
     if (vfx) { vfx.dispose(); vfx = null; }
     if (trails) { trails.dispose(); trails = null; }
+    if (tips) { tips.dispose(); tips = null; }
+    visor.setLayout(CAR_VISOR);
     if (ships) { ships.dispose(); ships = null; }
     if (road) { road.dispose(); road = null; }
     if (theme) theme.dispose();
@@ -157,7 +163,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     scene.add(vfx.group);
     jetSkins = createJetElementSkins({ track, def, quality: profile.id });
     scene.add(jetSkins.group);
-    visor.setLook(def);
+    visor.setLook(def); ladder.setLook(def);
     const ctx = buildContext();
     applyOverrides(ctx);
     environment(ctx);
@@ -184,7 +190,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     landmarks.setLook(def);
     ships.setLook(def, assets.carEnv);
     vfx.setLook(def);
-    visor.setLook(def);
+    visor.setLook(def); ladder.setLook(def);
     if (jetSkins) jetSkins.setLook(def);
     const ctx = buildContext();
     applyOverrides(ctx);
@@ -211,6 +217,11 @@ export function createWorldScene({ pipeline, themes, camera }) {
       jetData = data && data.elements && data.corridor ? data : null;
       jetSkins.setRace(jetData && jetData.elements, jetData && jetData.corridor);
       applyJetHide();
+      // a jet race has the canopy, the ladder and the tip ribbons; a car race the car's visor and the trails
+      visor.setLayout(jetData ? JET_VISOR : CAR_VISOR);
+      ladder.setVisible(firstPerson && !!jetData);
+      if (jetData) { if (trails) { trails.dispose(); trails = null; } if (!tips) tips = createTipRibbons({ parent: scene, ships }); }
+      else { if (tips) { tips.dispose(); tips = null; } if (!trails && ships) trails = createCarTrails({ parent: scene, ships }); }
       if (jetData) compile();
     },
     update(race, view, dt) {
@@ -222,21 +233,23 @@ export function createWorldScene({ pipeline, themes, camera }) {
       if (landmarks) landmarks.update(clock);
       if (ships) ships.update(race, view, dt);
       if (trails) trails.update(race, view, dt);
+      if (tips) tips.update(race, view, dt);
       if (vfx) vfx.update(race, view, dt);
       if (jetSkins) jetSkins.update(race, view, dt);
       const player = race && race.racers ? race.racers[0] : null;
       if (player && firstPerson && track) pickTarget(race.racers, player, track.length, target);
       else { target.id = -1; target.distance = 0; target.kind = 0; }
       visor.update(race, view, dt, target, target.id >= 0 && ships ? ships.getMatrix(target.id) : null);
+      if (jetData) ladder.update(race, view, dt, view ? view.cameraRoll || 0 : 0);
     },
     setQuality(p) { profile = p || QUALITY_PROFILES.MEDIUM; if (vfx) vfx.setQuality(profile); },
     setFogScale(k) {
       fogScale = k;
       scene.fog.density = fogBase * fogScale;
     },
-    setFirstPerson(on) { firstPerson = !!on; if (ships) ships.setFirstPerson(firstPerson); visor.setVisible(firstPerson); },
+    setFirstPerson(on) { firstPerson = !!on; if (ships) ships.setFirstPerson(firstPerson); visor.setVisible(firstPerson); ladder.setVisible(firstPerson && !!jetData); },
     setReducedMotion(on) { reducedMotion = !!on; if (vfx) vfx.setReducedMotion(reducedMotion); visor.setReducedMotion(reducedMotion); },
-    onEvent(e) { if (vfx) vfx.onEvent(e); if (jetSkins) jetSkins.onEvent(e); },
+    onEvent(e) { if (vfx) vfx.onEvent(e); if (jetSkins) jetSkins.onEvent(e); if (jetData) ladder.onEvent(e); },
     info() {
       const r = pipeline.renderer.info;
       return { geometries: r.memory.geometries, textures: r.memory.textures, programs: r.programs ? r.programs.length : 0, obstaclePartCount: obstacles ? obstacles.parts : 0, landmarkPartCount: landmarks ? landmarks.stats.parts : 0 };
@@ -252,6 +265,8 @@ export function createWorldScene({ pipeline, themes, camera }) {
     get ships() { return ships; },
     get vfx() { return vfx; },
     get visor() { return visor; },
+    get ladder() { return ladder; },
+    get tips() { return tips; },
     get jetSkins() { return jetSkins; },
     /** Instances hidden by the scenery-in-corridor rule in this jet race. */
     get jetHidden() { return jetHidden ? jetHidden.count : 0; },
@@ -259,7 +274,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     get obstacles() { return obstacleDefs; },
     dispose() {
       clearTrack();
-      visor.dispose();
+      visor.dispose(); ladder.dispose();
       camera.removeFromParent();
     },
   };
