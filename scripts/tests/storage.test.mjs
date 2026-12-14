@@ -75,6 +75,18 @@ test('settings: missing or mistyped fields take their defaults', () => {
   assert.equal(loadSettings(st).raceCounter, 4);
 });
 
+test('settings: the five jet settings load with typed defaults (Stage 4)', () => {
+  const st = createStorage(fakeLocalStorage());
+  const d = loadSettings(st);
+  assert.deepEqual([d.vehicle, d.flightAssist, d.invertPitch, d.doubleTapRoll, d.rollCamera], ['car', true, false, true, 'steady']);
+  st.set(STORAGE_KEYS.settings, { v: 1, vehicle: 'jet', flightAssist: false, invertPitch: true, doubleTapRoll: false, rollCamera: 'spin' });
+  const s = loadSettings(st);
+  assert.deepEqual([s.vehicle, s.flightAssist, s.invertPitch, s.doubleTapRoll, s.rollCamera], ['jet', false, true, false, 'spin']);
+  st.set(STORAGE_KEYS.settings, { v: 1, vehicle: 'boat', flightAssist: 'yes', invertPitch: 1, doubleTapRoll: null, rollCamera: 'wobble' });
+  const b = loadSettings(st);
+  assert.deepEqual([b.vehicle, b.flightAssist, b.invertPitch, b.doubleTapRoll, b.rollCamera], ['car', true, false, true, 'steady'], 'words and types outside the set read as defaults');
+});
+
 test('the custom-track list keeps 50 entries, newest first, and no duplicate trackKey', () => {
   const st = createStorage(fakeLocalStorage());
   const recipes = [];

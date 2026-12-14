@@ -5,12 +5,20 @@
 //   createTrackStudio(root, deps) -> { open(), close(), select(recipe), isOpen(), raceShortcut(), recipe, track, dispose() }
 //   deps = { settings, saveSettings(), storage, curateMode, showTrack(track), testDrive(), race(), onApproved(recipe),
 //            onSound(), garage() }   (onSound: the volume sliders changed settings.volume or settings.musicVolume;
-//            garage: the Garage button or KEYMAP.garage inside the panel, Stage 3)
+//            garage: the Garage button or KEYMAP.garage inside the panel, Stage 3; onJetOptions: a jet option changed,
+//            Stage 4)
+//
+// Stage 4 (prompt 8.9): a Car | Jet switch (settings.vehicle) at the top; a fifth group, Jet-Extreme, with the 30 jet
+// courses (listed but locked with Car selected); opening a jet course selects Jet; best laps read under
+// recordKey(recipe, vehicle); the jet's fixed numbers and its four options show only with Jet selected. The chunk editor,
+// Approve and the par lap stay car-only.
 //
 // Keys pressed inside the panel belong to it (the panel carries data-own-keys, which input.js leaves alone).
-import { THEME_IDS, DIFFICULTY_TIERS, STORAGE_KEYS, KEYMAP, createVehicleSpec } from '../contracts.js';
-import { recipesFor, makeRandomRecipe, nextSeed, seedFromText, trackKey, trackName, hex8, getRecipe, buildCatalog } from '../tracks/catalog.js';
-import { buildTrack, sequenceIssues, allowedNext, G } from '../engine/trackGrammar.js';
+import { THEME_IDS, DIFFICULTY_TIERS, STORAGE_KEYS, KEYMAP, createVehicleSpec, createJetSpec } from '../contracts.js';
+import { recipesFor, makeRandomRecipe, nextSeed, seedFromText, trackKey, recordKey, trackName, hex8, getRecipe, buildCatalog } from '../tracks/catalog.js';
+import { buildCourse, buildJetCatalog } from '../tracks/jetCourses.js';
+import { sequenceIssues, allowedNext, G } from '../engine/trackGrammar.js';
+import { TUNING } from '../engine/tuning.js';
 import { NOMINAL_LEN } from '../engine/chunkLibrary.js';
 import { prepTrack } from '../engine/carPhysics.js';
 import { prepAi } from '../engine/ai.js';
@@ -26,6 +34,9 @@ const EDIT_NOTE = 'Editing a copy. The road is rebuilt from the chunk list and c
 const NO_CLOSE_SEQ = 'This sequence could not close back to the start. Remove a chunk (shorter sequences close more often), or press Reject once for another seed.';
 const NO_CLOSE = 'This seed did not close. Try Reject.';
 const NO_STORAGE = 'Storage unavailable: tracks will not be saved';
+const JET_GROUP = 'jet_extreme';
+const JETS_ONLY = 'Jets only: switch to Jet to fly the Jet-Extreme courses.';
+const PARTS_NOTE = 'Garage parts fit cars.';
 const themeName = (id) => id.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 const fmtPar = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
@@ -35,6 +46,18 @@ export function parLap(track) {
   let t = 0; for (let i = 0; i < tk.N; i++) t += tk.ds / ai.vs[i];
   return t;
 }
+
+/** The jet's fixed numbers for the Studio's card (prompt 8.9): top speed, thrust, roll cost and corridor drain. */
+export function jetCard() {
+  const s = createJetSpec();
+  return `Jet · ${s.topSpeed} m/s · ${s.accel} m/s² · roll ${TUNING.jet.ROLL_COST} % · corridor drain ${s.wallScrapeDrain} %/s`;
+}
+
+/** The vehicle a recipe is raced with: a jet course always takes a jet; any circuit takes the switch's vehicle. */
+export const vehicleOf = (recipe, settingVehicle) => (recipe && recipe.vehicle === 'jet') || settingVehicle === 'jet' ? 'jet' : 'car';
+
+/** Whether a recipe can be raced with the switch where it is: a jet course cannot be raced as a car. */
+export const raceable = (recipe, settingVehicle) => !!recipe && (recipe.vehicle !== 'jet' || settingVehicle === 'jet');
 
 /** The outbound chunks shown as chips: role 'outbound', skipping instance 0 (the start straight). */
 export const chipChunks = (track) => track.chunks.filter((c) => c.role === 'outbound' && c.index !== 0);
@@ -56,14 +79,22 @@ export function createTrackStudio(root, deps) {
   const panel = el('div', 'studio hidden', root);
   panel.dataset.ownKeys = '1';
   el('div', 'st-title', panel, 'SLIPSTREAM · TRACK STUDIO');
+  const vehRow = el('div', 'st-row st-vehicle', panel);
+  el('span', 'st-label', vehRow, 'Vehicle');
+  const vehBtns = [['car', 'Car'], ['jet', 'Jet']].map(([v, label]) => btn(vehRow, label, () => setVehicle(v), 'small'));
+  const jetCardEl = el('div', 'st-jetcard hidden', panel, jetCard());
   const themeRow = el('div', 'st-row st-tabs', panel);
-  const themeBtns = THEME_IDS.map((id) => btn(themeRow, themeName(id), () => { S.themeId = id; leaveEdit(); renderList(true); }));
+  const GROUPS = [...THEME_IDS, JET_GROUP];
+  const themeBtns = GROUPS.map((id) => btn(themeRow, id === JET_GROUP ? 'Jet-Extreme' : themeName(id), () => {
+    S.themeId = id; leaveEdit(); renderList(id !== JET_GROUP || vehicle() === 'jet');
+  }, id === JET_GROUP ? 'st-jet-tab' : ''));
   const tierRow = el('div', 'st-row', panel);
   el('span', 'st-label', tierRow, 'Tier');
   const tierBtns = [null, 0, 1, 2, 3].map((t) => btn(tierRow, t === null ? 'All' : DIFFICULTY_TIERS[t], () => { S.tierFilter = t; renderList(false); }, 'small'));
   const sourceRow = el('div', 'st-row', panel);
   el('span', 'st-label', sourceRow, 'Source');
   const sourceBtns = [['catalog', 'Catalog'], ['mine', 'My Tracks']].map(([v, label]) => btn(sourceRow, label, () => { S.source = v; leaveEdit(); renderList(true); }, 'small'));
+  const lockEl = el('div', 'st-lock hidden', panel, JETS_ONLY);
   const list = el('div', 'st-list', panel);
   const seedRow = el('div', 'st-row', panel);
   el('span', 'st-label', seedRow, 'Seed');
@@ -74,6 +105,7 @@ export function createTrackStudio(root, deps) {
   const actRow = el('div', 'st-row', panel);
   const testBtn = btn(actRow, 'Test Drive', () => { if (canAct()) deps.testDrive(); });
   btn(actRow, 'Garage', () => { if (deps.garage) deps.garage(); });     // needs no built track
+  const partsEl = el('span', 'st-note hidden', actRow, PARTS_NOTE);
   const approveBtn = btn(actRow, 'Approve', approve);
   const rejectBtn = btn(actRow, 'Reject', reject);
   const optRow = el('div', 'st-row st-opts', panel);
@@ -88,6 +120,19 @@ export function createTrackStudio(root, deps) {
   const lapsSel = sel('Laps', [1, 2, 3, 4, 5].map((n) => [String(n), n]), () => Math.max(1, Math.min(5, settings.laps)), (v) => { settings.laps = Number(v); });
   const rivalsSel = sel('Rivals', [0, 1, 2, 3, 4, 5, 6, 7].map((n) => [String(n), n]), () => settings.aiCount, (v) => { settings.aiCount = Number(v); });
   const skillSel = sel('Skill', SKILLS, () => SKILLS.reduce((b, s) => (Math.abs(s[1] - settings.aiSkill) < Math.abs(b[1] - settings.aiSkill) ? s : b))[1], (v) => { settings.aiSkill = Number(v); });
+  // the jet's four options (prompt 8.9): shown with Jet selected only
+  const jetRow = el('div', 'st-row st-opts st-jetopts hidden', panel);
+  const toggle = (label, key, fmt) => {
+    const b = btn(jetRow, '', () => { settings[key] = key === 'rollCamera' ? (settings.rollCamera === 'spin' ? 'steady' : 'spin') : !settings[key]; deps.saveSettings(); if (deps.onJetOptions) deps.onJetOptions(key); renderOptions(); }, 'small');
+    return { sync: () => { b.textContent = `${label}: ${fmt(settings[key])}`; b.classList.toggle('on', key === 'rollCamera' ? settings.rollCamera === 'spin' : !!settings[key]); } };
+  };
+  const onOff = (v) => (v ? 'on' : 'off');
+  const jetToggles = [
+    toggle('Flight assist', 'flightAssist', (v) => onOff(v !== false)),
+    toggle('Invert pitch', 'invertPitch', onOff),
+    toggle('Double-tap roll', 'doubleTapRoll', (v) => onOff(v !== false)),
+    toggle('Roll camera', 'rollCamera', (v) => (v === 'spin' ? 'spin' : 'steady')),
+  ];
   const soundRow = el('div', 'st-row st-opts', panel);
   const range = (label, get, set) => {
     const w = el('label', 'st-sel', soundRow, label + ' ');
@@ -121,13 +166,24 @@ export function createTrackStudio(root, deps) {
   panel.addEventListener('keydown', garageKey); strip.addEventListener('keydown', garageKey);
 
   // ---------------------------------------------------------------------------------------------- list
+  const vehicle = () => (settings.vehicle === 'jet' ? 'jet' : 'car');
+  const isJetGroup = () => S.themeId === JET_GROUP;
+  function setVehicle(v) {
+    if (settings.vehicle === v) return;
+    settings.vehicle = v; deps.saveSettings();
+    renderList(false); render();
+  }
   function rows() {
+    if (isJetGroup()) return buildJetCatalog().filter((r) => S.tierFilter === null || r.tier === S.tierFilter);
     if (S.source === 'catalog') return recipesFor(S.themeId, S.tierFilter);
     return loadCustomTracks(storage).filter((r) => r.themeId === S.themeId && (S.tierFilter === null || r.tier === S.tierFilter));
   }
   const sameRecipe = (a, b) => !!a && !!b && trackKey(a) === trackKey(b) && a.id === b.id;
   function renderList(selectFirst) {
-    themeBtns.forEach((b, k) => b.classList.toggle('on', THEME_IDS[k] === S.themeId));
+    themeBtns.forEach((b, k) => b.classList.toggle('on', GROUPS[k] === S.themeId));
+    const locked = isJetGroup() && vehicle() !== 'jet';
+    sourceRow.classList.toggle('hidden', isJetGroup());
+    lockEl.classList.toggle('hidden', !locked);
     tierBtns.forEach((b, k) => b.classList.toggle('on', [null, 0, 1, 2, 3][k] === S.tierFilter));
     sourceBtns.forEach((b, k) => b.classList.toggle('on', ['catalog', 'mine'][k] === S.source));
     const rs = rows(), picks = S.curate ? curationPicks() : null;
@@ -136,12 +192,14 @@ export function createTrackStudio(root, deps) {
     rs.forEach((r) => {
       const b = btn(list, '', () => { leaveEdit(); select(r); }, 'st-item');
       b.classList.toggle('on', sameRecipe(r, S.recipe));
-      const best = loadBest(trackKey(r), storage);
+      b.disabled = locked;
+      const best = loadBest(recordKey(r, vehicleOf(r, vehicle())), storage);
       el('span', 'st-name', b, (picks && picks[r.id] ? '★ ' : '') + r.name);
+      if (isJetGroup()) el('span', 'st-theme', b, themeName(r.themeId));
       el('span', 'st-tier', b, DIFFICULTY_TIERS[r.tier]);
       el('span', 'st-best', b, best && best.lapTime !== null ? formatTime(best.lapTime) : '—');
     });
-    if (selectFirst && rs.length) select(rs[0]);
+    if (selectFirst && rs.length && !locked) select(rs[0]);
   }
   list.addEventListener('keydown', (e) => {              // arrows move through the list
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
@@ -155,6 +213,7 @@ export function createTrackStudio(root, deps) {
   // ---------------------------------------------------------------------------------------------- building
   /** Show a recipe: build it after one animation frame so the "Generating…" label paints (04 section 4.4). */
   function select(recipe) {
+    if (recipe.vehicle === 'jet' && settings.vehicle !== 'jet') { settings.vehicle = 'jet'; deps.saveSettings(); }   // opening a jet course selects Jet
     S.recipe = recipe; S.status = 'building'; S.message = 'Generating…';
     const token = ++buildToken;
     render();
@@ -162,10 +221,10 @@ export function createTrackStudio(root, deps) {
       if (token !== buildToken) return;                  // another row was chosen meanwhile
       const key = trackKey(recipe);
       let track = cache.get(key);
-      if (!track) track = buildTrack(recipe);
+      if (!track) track = buildCourse(recipe);
       if (token !== buildToken) return;
       if (track.error === 'invalid_sequence') { S.status = 'error'; S.message = track.problems.join('; '); }
-      else if (track.error) { S.status = 'error'; S.message = recipe.chunkSequence ? NO_CLOSE_SEQ : NO_CLOSE; }
+      else if (track.error) { S.status = 'error'; S.message = recipe.vehicle === 'jet' ? NO_CLOSE : recipe.chunkSequence ? NO_CLOSE_SEQ : NO_CLOSE; }
       else {
         cache.delete(key); cache.set(key, track);
         while (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value);
@@ -178,11 +237,13 @@ export function createTrackStudio(root, deps) {
   /** The tier and theme a new candidate takes: the curation target's, else the filter's (Pro when All). */
   function candidateSlot() {
     if (S.curate && S.curate.targetId) { const t = getRecipe(S.curate.targetId); return { themeId: t.themeId, tier: t.tier }; }
-    return { themeId: S.themeId, tier: S.tierFilter === null ? 1 : S.tierFilter };
+    const themeId = !isJetGroup() ? S.themeId : S.recipe ? S.recipe.themeId : THEME_IDS[0];
+    return { themeId, tier: S.tierFilter === null ? 1 : S.tierFilter };
   }
   function fromSeed(seed) {
     leaveEdit();
     const { themeId, tier } = candidateSlot();
+    if (isJetGroup()) { S.themeId = themeId; S.source = 'catalog'; renderList(false); }   // a seed makes a circuit
     select(makeRandomRecipe(themeId, tier, seed));
   }
   const customRecipe = (themeId, tier, seed, seq) => ({
@@ -194,11 +255,13 @@ export function createTrackStudio(root, deps) {
   const isSaved = () => !!S.recipe && savedKeys().has(trackKey(S.recipe));
   function canAct() {
     if (S.status !== 'ready' || !S.track || !S.recipe) return false;
+    if (!raceable(S.recipe, vehicle())) return false;          // a jet course is never raced as a car
     if (S.edit) { const q = sequenceIssues(S.edit.seq); if (q.errors.length || q.pending.length) return false; }
     return trackKey(S.track.recipe) === trackKey(S.recipe);
   }
+  const isJetCourse = () => !!S.recipe && S.recipe.vehicle === 'jet';
   function approve() {
-    if (!canAct() || isSaved()) return;
+    if (!canAct() || isSaved() || isJetCourse()) return;
     addCustomTrack(S.recipe, trackKey, storage);
     deps.onApproved(S.recipe);
     flash = storage.isPersistent() ? 'Saved to My Tracks' : 'Saved to My Tracks for this session only';
@@ -229,7 +292,7 @@ export function createTrackStudio(root, deps) {
 
   // ---------------------------------------------------------------------------------------------- chunk editor (04 §4.5)
   function openEdit() {
-    if (S.status !== 'ready' || !S.track) return;
+    if (S.status !== 'ready' || !S.track || isJetCourse()) return;     // the chunk editor is car-only in Stage 4
     const r = S.recipe;
     const seq = r.chunkSequence ? r.chunkSequence.slice() : chipChunks(S.track).map((c) => c.chunkId);
     S.edit = { seq, seed: r.seed, themeId: r.themeId, tier: r.tier, menu: false };
@@ -302,8 +365,9 @@ export function createTrackStudio(root, deps) {
     const head = el('div', 'st-row', curEl);
     el('span', 'st-label', head, 'CURATION');
     el('span', 'st-cur-target', head, target ? `target: ${target.id} "${target.name}"` : 'target: none');
-    const setBtn = btn(head, 'Set target', () => { if (S.recipe && S.recipe.source === 'catalog') { C.targetId = S.recipe.id; C.check = null; render(); } }, 'small');
-    setBtn.disabled = !(S.recipe && S.recipe.source === 'catalog');
+    const curable = !!S.recipe && S.recipe.source === 'catalog' && !isJetCourse();
+    const setBtn = btn(head, 'Set target', () => { if (curable) { C.targetId = S.recipe.id; C.check = null; render(); } }, 'small');
+    setBtn.disabled = !curable;
     const cand = el('div', 'st-row', curEl);
     const fam = S.track ? signatureFamilies(S.track).size : 0;
     el('span', '', cand, S.track && canAct() ? `Candidate: seed ${S.recipe.seed} · ${S.track.length.toFixed(0)} m · ${fam} signature families` : 'Candidate: —');
@@ -353,6 +417,12 @@ export function createTrackStudio(root, deps) {
   function renderOptions() {
     modeBtns.forEach((b, k) => b.classList.toggle('on', ['speed', 'combat'][k] === settings.mode));
     lapsSel.sync(); rivalsSel.sync(); skillSel.sync(); volumeRange.sync(); musicRange.sync();
+    const jet = vehicle() === 'jet';
+    vehBtns.forEach((b, k) => b.classList.toggle('on', ['car', 'jet'][k] === vehicle()));
+    themeBtns[GROUPS.length - 1].classList.toggle('locked', !jet);
+    themeBtns[GROUPS.length - 1].title = jet ? '' : 'jets only';
+    jetCardEl.classList.toggle('hidden', !jet); jetRow.classList.toggle('hidden', !jet); partsEl.classList.toggle('hidden', !jet);
+    if (jet) for (const t of jetToggles) t.sync();
   }
   function renderStrip() {
     const t = S.status === 'ready' || (S.edit && S.track) ? S.track : null, r = t ? t.recipe : S.recipe;
@@ -360,16 +430,19 @@ export function createTrackStudio(root, deps) {
     if (!r) return;
     const head = el('div', 'st-head', statsEl);
     el('span', 'st-big', head, r.name);
-    el('span', '', head, ` · ${DIFFICULTY_TIERS[r.tier]} · ${themeName(r.themeId)}`);
+    el('span', '', head, ` · ${DIFFICULTY_TIERS[r.tier]} · ${themeName(r.themeId)}${r.vehicle === 'jet' ? ' · Jet-Extreme' : ''}`);
     if (!t) return;
     const rowsN = new Set(t.obstacles.map((o) => o.t)).size, pads = {};
     for (const p of t.pads) pads[p.type] = (pads[p.type] || 0) + 1;
-    el('span', '', head, ` · ${(t.length / 1000).toFixed(2)} km · par ${fmtPar(parLap(t))}`);
+    // the par lap runs the car AI's speed profile: it means nothing for a jet, so it is left out for one
+    el('span', '', head, ` · ${(t.length / 1000).toFixed(2)} km${vehicleOf(r, vehicle()) === 'jet' ? '' : ` · par ${fmtPar(parLap(t))}`}`);
     if (!S.edit) {
       const tail = t.recipe.chunkSequence ? t.recipe.chunkSequence.length : Infinity;
       chipChunks(t).forEach((c, k) => el('span', `st-chip${k >= tail ? ' dim' : ''}`, chipsEl, c.chunkId));
-      const eb = btn(chipsEl, 'Edit chunks', openEdit, 'small');
-      eb.disabled = S.status !== 'ready';
+      if (!isJetCourse()) {
+        const eb = btn(chipsEl, 'Edit chunks', openEdit, 'small');
+        eb.disabled = S.status !== 'ready';
+      }
     }
     el('span', '', hashesEl, `rows ${rowsN} · pads ${Object.entries(pads).map(([k, v]) => `${k} ${v}`).join(', ')} · jumps ${t.gaps.length} · attempt ${t.attempt + 1}`
       + ` · geometryHash ${hex8(t.geometryHash)} · exactHash ${hex8(t.exactHash)}`);
@@ -377,11 +450,12 @@ export function createTrackStudio(root, deps) {
   function render() {
     if (!open) return;
     const ok = canAct();
-    testBtn.disabled = !ok; raceBtn.disabled = !ok; approveBtn.disabled = !ok || isSaved();
-    approveBtn.title = isSaved() ? 'Already in My Tracks' : '';
+    testBtn.disabled = !ok; raceBtn.disabled = !ok; approveBtn.disabled = !ok || isSaved() || isJetCourse();
+    approveBtn.title = isJetCourse() ? 'Jet-Extreme courses are in the catalog already' : isSaved() ? 'Already in My Tracks' : '';
     rejectBtn.disabled = !S.recipe;
     msgEl.className = `st-msg${S.status === 'error' ? ' st-error' : ''}`;
-    msgEl.textContent = S.status === 'building' ? 'Generating…' : S.status === 'error' ? S.message : flash;
+    msgEl.textContent = S.status === 'building' ? 'Generating…' : S.status === 'error' ? S.message
+      : S.recipe && !raceable(S.recipe, vehicle()) ? JETS_ONLY : flash;
     flash = S.status === 'building' ? flash : '';
     storageEl.classList.toggle('hidden', storage.isPersistent());
     for (const b of list.querySelectorAll('.st-item')) b.classList.remove('on');
@@ -396,7 +470,7 @@ export function createTrackStudio(root, deps) {
       open = true;
       panel.classList.remove('hidden'); strip.classList.remove('hidden');
       if (recipe && !sameRecipe(recipe, S.recipe)) {
-        S.themeId = recipe.themeId;
+        S.themeId = recipe.vehicle === 'jet' ? JET_GROUP : recipe.themeId;
         if (recipe.source !== 'catalog' && loadCustomTracks(storage).some((x) => trackKey(x) === trackKey(recipe))) S.source = 'mine';
         else if (recipe.source === 'catalog') S.source = 'catalog';
         renderList(false);
@@ -407,7 +481,7 @@ export function createTrackStudio(root, deps) {
     adopt(track) {
       const key = trackKey(track.recipe);
       cache.set(key, track);
-      S.recipe = track.recipe; S.track = track; S.status = 'ready'; S.themeId = track.recipe.themeId;
+      S.recipe = track.recipe; S.track = track; S.status = 'ready'; S.themeId = track.recipe.vehicle === 'jet' ? JET_GROUP : track.recipe.themeId;
     },
     close() {
       open = false;

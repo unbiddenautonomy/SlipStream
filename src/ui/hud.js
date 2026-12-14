@@ -28,6 +28,18 @@ const SEEKER_LOCK = 320, BOLT_REACH = 140, BOLT_ACROSS = 1.5;   // reticle state
 const nowS = () => performance.now() / 1000;
 const J = TUNING.jet;
 const BOUNDARY_SHOW = 0.15;                    // s outside the corridor before the warning shows (a brush does not flicker)
+/** The pause menu's items: Resume, Restart, Quit, and in a jet race the four jet settings (prompt 8.9) with their state. */
+export const PAUSE_ITEMS = Object.freeze([['Resume', 'resume'], ['Restart', 'restart'], ['Quit to Studio', 'quit']]);
+export function pauseItems(jet, settings = {}) {
+  if (!jet) return PAUSE_ITEMS;
+  const on = (v) => (v ? 'ON' : 'OFF');
+  return [...PAUSE_ITEMS,
+    [`Flight assist: ${on(settings.flightAssist !== false)} (next race)`, 'flightAssist'],
+    [`Invert pitch: ${on(settings.invertPitch === true)}`, 'invertPitch'],
+    [`Double-tap roll: ${on(settings.doubleTapRoll !== false)}`, 'doubleTapRoll'],
+    [`Roll camera: ${settings.rollCamera === 'spin' ? 'SPIN' : 'STEADY'}`, 'rollCamera']];
+}
+
 /** The jet's keys for the pause menu's controls card. */
 export const JET_KEYS = Object.freeze([
   ['A / D', 'bank and turn'], ['S / W', 'climb / dive'], ['Shift / Space', 'air-brake'], ['Z / X, double tap A / D', 'barrel roll'],
@@ -348,7 +360,6 @@ export function createHud(root, handlers = {}) {
       b.addEventListener('click', () => { if (handlers.onMenu) handlers.onMenu(menuName, key); });
     });
   }
-  const PAUSE_ITEMS = [['Resume', 'resume'], ['Restart', 'restart'], ['Quit to Studio', 'quit']];
   const RESULT_ITEMS = [['Restart (R)', 'restart'], ['Studio (Enter)', 'studio']];
 
   function renderResults(data) {
@@ -376,7 +387,7 @@ export function createHud(root, handlers = {}) {
     shown.add(name);
     if (name === 'race') { hud.classList.remove('hidden'); lastLap = -1; ringsLapOf = -1; vortexUntil = 0; outsideSince = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
     else if (name === 'pause') {
-      menu(pauseEl, 'PAUSED', PAUSE_ITEMS, data.index || 0, 'pause');
+      menu(pauseEl, 'PAUSED', pauseItems(!!data.jet, data.settings), data.index || 0, 'pause');
       if (data.jet) {                                   // Stage 4: the jet's keys
         const card = el('div', 'menu-keys', pauseEl);
         for (const [k, what] of JET_KEYS) { const r = el('div', 'key-row', card); el('span', 'key', r, k); el('span', 'what', r, what); }

@@ -96,6 +96,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; col
 .studio .st-item .st-tier { width: 52px; opacity: 0.7; font-size: 11px; }
 .studio .st-item .st-best { width: 72px; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
 .studio .st-empty { padding: 8px; opacity: 0.6; }
+.studio .st-item .st-theme { width: 78px; opacity: 0.6; font-size: 11px; }
+.studio .st-item:disabled { opacity: 0.45; }
+.studio .st-tabs .st-btn.locked { opacity: 0.55; border-style: dashed; }
+.studio .st-lock { font-size: 11px; color: #cfe3ff; opacity: 0.8; }
+.studio .st-jetcard { font-size: 11px; color: #cfe3ff; padding: 4px 6px; border: 1px solid rgba(127, 216, 255, 0.15); border-radius: 4px; background: rgba(0, 0, 0, 0.25); }
 .st-seed { flex: 1; min-width: 0; font: inherit; font-size: 12px; color: #e8f0ff; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(127, 216, 255, 0.3); border-radius: 4px; padding: 4px 6px; }
 .studio .st-opts { gap: 6px; }
 .studio .st-sel { font-size: 11px; opacity: 0.9; }
