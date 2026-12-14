@@ -313,7 +313,42 @@ The barrel roll (0.45 s, 12 % charge, 1.8 s cooldown from its start, never when 
 `validate --only=jets` (about 40 s): the 30 courses against their fixture; 600 element plans (150 courses at four speed classes) with 0 faults; held-stick flights that must stay in the corridor; 8-jet races on every course in both modes with the harness's jet invariants; and four jet fingerprints (circuits and jet courses, Speed and Combat) next to the four car fingerprints. Soft limits cover time outside the corridor, bumps, hazard hits, rings taken, lap times, top speed and the share of shots a roll deflects.
 
 ### Stage 5 — Progression and sharing
-`src/meta/progression.js`, `cups.js`, `dailyChallenge.js`, `shareCodec.js`, `src/render/photoMode.js`.
+
+Everything that gives a race a reason: medals, credits and a shop, cups, a daily challenge, share links and Photo Mode. All of it runs in the browser: `localStorage` under `STORAGE_KEYS.progression`, and the URL hash. Nothing under `src/engine/` changed, and the eight physics fingerprints are unchanged.
+
+```
+main.js ── createMetaGame({ storage, today, officialKey }) ──► src/meta/metaGame.js
+   │            hooks (ProgressionHooks)                          │ owns the stored state, answers the hooks
+   │            begin() · lastSummary() · daily() · startCup()    ├── progression.js   medals, credits, unlocks, state, migration
+   │                                                              ├── cups.js          16 cups, points, standings, trophies
+   │                                                              └── dailyChallenge.js  the day's challenge, bounties, streak
+   ├── shareCodec.js   encodeShare / decodeShare / ghostRecordFromShare      (no state)
+   ├── render/photoRig.js (pure numbers) ◄── render/photoMode.js (camera, panel, PNG)
+   └── ui/  award list · shop in the Garage · medals in the Studio · cups screen · daily card · challenge banner
+```
+
+| File | What it does |
+|---|---|
+| `src/meta/progression.js` | Medal times from a track's lengths by speed class and its turning (`medalTimes`, `medalFor`); `raceAward` (place, first-time medals, bonuses, the factors and caps); `UNLOCKS` and `priceOf` (23 priced things, 41,200 credits), `isUnlocked`, `buyUnlock`; the stored state, `migrateProgression` and `createProgression` (the one writer of the progression key). |
+| `src/meta/cups.js` | The 16 cups (`cup-<theme>-<difficulty>`), seeds per cup race, points, `cupStandings`, `finishCup`, trophies, prizes and the difficulty that opens with two trophies below. |
+| `src/meta/dailyChallenge.js` | `dayKeyOf` (called from `main.js` only), `dailyChallenge` and `resolveDaily`, the bounties as shares of what a race offers, the ×3 rule and the streak on calendar day numbers. |
+| `src/meta/shareCodec.js` | The `#c=` code: `encodeShare`, the total `decodeShare` (never throws), `framesFromGhost`, `ghostRecordFromShare`. |
+| `src/meta/metaGame.js` | The one object `main.js` talks to: `hooks`, `begin` (the frozen `RaceMeta` of `ctx.meta`), `lastSummary`, the shop, the cup in progress and the day's card. |
+| `src/meta/officialTracks.js` | The 150 medal pairs (the catalog circuits as a car, the Jet-Extreme courses as a jet): `officialKeys`, `officialKey`, `shareCatalog`. |
+| `src/render/photoRig.js` | Photo Mode's camera numbers (pure). |
+| `src/ui/awardView.js` | The award on the results screen (lines, total, balance, the medal row) and the medal and credit marks the screens share. |
+| `src/ui/hud.js` | `setMedals(times)`: the next medal time under the lap timer in a standard race and a line on a better lap; the award on the results screen. |
+| `src/ui/trackStudio.js` | `deps.meta`: the credits, the medal held per track, the medal times of the selected track, the locked Jet-Extreme tiers with their price and Unlock, Reset progress with a typed confirmation, the newer-save and memory-only lines. |
+| `src/garage/garageUi.js` | `shop`: a price in place of the fit on a card the player does not own (one click asks, the second buys and fits), the credits, the Sandbox switch. |
+
+#### The stored progression
+One object under `STORAGE_KEYS.progression`: `{ v: 1, schema: 1, credits, earned, sandbox, owned: { part, livery, glow, jetTier }, medals: { [recordKey]: 0..3 }, cups, cupRun, daily, stats }`. `PROGRESSION_SCHEMA` is 1. `MIGRATIONS[n]` turns schema `n` into `n + 1`: a later change to the shape adds one entry and raises the constant, and never edits an old entry. `migrateProgression(raw)` is the only way a stored value becomes a state; it never throws and returns a fresh default for anything it cannot read. A value written by a newer build is neither used nor overwritten (the session plays in memory and the Studio says so). Another tab's write arrives through the `storage` event and `meta.reload()`, which writes nothing.
+
+#### Medals and the 150 official tracks
+`aceTime = ACE_K · (Σ Lc / V[c] + B · K)` over the lengths by speed class and the curvature integral; Gold, Silver and Bronze are 1.06, 1.15 and 1.28 times Ace. A medal is earned by the best lap of a standard race (speed scale 1, crest hops on) that the player finished and drove. It is stored and paid only on the 150 official pairs (`officialKey`); other tracks show medal times but keep none. `scripts/golden/medals.v1.json` freezes the 150 Ace times; `node scripts/lib/metaChecks.mjs --write` rewrites it, only in a commit whose purpose is to change the formula or the tracks.
+
+#### The `meta` check
+`validate --only=meta` (about 11 s; `--full` about 35 s): the Ace times against the fixture, the band of Ace over the reference lap, every day of 2028 builds a challenge, share codes come back exactly and the decoder refuses damage, the 16 cups, the 23 prices, and the pacing band of the economy.
 
 ## 5. Extension Seams for Later Stages
 
