@@ -34,6 +34,7 @@ import { createPhotoMode } from './render/photoMode.js';
 import { jetToWorld } from './engine/jetPhysics.js';
 import { surfaceBasis } from './engine/trackProfile.js';
 import { createRace } from './engine/race.js';
+import { activeObstacles } from './engine/obstacles.js';
 import { storage, loadSettings, saveSettings, loadBest, recordBest } from './engine/storage.js';
 import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
 import { createAudio } from './engine/audio.js';
@@ -179,7 +180,7 @@ function showBuiltTrack(track, patch) {
   const hooks = createStageHooks({ theme: themes ? themes.hooksFor(state.look) : createThemeHooks(state.look), parts: garage.hooks, progression: meta.hooks });
   if (patch) hooks.theme = patch(hooks.theme);
   scene.loadTrack(track, hooks);
-  scene.setObstacles(track.obstacles);
+  scene.setObstacles(activeObstacles(track));         // the preview shows the rows that race (the row rules act at race time)
   scene.setFogScale?.(state.app === 'studio' ? 0.35 : 1);
   cameraRig.setMode('ORBIT');
   cameraRig.setOrbitTrack(track);
@@ -597,7 +598,7 @@ function toStudio() {
   infoLine.classList.remove('hidden');
   scene.setJetRace?.(null);
   view.corridor = null;
-  if (state.track) { scene.setObstacles(state.track.obstacles); scene.setFogScale?.(0.35); cameraRig.setMode('ORBIT'); cameraRig.setOrbitTrack(state.track); }
+  if (state.track) { scene.setObstacles(activeObstacles(state.track)); scene.setFogScale?.(0.35); cameraRig.setMode('ORBIT'); cameraRig.setOrbitTrack(state.track); }
   input.clearEdges();
   state.app = 'studio';
   applyFirstPerson();
