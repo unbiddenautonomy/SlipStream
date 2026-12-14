@@ -18,7 +18,7 @@ const HELD = ['steerLeft', 'steerRight', 'throttle', 'brake', 'airBrake', 'overd
 /** Edge actions delivered to exactly one fixed step by `sample`. */
 const STEP_EDGES = ['fire', 'absorb', 'respawn'];
 /** Edge actions taken by the UI with `consumeAction`. */
-const UI_EDGES = ['camera', 'pause', 'mute', 'musicToggle', 'ghostToggle', 'debugOverlay'];
+const UI_EDGES = ['camera', 'pause', 'mute', 'musicToggle', 'ghostToggle', 'debugOverlay', 'qualityCycle'];
 /** Edges a pad press can set (06 section 6.2). */
 const PAD_EDGES = ['fire', 'absorb', 'respawn', 'camera', 'ghostToggle', 'pause'];
 /**
@@ -133,7 +133,7 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
     return out;
   }
 
-  /** Return and clear a UI edge: camera, pause, mute, musicToggle, ghostToggle, debugOverlay, or a menu edge. */
+  /** Return and clear a UI edge: camera, pause, mute, musicToggle, ghostToggle, debugOverlay, qualityCycle, or a menu edge. */
   function consumeAction(name) {
     if (!UI_EDGES.includes(name) && !MENU_EDGES.includes(name)) throw new Error(`input: unknown action ${name}`);
     return take(name);

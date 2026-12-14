@@ -8,14 +8,15 @@
 //   race: mode=speed|combat laps=1..99 rivals=0..7 skill=0..1 raceSeed=<int> autopilot=1 cam=chase|fp
 //         speedScale=0.8..1.5 hops=0 reducedMotion=1   (mode, laps, rivals and skill apply to a race from the URL;
 //         the Studio's own choices apply to its races)
+//   quality=low|medium|high                                      render quality for this page (V cycles and stores it)
 // Settings, best laps and ghosts live in storage.js (04 section 4.3); a URL parameter overrides a stored setting for
 // this page only. Without raceSeed each race takes the next settings.raceCounter, so repeat races vary.
 // Sound (audio.js, 06 sections 6.8 and 6.9) starts on the first key or pointer press; M mutes everything, N switches
 // the music; the volumes are set in the Studio. The Studio itself is silent.
-import { ACESFilmicToneMapping, Color, PerspectiveCamera, SRGBColorSpace, WebGLRenderer } from 'three';
+import { Color, PerspectiveCamera } from 'three';
 import {
   THEME_IDS, FIXED_DT, MAX_SUBSTEPS, createStageHooks, createThemeHooks, createRaceConfig,
-  createInputState, createVehicleSpec, validateVehicleSpec, deltaT, racerHeading, wrap01,
+  createInputState, createVehicleSpec, validateVehicleSpec, deltaT, racerHeading, wrap01, STORAGE_KEYS,
 } from './contracts.js';
 import { getRecipe, makeRandomRecipe, seedFromText, trackKey } from './tracks/catalog.js';
 import { buildTrack } from './engine/trackGrammar.js';
@@ -24,6 +25,8 @@ import { storage, loadSettings, saveSettings, loadBest, recordBest } from './eng
 import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
 import { createAudio } from './engine/audio.js';
 import { createDebugScene } from './render/debugScene.js';
+import { createPipeline } from './render/pipeline.js';
+import { resolveQuality, nextQuality } from './render/quality.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
 import { createHud } from './ui/hud.js';
@@ -31,11 +34,16 @@ import { createTrackStudio } from './ui/trackStudio.js';
 
 const canvas = document.getElementById('view');
 const ui = document.getElementById('ui');
-const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.outputColorSpace = SRGBColorSpace;
-renderer.toneMapping = ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+const params = new URLSearchParams(window.location.search);
+const settings = loadSettings();
+// Stage 2 setting `quality` (default MEDIUM). storage.js is engine code and keeps only Stage 1 fields, so the stored
+// value is read here (Stage 2 prompt section 5.6). `?quality=` applies to this page only and is never stored.
+{ const raw = storage.get(STORAGE_KEYS.settings, null); settings.quality = resolveQuality(raw && raw.quality); }
+// Renderer, MSAA target, composer with bloom (render/pipeline.js). The Stage 1 debug scene's flat colours are not set
+// by luminance, so bloom is off while it draws.
+const pipeline = createPipeline({ canvas, quality: resolveQuality(params.get('quality') ?? settings.quality) });
+const renderer = pipeline.renderer;
+pipeline.setBloomStrength(0);
 
 const debugScene = createDebugScene();
 const scene = debugScene.scene;
@@ -58,7 +66,7 @@ function previewOffset(on) {
   } else camera.clearViewOffset();
 }
 function resize() {
-  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  pipeline.setSize(window.innerWidth, window.innerHeight);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   const on = offsetOn; offsetOn = null; if (on !== null) previewOffset(on);
@@ -66,13 +74,11 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-const params = new URLSearchParams(window.location.search);
 const infoLine = document.createElement('div');
 infoLine.className = 'info-line';
 ui.appendChild(infoLine);
 
 const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false, raceKind: 'studio' };
-const settings = loadSettings();
 const input = createInput(window, navigator);
 const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item) });
 const audio = createAudio();
@@ -86,7 +92,7 @@ applySound();
 const unlockAudio = () => audio.unlock();
 window.addEventListener('keydown', unlockAudio, true);
 window.addEventListener('pointerdown', unlockAudio, true);
-if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, debugScene, renderer, input, hud, audio, timeScale: 1 });
+if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, debugScene, renderer, pipeline, input, hud, audio, timeScale: 1 });
 
 function recipeFromUrl() {
   if (params.has('seed')) {
@@ -151,6 +157,11 @@ function raceOptions(kind) {
 const urlCam = params.get('cam') === 'fp' ? 'FIRST_PERSON' : params.get('cam') === 'chase' ? 'CHASE' : null;
 let cameraMode = urlCam || (settings.cameraMode === 'FIRST_PERSON' ? 'FIRST_PERSON' : 'CHASE');
 cameraRig.setReducedMotion(params.get('reducedMotion') === '1' || settings.reducedMotion);
+/** Geometries, textures and programs for the debug overlay (the scene's own count when it has one). */
+function sceneInfo() {
+  const m = renderer.info.memory;
+  return { geometries: m.geometries, textures: m.textures, programs: renderer.info.programs ? renderer.info.programs.length : 0 };
+}
 /** Flip a stored setting and save it; the toast says what happened. */
 function toggleSetting(name, on, off) {
   settings[name] = !settings[name];
@@ -327,6 +338,12 @@ function uiActions() {
   }
   if (a('mute')) { toggleSetting('muted', 'MUTED', 'SOUND ON'); audio.setMuted(settings.muted); }
   if (a('musicToggle')) { toggleSetting('music', 'MUSIC ON', 'MUSIC OFF'); audio.setMusic(settings.music); }
+  if (a('qualityCycle')) {
+    const level = nextQuality(pipeline.quality);
+    pipeline.setQuality(level);
+    hud.toast('QUALITY: ' + level);
+    if (!params.has('quality')) { settings.quality = level; saveSettings(settings); }
+  }
   if (state.app === 'studio') {
     a('camera'); a('ghostToggle'); a('pause'); a('menuUp'); a('menuDown'); a('menuOk'); a('menuBack'); a('restart');
     if (a('enter')) studio.raceShortcut();          // Enter outside the panel: RACE
@@ -433,7 +450,8 @@ renderer.setAnimationLoop((now) => {
     interpolate(loop.alpha);
     const song = audio.song;
     hud.setDebugInfo({ fps: loop.fps, msPerStep: loop.stepMs, padId: input.padId, storage: storage.isPersistent() ? 'persistent' : 'memory only (not saved)',
-      song: song ? `${song.hash} (${song.bpm} bpm, ${audio.music ? audio.music.mode : 'no sound yet'})` : null });
+      song: song ? `${song.hash} (${song.bpm} bpm, ${audio.music ? audio.music.mode : 'no sound yet'})` : null,
+      render: pipeline.info(), memory: sceneInfo() });
     debugScene.update(state.race, view, dtReal);
     cameraRig.update(view, state.app === 'paused' ? 0 : dtReal);
     hud.update(state.race, view);
@@ -451,5 +469,5 @@ renderer.setAnimationLoop((now) => {
     cameraRig.update(null, dtReal);
     if (state.hooks) state.hooks.theme.update(dtReal, { time: state.previewTime, player: null });
   }
-  renderer.render(scene, camera);
+  pipeline.render(scene, camera, dtReal);
 });
