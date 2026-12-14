@@ -1,7 +1,7 @@
 // src/ui/input.js — keyboard and gamepad (plan 06 section 6.2; 01 item F4).
 //
 // createInput(target = window, nav = globalThis.navigator)
-//   -> { sample(out), consumeAction(name), pollGamepad(), padId, dispose() }
+//   -> { sample(out), consumeAction(name), pollGamepad(), padId, dispose(), setDoubleTap(on) }
 //
 // Both devices feed one held state and one set of edge flags, so nothing downstream knows which device was used.
 // Poll the pad once per rendered frame; sample once per fixed step. An edge set by a key press or a poll stays set
@@ -16,7 +16,7 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 /** Held actions (key down to key up). */
 const HELD = ['steerLeft', 'steerRight', 'throttle', 'brake', 'airBrake', 'overdrive'];
 /** Edge actions delivered to exactly one fixed step by `sample`. */
-const STEP_EDGES = ['fire', 'absorb', 'respawn'];
+const STEP_EDGES = ['fire', 'absorb', 'respawn', 'rollLeft', 'rollRight'];
 /** Edge actions taken by the UI with `consumeAction`. */
 const UI_EDGES = ['camera', 'pause', 'mute', 'musicToggle', 'ghostToggle', 'debugOverlay', 'qualityCycle', 'theme1', 'theme2', 'theme3', 'theme4', 'themeReset', 'garage'];
 /** Stage 2 look keys (keyboard only): theme1..theme4 are KEYMAP.reservedThemeKeys[0..3], themeReset is KEYMAP.themeReset. */
@@ -25,7 +25,7 @@ const LOOK_KEYS = Object.freeze({
   themeReset: KEYMAP.themeReset,
 });
 /** Edges a pad press can set (06 section 6.2). */
-const PAD_EDGES = ['fire', 'absorb', 'respawn', 'camera', 'ghostToggle', 'pause'];
+const PAD_EDGES = ['fire', 'absorb', 'respawn', 'camera', 'ghostToggle', 'pause', 'rollLeft', 'rollRight'];
 /**
  * Menu navigation, for the pause overlay, the results screen and the Studio only (06 sections 6.2 "Menus" and 6.5
  * "Results"). Not gameplay bindings, so they are not in KEYMAP: arrows and W/S move the highlight, Enter activates (and
@@ -65,6 +65,11 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
   const pad = { steer: 0, pitch: 0, throttle: 0, brake: 0, airBrake: false, overdrive: false };
   const padPrev = new Map();                // edge action -> held at the previous poll
   let padId = null;
+  // Stage 4: a double tap of a steer key is a barrel roll. `tap` is the last short press of one: its code, when it
+  // went down (ms) and whether it came up again within TAP_HOLD.
+  const tap = { code: '', down: 0, released: false };
+  let doubleTap = true;
+  const stamp = (e) => (Number.isFinite(e.timeStamp) && e.timeStamp > 0 ? e.timeStamp : Date.now());
 
   const held = (action) => { for (const c of KEYMAP[action]) if (keysDown.has(c)) return true; return false; };
 
@@ -75,13 +80,20 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
     if (e.repeat) return;
     keysDown.add(e.code);
     for (const a of CODE_ACTIONS.get(e.code) || []) if (!HELD.includes(a)) edges.add(a);
+    const side = KEYMAP.steerLeft.includes(e.code) ? 'rollLeft' : KEYMAP.steerRight.includes(e.code) ? 'rollRight' : null;
+    if (side) {
+      const now = stamp(e);
+      if (doubleTap && tap.code === e.code && tap.released && now - tap.down <= I.DOUBLE_TAP * 1000) { edges.add(side); tap.code = ''; }
+      else { tap.code = e.code; tap.down = now; tap.released = false; }
+    }
     for (const a of MENU_CODE_ACTIONS.get(e.code) || []) edges.add(a);
   }
   function onKeyUp(e) {
     if (BOUND.has(e.code) && !ownsKeys(e.target)) e.preventDefault();
     keysDown.delete(e.code);
+    if (e.code === tap.code) { if (stamp(e) - tap.down <= I.TAP_HOLD * 1000) tap.released = true; else tap.code = ''; }
   }
-  function onBlur() { keysDown.clear(); }
+  function onBlur() { keysDown.clear(); tap.code = ''; }
 
   if (target && target.addEventListener) {
     target.addEventListener('keydown', onKeyDown);
@@ -135,6 +147,8 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
     out.fire = take('fire');
     out.absorb = take('absorb');
     out.respawn = take('respawn');
+    const rollR = take('rollRight'), rollL = take('rollLeft');     // both taken every step: a roll press never waits
+    out.roll = (rollR ? 1 : 0) - (rollL ? 1 : 0);
     return out;
   }
 
@@ -156,5 +170,8 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
     keysDown.clear(); edges.clear(); clearPad();
   }
 
-  return { sample, consumeAction, pollGamepad, clearEdges, dispose, get padId() { return padId; } };
+  /** Stage 4: turn the double tap of a steer key on or off (settings.doubleTapRoll). The roll keys always work. */
+  function setDoubleTap(on) { doubleTap = !!on; tap.code = ''; }
+
+  return { sample, consumeAction, pollGamepad, clearEdges, dispose, setDoubleTap, get padId() { return padId; } };
 }

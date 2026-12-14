@@ -107,6 +107,11 @@ const hit = {
     laser_sweep: { drain: 30, speed: 0.80, stun: 0.3 },
     crusher: { drain: 40, speed: 0.50, stun: 0.6 },
     pulse_ring: { drain: 30, speed: 0.75, stun: 0.4 },
+    // aerial hazards (Stage 4, jets only)
+    sky_net: { drain: 25, speed: 0.75, stun: 0.3 },
+    drone_curtain: { drain: 30, speed: 0.70, stun: 0.4 },
+    debris_block: { drain: 30, speed: 0.65, stun: 0.5 },
+    shutter: { drain: 35, speed: 0.70, stun: 0.5 },
   },
 };
 
@@ -122,6 +127,69 @@ const combat = {
   // weights of [PLASMA_BOLT, SEEKER_MISSILE, SHOCK_MINE, AEGIS_SHIELD] for ranks 1-2, 3-5 and 6-8
   GRANT: [[0.25, 0.05, 0.40, 0.30], [0.40, 0.25, 0.20, 0.15], [0.30, 0.45, 0.10, 0.15]],
   GRANT_RANK_ROW: [0, 0, 0, 1, 1, 1, 2, 2, 2],   // by rank 1..8 (index 0 unused)
+};
+
+// ------------------------------------------------------------------------------------------------ jets (Stage 4)
+const jet = {
+  // flight corridor, metres in the track frame: x along the binormal, y along the normal, both from the centreline
+  Y_MIN: 1.5, Y_MAX: 48, X_RATIO: 0.85,         // soft bounds: y in [Y_MIN, Y_MAX], |x| <= X_RATIO x width
+  HARD_UP: 55, HARD_DOWN: -5, SIDE_MARGIN: 7,   // hard bounds: respawn above and below, a wall SIDE_MARGIN outside the soft side
+  SOFT_PUSH: 2.0,                               // 1/s: drift back toward the corridor per metre outside it
+  GRID_Y: 2.5, RESPAWN_Y: 12,
+  // decks and tunnels
+  CLIFF: 3,                                     // m: half-width of the ramp between the two decks of a vertical fork
+  LIP: 1.0,                                     // m: a jet that leaves a gap further than this below the deck hits the lip
+  TUBE_CLEAR: 1.6, TUBE_SOFT: 0.8, CANOPY_HALF: 110 * DEG,   // a tunnel's canopy (a 220 degree arc) stops a jet TUBE_CLEAR inside it; the last TUBE_SOFT of that is soft zone
+  DEN_SOFT: 0.5, CEIL_MIN: 14, XS_MIN: 9,       // the corridor keeps 1 - |kL| x - kV y above DEN_SOFT (see prepJet)
+  FUNNEL_X: 0.06, FUNNEL_Y: 0.16,               // m per metre: how fast the corridor closes in ahead of a narrower stretch
+  FLARE_X: 0.12, FLARE_Y: 0.32,                 // m per metre: how fast it opens again behind one
+  // controls
+  STEER_RATE_IN: 6, STEER_RATE_OUT: 9, PITCH_RATE_IN: 5, PITCH_RATE_OUT: 8, STEER_DEADZONE: 0.05,
+  BANK_MAX: 65 * DEG, BANK_RATE: 4.2,           // rad, rad/s
+  PITCH_MAX: 42 * DEG, GAMMA_LAMBDA: 8,         // rad, 1/s: the climb angle follows the stick
+  A_TURN: 30, YAW_RATE: 0.10, V_MIN_DYN: 25, K_AUTO: 2.2, PSI_MAX: 0.5,
+  FOLLOW: 0.8,                                  // share of the track's vertical curvature a jet follows by itself
+  ASSIST_K: 2.5, ASSIST_MARGIN: 0.6, ASSIST_LEAD: 0.3,   // 1/s, m, s: envelope assist, climb or dive speed <= ASSIST_K x headroom
+  // speed
+  G_CLIMB: 9, TURN_DRAG: 0.04, AIRBRAKE_DECEL: 32, AIRBRAKE_TURN: 1.25, AIRBRAKE_RATE: 6, SDOT_DEN_MIN: 0.35, WALL_IMPACT_LOSS: 0.4,
+  // barrel roll
+  ROLL_TIME: 0.45, ROLL_COOLDOWN: 1.8, ROLL_COST: 12, ROLL_SIDE: 5, VORTEX: boost(0.22, 1.1),
+  // cosmetics (never feed back into the physics)
+  SLIP_VIS: 0.07, ALPHA_VIS: 0.05,
+  // contact
+  BUMP: { LEN: 5.4, WID: 4.6, HGT: 1.8, PUSH: 8, E: 0.3 },
+  PAD_CEIL: 9,                                  // a jet takes a pad of the deck below this height
+  SLIP_DY: 3,                                   // slipstream: the leader within this height
+  // weapons in a jet race
+  HIT_UP: 1.3,                                  // half-height of a hit
+  SEEKER_RANGE: 180, SEEKER_CONE: 15 * DEG,     // a seeker locks a jet within this range and this half-angle of the nose
+  AIM_RANGE: 140, AIM_CONE: 4 * DEG,            // a bolt fired with a rival this close to the nose flies at that rival
+  PROJ_HALF: 0.3,                               // half-height of a bolt or seeker against rows, hazards and the deck
+  // height in metres up to which a row obstacle of the road blocks a jet
+  OBS_HEIGHT: { pylon: 12, barrier_low: 3.2, laser_sweep: 4.5, crusher: 10, pulse_ring: 9 },
+};
+
+// ------------------------------------------------------------------------------------------------ jet rivals (Stage 4)
+const jetAi = {
+  // flight line
+  LINE_GAIN: 1400, LINE_MAX: 0.55,              // lateral line: curvature x gain, at most this share of the corridor half-width
+  CRUISE_Y: 6, ALT_BIAS: 0.9, LINE_SPREAD: 2.2, FLOOR_MARGIN: 2, CEIL_MARGIN: 4, WALL_MARGIN: 2,
+  LOOK_K: 0.6, LOOK_MIN: 30, LOOK_MAX: 90, LOOK_V_K: 0.4, LOOK_V_MIN: 18, LOOK_V_MAX: 50,
+  LAT_W: 3.2, LAT_Z: 0.9, LAT_STOP: 0.6, LAT_A_MIN: 3, FF_LEAD: 0.12,   // the lateral loop of the steering
+  // speed
+  PROFILE_ITERS: 4, BRAKE_PLAN: 24, SPEED_LEAD: 0.12, BRAKE_BAND: 3, BRAKE_OFF: 0.5, V_CAP: 1.45, A_AVAIL_MIN: 6,
+  // hazards
+  OBS_LOOK_T: 2.2, OBS_LOOK_MIN: 90, OBS_LOOK_MAX: 320, MARGIN_X: 1.7, MARGIN_Y: 1.6, TIME_PAD: 0.18,
+  VX_PLAN: 16, VY_PLAN: 26, T_SETTLE: 0.3,      // sideways and vertical speed a dodge is planned with
+  BACK_COST: 0.3, FAR_COST: 1.0, T_COMMIT: 0.35, DODGE_V_MIN: 45,
+  // rings
+  RING_LOOK: 260, RING_REACH_Y: 0.2, RING_SLACK: 2, RING_T_LAG: 0.4, RING_SKILL_MIN: 0.25,
+  // traffic
+  TRAFFIC_LOOK: 60, TRAFFIC_CLOSING: -1, TRAFFIC_DX: 5.5, TRAFFIC_DY: 2.6, TRAFFIC_SIDE: 7.5, TRAFFIC_OVER: 4.5,
+  SIDE_LEN: 9, SIDE_DX: 5.5, SIDE_DY: 2.4, SIDE_GAP: 6.5, UP_GAP: 3.2,
+  FOLLOW_DIST: 22, FOLLOW_DX: 4.2, FOLLOW_DY: 2.0, FOLLOW_GAP: 10, FOLLOW_GAIN: 1.0,
+  // barrel roll
+  ROLL: { THREAT: 16, DODGE_BASE: 0.1, DODGE_SKILL: 0.5, SKILL_MIN: 0.35, STRAIGHT: 300, ABOVE: 75, ROOM: 3 },
 };
 
 // ------------------------------------------------------------------------------------------------ race director (05 §5.9)
@@ -193,6 +261,10 @@ const audio = {
 };
 
 // ------------------------------------------------------------------------------------------------ input (06 §6.2)
-const input = { PAD_DEADZONE: 0.15, PAD_TRIGGER_MIN: 0.05 };
+const input = {
+  PAD_DEADZONE: 0.15, PAD_TRIGGER_MIN: 0.05,
+  DOUBLE_TAP: 0.28,              // s: two presses of the same steer key this close together are a barrel roll (jets)
+  TAP_HOLD: 0.2,                 // s: the first of the two must be let go this soon, so holding a turn and tapping again is no roll
+};
 
-export const TUNING = deepFreeze({ car, flow, energy, boost: boosts, launch, slip, bump, hit, combat, race, ai, camera, audio, input });
+export const TUNING = deepFreeze({ car, flow, energy, boost: boosts, launch, slip, bump, hit, combat, race, ai, camera, audio, input, jet, jetAi });

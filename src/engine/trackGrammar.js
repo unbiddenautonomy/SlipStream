@@ -341,7 +341,11 @@ export function selfClearance(fr, baseW) {
 }
 
 // ------------------------------------------------------------------ finalize: frames -> TrackDef-shaped data
-function finalize(recipe, attempt, chain, fb) {
+/**
+ * `ext` (Stage 4, src/tracks/jetCourses.js) names chunk ids beyond CHUNK_IDS: { ids, hazardFree: Set, anchorKind }.
+ * Without it the result is exactly the Stage 1 one.
+ */
+export function finalize(recipe, attempt, chain, fb, ext) {
   const N = N_FRAMES, { frames, L, ds } = fb, baseW = TIER_WIDTH[recipe.tier];
   const nOut = chain.inst.length, exitIdx = nOut, retIdx = nOut + 1, leadIdx = nOut + 2;
   // --- chunk instances: outbound, exit straight, labelled return runs, lead-in
@@ -376,7 +380,7 @@ function finalize(recipe, attempt, chain, fb) {
     }
     chunkIndex[i] = chunks.length - 1;
   }
-  for (const c of chunks) c.hazardFree = c.index === 0 || c.role === 'leadin' || HAZARD_FREE.has(c.chunkId);
+  for (const c of chunks) c.hazardFree = c.index === 0 || c.role === 'leadin' || HAZARD_FREE.has(c.chunkId) || (!!ext && ext.hazardFree.has(c.chunkId));
   // --- profile blend: ramps over PROFILE_RAMP metres at both ends of every contiguous non-open, non-split run
   const blend = new Float64Array(N);
   for (let i = 0; i < N; i++) {
@@ -467,7 +471,7 @@ function finalize(recipe, attempt, chain, fb) {
     anchors.push({ id: anchors.length, kind, chunkIndex: c.index, chunkId: c.chunkId, t: (c.tStart + c.tEnd) / 2, position: chosen || fallback, up: new V3(0, 1, 0), radius: chosen ? G.ANCHOR_RADIUS : G.ANCHOR_RADIUS_TIGHT });
   };
   addAnchor('start', chunks[0]);
-  for (const c of chunks) if (!c.isReturn && ANCHOR_KIND[c.chunkId]) addAnchor(ANCHOR_KIND[c.chunkId], c);
+  for (const c of chunks) { const kind = ANCHOR_KIND[c.chunkId] || (ext && ext.anchorKind[c.chunkId]); if (!c.isReturn && kind) addAnchor(kind, c); }
   // --- hashes
   let gh = 0x811c9dc5, ah = 0x811c9dc5;
   const PROF = ['open', 'halfpipe', 'tunnel', 'split'];
@@ -475,7 +479,8 @@ function finalize(recipe, attempt, chain, fb) {
     gh = hashStep(gh, Math.round(f.position.x * 100)); gh = hashStep(gh, Math.round(f.position.y * 100)); gh = hashStep(gh, Math.round(f.position.z * 100));
     ah = hashStep(ah, Math.round(f.width * 100)); ah = hashStep(ah, Math.round(f.normal.x * 1000)); ah = hashStep(ah, Math.round(f.normal.y * 1000)); ah = hashStep(ah, Math.round(f.normal.z * 1000));
     ah = hashStep(ah, PROF.indexOf(f.profileType)); ah = hashStep(ah, (f.isGap ? 1 : 0) | (f.hasRails ? 2 : 0)); ah = hashStep(ah, f.chunkIndex);
-    ah = hashStep(ah, CHUNK_IDS.indexOf(f.chunkId)); ah = hashStep(ah, Math.round(f.splitOffset * 100)); ah = hashStep(ah, Math.round(f.splitLift * 100));
+    const ci = CHUNK_IDS.indexOf(f.chunkId);
+    ah = hashStep(ah, ci < 0 && ext ? CHUNK_IDS.length + ext.ids.indexOf(f.chunkId) : ci); ah = hashStep(ah, Math.round(f.splitOffset * 100)); ah = hashStep(ah, Math.round(f.splitLift * 100));
     ah = hashStep(ah, Math.round(f.profileBlend * 1000)); ah = hashStep(ah, f.speedClass);
   }
   const track = {

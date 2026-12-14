@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 3;
+export const CONTRACT_VERSION = 4;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -73,6 +73,18 @@ export const CAR_DIMENSIONS = Object.freeze({
   height: 1.1,
   halfWidth: 0.9,
   rideHeight: 0.35,
+});
+
+/**
+ * Physical jet envelope (contract set 5): shared by the jet solver, the jet model and the hit tests. `halfSpan` is the
+ * half-width a jet is tested with against obstacles and walls, `halfHeight` the half-height against aerial hazards.
+ */
+export const JET_DIMENSIONS = Object.freeze({
+  length: 5.4,
+  span: 4.8,
+  height: 1.3,
+  halfSpan: 2.4,
+  halfHeight: 0.8,
 });
 
 // ---------------------------------------------------------------------------
@@ -157,6 +169,23 @@ export const CHUNK_IDS = Object.freeze([
   'gauntlet_weave',
 ]);
 
+/**
+ * The six jet-only chunk types (contract set 5). They exist only in the sequences of jet courses (recipes with
+ * `vehicle: 'jet'`, built by src/tracks/jetCourses.js); the car generator never draws one. A frame of a jet course
+ * carries one of these or one of CHUNK_IDS as its chunkId.
+ */
+export const JET_CHUNK_IDS = Object.freeze([
+  'abyss_canyon_slalom',
+  'vertical_reactor_shaft',
+  'inverted_sky_rings',
+  'orbital_debris_field',
+  'twin_helix_weave',
+  'atmosphere_reentry_dive',
+]);
+
+/** Kinds of aerial hazard a jet race places above the road (contract set 5; src/engine/jetElements.js). */
+export const AERIAL_KINDS = Object.freeze(['sky_net', 'drone_curtain', 'debris_block', 'shutter']);
+
 /** @typedef {'flat'|'air'} SocketSlope */
 /** @typedef {'upright'|'inverted'} SocketRollState */
 /**
@@ -182,7 +211,7 @@ export const RACE_EVENTS = Object.freeze({
   LAUNCH_RESULT: 'launch_result', // detail: 'perfect' | 'good' | 'none' | 'stall'
   LAP: 'lap', // value: lap time in seconds
   FINISH: 'finish', // value: total time in seconds
-  BOOST: 'boost', // value: boost power, detail: 'start' | 'drift' | 'pad' | 'landing' | 'slingshot'
+  BOOST: 'boost', // value: boost power, detail: 'start' | 'drift' | 'pad' | 'landing' | 'slingshot' | 'vortex' | 'ring' (set 5, jets)
   DRIFT_START: 'drift_start',
   DRIFT_TIER: 'drift_tier', // value: 1 | 2
   DRIFT_RELEASE: 'drift_release', // value: tier released (0 = no turbo)
@@ -195,7 +224,7 @@ export const RACE_EVENTS = Object.freeze({
   SHIELD_BLOCK: 'shield_block', // detail: what was blocked
   LIMP_ENTER: 'limp_enter',
   LIMP_EXIT: 'limp_exit',
-  WRECK: 'wreck', // detail: 'limp_hit' | 'gap' | 'abyss' | 'manual'
+  WRECK: 'wreck', // detail: 'limp_hit' | 'gap' | 'abyss' | 'manual' | 'corridor' (set 5: a jet past the hard ceiling)
   RESPAWN: 'respawn',
   JUMP_LAUNCH: 'jump_launch', // value: launch vertical speed in m/s (0 for a crest hop), detail: '' ramp | 'crest' crest hop
   JUMP_LAND: 'jump_land', // value: impact speed in m/s, detail: 'perfect' | 'clean' | 'hard' | 'hop' (end of a crest hop)
@@ -208,6 +237,12 @@ export const RACE_EVENTS = Object.freeze({
   ABSORB: 'absorb', // detail: WeaponId absorbed
   SLIPSTREAM: 'slipstream', // value: 1 on enter, 0 on exit, otherId: the leader
   PROJECTILE_BLOCK: 'projectile_block', // racerId: owner of the shot, value: id of the obstacle that stopped it, detail: WeaponId
+  // (set 5: in a jet race a negative value v names the aerial hazard with id -1 - v)
+  // --- contract set 5 (jets) ---
+  BARREL_ROLL: 'barrel_roll', // value: -1 left | 1 right at the start of a roll, 0 at its end (the Vortex burst follows as a `boost`)
+  DEFLECT: 'deflect', // a barrel roll turned a shot away. detail: WeaponId, otherId: the attacker
+  RING: 'ring', // a jet flew through a boost ring. value: ring id
+  BOUNDARY: 'boundary', // value: 1 on leaving the flight corridor, 0 on returning
 });
 
 /**
@@ -235,6 +270,8 @@ export const KEYMAP = Object.freeze({
   qualityCycle: Object.freeze(['KeyV']), // Stage 2: LOW -> MEDIUM -> HIGH -> LOW
   themeReset: Object.freeze(['Digit0']), // Stage 2: back to the track's own theme (reservedThemeKeys 1..4 pick a look)
   garage: Object.freeze(['KeyB']), // Stage 3: opens the garage from the Track Studio and closes it again
+  rollLeft: Object.freeze(['KeyZ']), // Stage 4, jets only: barrel roll to the left. A double tap of a steerLeft key does the same.
+  rollRight: Object.freeze(['KeyX']), // Stage 4, jets only: barrel roll to the right. A double tap of a steerRight key does the same.
 });
 
 /**
@@ -257,6 +294,8 @@ export const GAMEPAD_MAP = Object.freeze({
   ghostToggle: Object.freeze([13]), // d-pad down
   respawn: Object.freeze([8]), // back / select
   pause: Object.freeze([9]), // start
+  rollLeft: Object.freeze([10]), // Stage 4, jets only: left stick press
+  rollRight: Object.freeze([11]), // Stage 4, jets only: right stick press
 });
 
 /** localStorage keys. All values are JSON with a `v` field. */
@@ -413,6 +452,34 @@ export const DEFAULT_CAR_SPEC = Object.freeze(
 export const JET_SPEC_PLACEHOLDER = Object.freeze(
   /** @type {VehicleSpec} */ ({ ...DEFAULT_CAR_SPEC, type: 'jet' }),
 );
+
+/**
+ * The reference jet (contract set 5). The jet solver reads the fields a jet has a use for and gives three of them a
+ * flight meaning: lateralGrip scales the turn a full bank gives, airPitchAuthority is the fastest change of the climb
+ * angle in rad/s, airBrakeTurnRate the extra turn rate of an air-brake turn, and wallScrapeDrain the Capacitor drain
+ * outside the flight corridor. The grip, drift, suspension and landing fields are carried but never read.
+ */
+export const DEFAULT_JET_SPEC = Object.freeze(
+  /** @type {VehicleSpec} */ ({
+    ...DEFAULT_CAR_SPEC,
+    type: 'jet',
+    mass: 1500,
+    topSpeed: 110,
+    accel: 30,
+    airBrakeTurnRate: 0.3,
+    surfaceGripFactor: 0,
+    airPitchAuthority: 1.6,
+    wallScrapeDrain: 18,
+  }),
+);
+
+/**
+ * @param {Partial<VehicleSpec>} [overrides]
+ * @returns {VehicleSpec} A fresh mutable spec based on DEFAULT_JET_SPEC.
+ */
+export function createJetSpec(overrides = {}) {
+  return { ...DEFAULT_JET_SPEC, ...overrides };
+}
 
 /** Allowed numeric range per VehicleSpec field: [min, max]. */
 export const VEHICLE_SPEC_RANGES = Object.freeze({
@@ -618,6 +685,10 @@ export function validateObstacleDef(def) {
  * @property {number} launchRev          Start-boost rev meter during the countdown, 0..1.3.
  * @property {number} rank               Race position 1..8.
  * @property {number} progress           Laps completed plus t. Monotonic. Used for ranking.
+ * --- contract set 5 (jets; a car leaves all three at 0) ---
+ * @property {number} barrelTimer        Seconds left of the active barrel roll. Above 0 the jet deflects bolts and seekers.
+ * @property {number} barrelCooldown     Seconds until the next barrel roll can start.
+ * @property {number} boundary           0 inside the flight corridor, up to 1 at the hard bound (the HUD warning).
  */
 
 /**
@@ -673,6 +744,9 @@ export function createRacerState(id, init = {}) {
     launchRev: 0,
     rank: id + 1,
     progress: 0,
+    barrelTimer: 0,
+    barrelCooldown: 0,
+    boundary: 0,
   };
   return Object.assign(state, init);
 }
@@ -683,7 +757,9 @@ export function createRacerState(id, init = {}) {
  * @returns {number}
  */
 export function racerHeading(state) {
-  const along = Math.sqrt(Math.max(0, state.speed * state.speed - state.vx * state.vx));
+  // a jet's speed has a vertical part (vy) that a heading in the track plane must leave out; a car's has none
+  const up = state.vehicleType === 'jet' ? state.vy * state.vy : 0;
+  const along = Math.sqrt(Math.max(0, state.speed * state.speed - state.vx * state.vx - up));
   return Math.atan2(state.vx, Math.max(along, 1e-6)) + state.yawSlip;
 }
 
@@ -705,11 +781,13 @@ export function racerHeading(state) {
  * @property {boolean} absorb    True for exactly one step per press.
  * @property {number} pitch      Airborne pitch command, -1 (nose down) .. 1 (nose up).
  * @property {boolean} respawn   True for exactly one step per press (manual drone tether).
+ * @property {-1|0|1} roll       Contract set 5. Barrel-roll command: -1 (left) or 1 (right) for exactly one step per
+ *                               double tap, else 0. Read by the jet solver only; the car solver never reads it.
  */
 
 /** @returns {InputState} */
 export function createInputState() {
-  return { steer: 0, throttle: 0, brake: 0, airBrake: false, overdrive: false, fire: false, absorb: false, pitch: 0, respawn: false };
+  return { steer: 0, throttle: 0, brake: 0, airBrake: false, overdrive: false, fire: false, absorb: false, pitch: 0, respawn: false, roll: 0 };
 }
 
 // ---------------------------------------------------------------------------
@@ -729,6 +807,9 @@ export function createInputState() {
  * @property {number} seed              Unsigned 32-bit integer.
  * @property {string[]|null} chunkSequence  Custom outbound chain of CHUNK_IDS, or null to generate from the seed.
  * @property {'catalog'|'custom'|'random'|'daily'|'shared'} source
+ * @property {VehicleType} [vehicle]    Contract set 5, optional. 'jet' marks a jet course: built by
+ *                                      src/tracks/jetCourses.js, its chunkSequence may name JET_CHUNK_IDS, and only jets
+ *                                      race it. Missing or 'car': a circuit of the car generator, open to both.
  */
 
 /**
@@ -762,8 +843,11 @@ export function validateTrackRecipe(recipe) {
   if (!Number.isInteger(recipe.seed) || recipe.seed < 0 || recipe.seed > 0xffffffff) problems.push('seed must be an unsigned 32-bit integer');
   if (recipe.chunkSequence !== null) {
     if (!Array.isArray(recipe.chunkSequence)) problems.push('chunkSequence must be an array or null');
-    else for (const id of recipe.chunkSequence) if (!CHUNK_IDS.includes(id)) problems.push(`chunkSequence has unknown chunk "${id}"`);
+    else for (const id of recipe.chunkSequence) {
+      if (!CHUNK_IDS.includes(id) && !(recipe.vehicle === 'jet' && JET_CHUNK_IDS.includes(id))) problems.push(`chunkSequence has unknown chunk "${id}"`);
+    }
   }
+  if (recipe.vehicle !== undefined && !VEHICLE_TYPES.includes(recipe.vehicle)) problems.push(`vehicle "${recipe.vehicle}" is unknown`);
   return problems;
 }
 
@@ -894,6 +978,9 @@ export function validateTrackRecipe(recipe) {
  *                                   larger of this and the fastest topSpeed on the grid. main.js passes the fastest top
  *                                   speed any build can reach, so a track has the same active obstacle rows in every
  *                                   race, whoever is on the grid.
+ * @property {boolean} [flightAssist]      Contract set 5, optional, jets only. Missing or true: the envelope assist keeps
+ *                                   the pitch stick from flying a jet through the ceiling or into the deck. false: the
+ *                                   stick alone decides, and the soft corridor and the drone are the only limits.
  */
 
 /**

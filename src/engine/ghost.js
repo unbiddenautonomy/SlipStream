@@ -22,11 +22,18 @@ const CAP = GHOST_MAX_LAP * GHOST_HZ;          // samples in a buffer
 const u16 = (v) => (v < 0 ? 0 : v > 65535 ? 65535 : v);
 
 // ------------------------------------------------------------------------------------------------ samples
-/** Flags: bit 0 airborne, 1 drifting, 2 boosting, 3 Overdrive, 4-5 drift tier, 6 Limp Mode, 8-10 Flow multiplier. */
+/**
+ * Flags: bit 0 airborne, 1 drifting, 2 boosting, 3 Overdrive, 4-5 drift tier, 6 Limp Mode, 8-10 Flow multiplier,
+ * 11-15 a jet's roll in 32 steps of 11.25 degrees (bank and barrel roll together; 0 for a car, as before Stage 4).
+ */
 export function packFlags(r) {
+  const roll = r.vehicleType === 'jet' ? (Math.round((r.roll / TWO_PI) * ROLL_STEPS) % ROLL_STEPS + ROLL_STEPS) % ROLL_STEPS : 0;
   return (r.isAirborne ? 1 : 0) | (r.driftDir !== 0 ? 2 : 0) | (r.boostTimer > 0 ? 4 : 0) | (r.isOverdrive ? 8 : 0)
-    | ((r.driftTier & 3) << 4) | (r.isLimpMode ? 64 : 0) | ((r.flowMultiplier & 7) << 8);
+    | ((r.driftTier & 3) << 4) | (r.isLimpMode ? 64 : 0) | ((r.flowMultiplier & 7) << 8) | (roll << 11);
 }
+const TWO_PI = Math.PI * 2, ROLL_STEPS = 32;
+/** The roll of a flags word, -pi ... pi. */
+export function flagsRoll(flags) { const k = (flags >> 11) & 31; return ((k > 16 ? k - ROLL_STEPS : k) / ROLL_STEPS) * TWO_PI; }
 
 /** Write sample k of `buf` from a RacerState. */
 export function writeSample(buf, k, r) {
@@ -124,7 +131,7 @@ export function createGhostPlayer(record) {
   if (!record) return null;
   const samples = decodeSamples(record.data);
   if (!samples || samples.length !== record.n * GHOST_FIELDS) return null;
-  const a = { t: 0, x: 0, y: 0, heading: 0, pitch: 0, speed: 0, flags: 0 }, b = { ...a };
+  const a = { t: 0, x: 0, y: 0, heading: 0, pitch: 0, speed: 0, flags: 0, roll: 0 }, b = { ...a };
   return {
     lapTime: record.lapTime, n: record.n, t0: record.t0, samples,
     /** Pose at lap time tau into out; false when tau is outside the recording. */
@@ -137,6 +144,9 @@ export function createGhostPlayer(record) {
       out.heading = a.heading + (b.heading - a.heading) * g; out.pitch = a.pitch + (b.pitch - a.pitch) * g;
       out.speed = a.speed + (b.speed - a.speed) * g;
       out.flags = a.flags;
+      const ra = flagsRoll(a.flags); let dr = flagsRoll(b.flags) - ra;       // the short way round: a barrel roll passes pi
+      dr -= TWO_PI * Math.round(dr / TWO_PI);
+      out.roll = ra + dr * g;
       return true;
     },
   };
@@ -144,20 +154,21 @@ export function createGhostPlayer(record) {
 
 // ------------------------------------------------------------------------------------------------ in the race
 /** race.ghost: the recorder, and the player with its RacerState when `record` is given. */
-export function createGhost(record) {
+export function createGhost(record, vehicleType = 'car') {
   const player = createGhostPlayer(record);
-  const state = player ? createRacerState(GHOST_ID, { isPlayer: false, isGhost: true }) : null;
+  const state = player ? createRacerState(GHOST_ID, { isPlayer: false, isGhost: true, vehicleType }) : null;
   return {
     player, state, visible: false,
     loadout: player && record.loadout ? record.loadout : null,   // the build of the stored ghost, as stored (not checked here)
     lastLap: null,                                   // the lap finished most recently: { lapTime, n, t0, samples, loadout }
     rec: { bufs: [new Uint16Array(CAP * GHOST_FIELDS), new Uint16Array(CAP * GHOST_FIELDS)], cur: 0, n: 0, t0: 0, overflow: false, lap: 0, lapStart: 0 },
-    pose: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, speed: 0, flags: 0 },
+    pose: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, speed: 0, flags: 0, roll: 0 },
   };
 }
 
 function applyPose(st, p) {
   st.t = p.t; st.x = p.x; st.y = p.y; st.pitch = p.pitch; st.speed = p.speed;
+  st.roll = p.roll;                                // 0 for a car's recording
   st.vx = 0; st.yawSlip = p.heading;               // racerHeading(state) = heading
   const f = p.flags;
   st.isAirborne = (f & 1) !== 0; st.driftDir = (f & 2) ? 1 : 0; st.boostTimer = (f & 4) ? 0.1 : 0; st.isOverdrive = (f & 8) !== 0;

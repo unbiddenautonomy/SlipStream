@@ -11,7 +11,7 @@ import { clamp } from './prng.js';
 import { giveBoost, frameIdx } from './carPhysics.js';
 import { TUNING } from './tuning.js';
 
-const F = TUNING.flow, E = TUNING.energy, B = TUNING.boost, LN = TUNING.launch, S = TUNING.slip, C = TUNING.car;
+const F = TUNING.flow, E = TUNING.energy, B = TUNING.boost, LN = TUNING.launch, S = TUNING.slip, C = TUNING.car, J = TUNING.jet;
 const EV = RACE_EVENTS;
 
 /** On the road: grounded, or in a crest hop (05 section 5.2). */
@@ -91,9 +91,9 @@ export function post(state, aux, input, env, dt) {
   aux.scrapeTime = state.isScraping ? aux.scrapeTime + dt : 0;
   if (aux.scrapeTime >= F.SCRAPE_RESET_TIME || out.wallImpact >= F.SCRAPE_RESET_IMPACT) resetFlow(state, env);
   if (state.isScraping) state.capacitor -= spec.wallScrapeDrain * dt;
-  // 3. pads: on the road only, never after the finish
+  // 3. pads: on the road only (a jet: below PAD_CEIL), never after the finish
   let p = -1;
-  if (onRoad(state, aux) && !state.finished) {
+  if ((aux.jet ? state.y <= J.PAD_CEIL : onRoad(state, aux)) && !state.finished) {
     const k = tk.padOf[frameIdx(tk, aux.s)];
     if (k >= 0) { const pad = env.track.pads[k]; if (Math.abs(state.x - pad.x) <= pad.halfWidth + E.PAD_REACH) p = k; }
   }
@@ -136,10 +136,12 @@ export function slipstream(racers, auxList, env, dt) {
     const c = racers[i], ca = auxList[i];
     if (c.respawnTimer > 0 || c.isGhost) continue;
     let leader = -1, dBest = Infinity;
-    if (!c.finished && c.speed >= S.V_MIN && onRoad(c, ca)) {
+    const fly = ca.jet !== null;                       // jets tow each other in the air, within SLIP_DY of height
+    if (!c.finished && c.speed >= S.V_MIN && (fly || onRoad(c, ca))) {
       for (let j = 0; j < racers.length; j++) {
         const o = racers[j];
-        if (j === i || o.respawnTimer > 0 || o.isGhost || !onRoad(o, auxList[j])) continue;   // a car in a ramp jump gives no tow
+        if (j === i || o.respawnTimer > 0 || o.isGhost || !(fly || onRoad(o, auxList[j]))) continue;   // a car in a ramp jump gives no tow
+        if (fly && Math.abs(o.y - c.y) >= J.SLIP_DY) continue;
         const d = (((auxList[j].s - ca.s) % L) + L) % L;
         if (d > 0 && d <= S.DIST && d < dBest && Math.abs(o.x - c.x) < S.DX && !(o.branch && c.branch && o.branch !== c.branch)) { leader = j; dBest = d; }
       }

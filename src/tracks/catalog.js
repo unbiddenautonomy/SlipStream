@@ -113,3 +113,11 @@ export function trackKey(recipe) {
   const seqHash = recipe.chunkSequence ? hex8(fnv1a(recipe.chunkSequence.join(','))) : '0';
   return `g${GRAMMAR_VERSION}-${recipe.themeId}-${recipe.tier}-${hex8(recipe.seed)}-${seqHash}`;
 }
+
+/**
+ * The key best laps and ghosts are stored under: the trackKey for cars, the trackKey + '-jet' for jets, so a jet lap of
+ * a car circuit never replaces the car's record (Stage 4).
+ */
+export function recordKey(recipe, vehicleType = 'car') {
+  return vehicleType === 'jet' ? `${trackKey(recipe)}-jet` : trackKey(recipe);
+}
