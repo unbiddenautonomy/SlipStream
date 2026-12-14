@@ -26,6 +26,7 @@ export const VFX = Object.freeze({
   rings: 12, ringTime: 0.35, domes: 8,
   streakNear: 2, streakFar: 60, streakRadius: Object.freeze([2.5, 9]), streakV0: 55, streakV1: 110,
   emitRange: 400, driftColors: Object.freeze([0x4da6ff, 0xffa028]),
+  eyeFade: Object.freeze([1.5, 6]),                   // m: bolts and seekers this close to the eye shrink and dim (Opus addition)
 });
 const STREAKS_MAX = 800, EVENT_RING = 32, NEW_JUMP = 30, SEED = 0x5f3c2a17;
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -196,7 +197,7 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
     pos: new Float32Array(VFX.pool * 3), up: new Float32Array(VFX.pool * 3),
   };
   const ribbons = createRibbonPool({ parent: group });
-  const lightD = new Float64Array(VFX.lightCount), lightP = new Float32Array(VFX.lightCount * 3);
+  const lightD = new Float64Array(VFX.lightCount), lightP = new Float32Array(VFX.lightCount * 3), lightF = new Float32Array(VFX.lightCount);
 
   // ---- sparks
   const NS = VFX.sparks;
@@ -388,9 +389,12 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
       track.getFrameAt(t, fr);
       track.trackToWorld(t, p.x, HEIGHT[k], P);
       const B = fr.binormal, N = fr.normal, T = fr.tangent;
+      // a shot right at the eye (one's own, just fired in first person) shrinks and dims instead of filling the screen
+      const ce = camera.matrixWorld.elements, eye = Math.hypot(P.x - ce[12], P.y - ce[13], P.z - ce[14]);
+      const near = k === 2 ? 1 : smooth(VFX.eyeFade[0], VFX.eyeFade[1], eye);
       slot.pos[i * 3] = P.x; slot.pos[i * 3 + 1] = P.y; slot.pos[i * 3 + 2] = P.z;
       slot.up[i * 3] = N.x; slot.up[i * 3 + 1] = N.y; slot.up[i * 3 + 2] = N.z;
-      m.set(B.x, N.x, -T.x, P.x, B.y, N.y, -T.y, P.y, B.z, N.z, -T.z, P.z, 0, 0, 0, 1);
+      m.set(B.x * near, N.x * near, -T.x * near, P.x, B.y * near, N.y * near, -T.y * near, P.y, B.z * near, N.z * near, -T.z * near, P.z, 0, 0, 0, 1);
       const j = k === 0 ? nb++ : k === 1 ? nsk++ : nm++;
       byKind[k].setMatrixAt(j, m);
       if (k === 2) {
@@ -404,8 +408,8 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
         const d0 = Math.abs(sDraw - ps) % L, d = Math.min(d0, L - d0);
         for (let q = 0; q < VFX.lightCount; q++) {
           if (d < lightD[q]) {
-            for (let z = VFX.lightCount - 1; z > q; z--) { lightD[z] = lightD[z - 1]; lightP[z * 3] = lightP[z * 3 - 3]; lightP[z * 3 + 1] = lightP[z * 3 - 2]; lightP[z * 3 + 2] = lightP[z * 3 - 1]; }
-            lightD[q] = d; lightP[q * 3] = P.x; lightP[q * 3 + 1] = P.y; lightP[q * 3 + 2] = P.z;
+            for (let z = VFX.lightCount - 1; z > q; z--) { lightD[z] = lightD[z - 1]; lightF[z] = lightF[z - 1]; lightP[z * 3] = lightP[z * 3 - 3]; lightP[z * 3 + 1] = lightP[z * 3 - 2]; lightP[z * 3 + 2] = lightP[z * 3 - 1]; }
+            lightD[q] = d; lightF[q] = near; lightP[q * 3] = P.x; lightP[q * 3 + 1] = P.y; lightP[q * 3 + 2] = P.z;
             break;
           }
         }
@@ -418,7 +422,7 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
       const li = lights[q];
       if (q < VFX.lightCount && lightD[q] < Infinity) {
         li.position.set(lightP[q * 3], lightP[q * 3 + 1], lightP[q * 3 + 2]);
-        li.color.setHex(palette.weaponPad); li.intensity = VFX.light.intensity; li.distance = VFX.light.distance; li.decay = VFX.light.decay;
+        li.color.setHex(palette.weaponPad); li.intensity = VFX.light.intensity * lightF[q]; li.distance = VFX.light.distance; li.decay = VFX.light.decay;
       } else li.intensity = 0;
     }
   }

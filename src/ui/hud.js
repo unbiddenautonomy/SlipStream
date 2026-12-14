@@ -2,6 +2,8 @@
 //
 // createHud(root, { onMenu }) -> { update(race, view), onEvent(e), show(name, data), hide(name), toast(text),
 //                                  setDebugInfo(info), dispose() }
+// show / hide names: race, pause, results, debug, and the four readouts the cockpit visor replaces in first person
+// (speed, flow, capacitor, weapon; Stage 2 6.12): hidden with visibility, so nothing else moves.
 //
 // DOM over the canvas, styled in ui.css, system fonts, no images. DOM writes happen only when a displayed text, width or
 // class changes; the speed readout updates at most 10 times a second. Reads RacerState, TrackDef and RaceEvent only.
@@ -82,7 +84,7 @@ export function createHud(root, handlers = {}) {
   // bottom centre: speed and Flow
   const bc = el('div', 'hud-bc');
   const speedEl = el('div', 'speed', bc, '0');
-  el('div', 'unit', bc, 'km/h');
+  const unitEl = el('div', 'unit', bc, 'km/h');
   const flowRow = el('div', 'flow', bc);
   const flowMul = el('span', 'flow-mul', flowRow, '×1');
   const flowBar = bar(flowRow, 'flow-bar');
@@ -113,6 +115,8 @@ export function createHud(root, handlers = {}) {
   const missileEl = el('div', 'missile hidden', hud, 'MISSILE');
   // debug overlay
   const debugEl = el('div', 'debug hidden', root);
+  const parts = { speed: [speedEl, unitEl], flow: [flowRow], capacitor: [capLabel, capBar.b], weapon: [weaponEl] };
+  const partVisible = (name, on) => { for (const n of parts[name]) n.style.visibility = on ? '' : 'hidden'; };
   let debugInfo = {}, debugNext = 0;
   // menus: pause and results
   const pauseEl = el('div', 'menu pause hidden', root);
@@ -304,6 +308,7 @@ export function createHud(root, handlers = {}) {
     else if (name === 'pause') { menu(pauseEl, 'PAUSED', PAUSE_ITEMS, data.index || 0, 'pause'); pauseEl.classList.remove('hidden'); }
     else if (name === 'results') { renderResults(data); resultsEl.classList.remove('hidden'); }
     else if (name === 'debug') { debugEl.classList.remove('hidden'); debugNext = 0; }
+    else if (parts[name]) partVisible(name, true);
   }
   function hide(name) {
     shown.delete(name);
@@ -311,6 +316,7 @@ export function createHud(root, handlers = {}) {
     else if (name === 'pause') pauseEl.classList.add('hidden');
     else if (name === 'results') resultsEl.classList.add('hidden');
     else if (name === 'debug') debugEl.classList.add('hidden');
+    else if (parts[name]) partVisible(name, false);
   }
 
   function dispose() {

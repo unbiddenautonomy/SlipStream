@@ -56,8 +56,14 @@ const themes = useWorld ? createThemeManager({ pipeline }) : null;
 const scene = useWorld ? createWorldScene({ pipeline, themes, camera }) : createDebugScene();
 if (!useWorld) { pipeline.setBloomStrength(0); scene.scene.background = new Color(0x05070d); }
 const cameraRig = createCameraRig(camera);
-/** 6.15 item 7: the world scene hides the player's car in first person (the Studio's orbit camera never is). */
-const applyFirstPerson = () => scene.setFirstPerson?.(state.app !== 'studio' && cameraRig.mode === 'FIRST_PERSON');
+/** 6.15 item 7: in first person the world scene hides the player's car and shows the cockpit visor, whose band replaces
+ *  the DOM speed, Flow, Capacitor and weapon readouts (the Studio's orbit camera never is first person). */
+const FP_READOUTS = ['speed', 'flow', 'capacitor', 'weapon'];
+const applyFirstPerson = () => {
+  const fp = state.app !== 'studio' && cameraRig.mode === 'FIRST_PERSON';
+  scene.setFirstPerson?.(fp);
+  for (const name of FP_READOUTS) { if (fp && useWorld) hud.hide(name); else hud.show(name); }
+};
 
 // In the Studio the preview is centred in the space right of the 340 px panel and above the stats strip.
 const STUDIO_PANEL = 340, STUDIO_STRIP = 90;

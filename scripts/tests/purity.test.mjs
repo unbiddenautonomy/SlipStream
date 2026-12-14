@@ -129,7 +129,7 @@ test('purity: engine, tracks and contracts are free of clocks, randomness, DOM a
 
 // Stage 2 (prompt 8.2): the pure render modules use no DOM, clock or randomness (scanned like the engine), and nothing
 // under src/render or src/themes calls Math.random. The list grows with the slices that add pure modules.
-export const PURE_RENDER_FILES = ['src/render/quality.js', 'src/render/glow.js', 'src/render/roadProfile.js', 'src/render/obstaclePose.js'];
+export const PURE_RENDER_FILES = ['src/render/quality.js', 'src/render/glow.js', 'src/render/roadProfile.js', 'src/render/obstaclePose.js', 'src/render/targeting.js'];
 
 test('purity: pure render modules are free of DOM, clocks and randomness; render and themes never call Math.random', () => {
   let hits = [];
