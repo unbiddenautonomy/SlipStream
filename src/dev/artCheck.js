@@ -1,12 +1,14 @@
 // src/dev/artCheck.js — the in-browser art check (Stage 2 prompt 6.16), loaded only by /?artcheck=1
 //
-// runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop, gridRace, garage }) -> Promise<{ pass, lines }>
+// runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop, gridRace, garage, garageView, dropGarageView })
+//   -> Promise<{ pass, lines }>
 //
 // Stops the frame loop and runs four checks on the real world scene: leak (only emitters may bloom), glow budget and
 // invalid pixels, memory (twenty track and look switches leave geometries, textures and programs where they were) and
 // overrides (a theme's skinObstacle / buildAnchor take those parts out of the kits). Stage 3 adds the cars (part 5: the
-// garage models on a grid under every look, bloom guard, glow budget, memory and programs over grid changes). One line
-// per check, then
+// garage models on a grid under every look, bloom guard, glow budget, memory and programs over grid changes) and the
+// garage (part 6: glow in its three views, no shader link when another build is shown, memory over two builds of the
+// view, a locked card, the overlay's keys). One line per check, then
 // `artcheck: PASS` or `artcheck: FAIL (n)`, to the console and to a <pre id="artcheck"> over the canvas.
 // The measuring is the harness's `measure` (reference web/main.js), ported.
 import { WebGLRenderTarget, FloatType, Vector3, Object3D } from 'three';
@@ -15,17 +17,21 @@ import { BLOOM } from '../render/pipeline.js';
 import { LUMA } from '../render/glow.js';
 import { obstacleParts, MAX_PARTS, STRIDE } from '../render/obstaclePose.js';
 import { planLandmarks } from '../render/anchors.js';
+import { SLOTS, partsOf } from '../garage/carParts.js';
+import { LIVERY_IDS, GLOW_IDS } from '../garage/loadouts.js';
+import { createGarageUi } from '../garage/garageUi.js';
 
 export const ART_CHECK = Object.freeze({
   tracks: Object.freeze(['cyber_grid-pro-04', 'arctic_overdrive-hyper-01', 'cyber_grid-pro-03']),
   samples: 12, width: 480, height: 270, studioTime: 1.3,
   glowBudget: 0.06, obstacleClear: 6, switches: 20,
+  garageGlow: 0.002, garageSteps: 60,                  // Stage 3 part 6: bloom share limit in the garage's views; steps before a view is measured
 });
 
 const wrap01 = (v) => v - Math.floor(v);
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop, gridRace }) {
+export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop, gridRace, garage, garageView, dropGarageView }) {
   const renderer = pipeline.renderer;
   const pre = document.createElement('pre');
   pre.id = 'artcheck';
@@ -217,6 +223,72 @@ export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackBy
     say(`cars: ${carsOk ? 'ok' : 'FAIL'}  4 looks, emitters off largest share ${carLeakMax.toFixed(4)}, bloom share largest ${carGlowMax.toFixed(4)} (limit ${ART_CHECK.glowBudget}), non-finite ${carNan}; memory [${memA.join(', ')}] -> [${memB.join(', ')}], programs ${progA === progB ? 'unchanged' : 'CHANGED'}`);
     for (const f of carFails) say(`  cars: ${f}`);
     if (!carsOk) failures++;
+    await tick();
+  }
+
+  // ---- 6: garage (Stage 3). The studio and the lab in their three views; programs, memory, a locked card, the keys.
+  if (garage && garageView && dropGarageView) {
+    const gFails = [], MODES = ['off', 'tunnel', 'drift'];
+    const fitted = garage.getLoadout();
+    // three other builds: each changes one more slot, so every one swaps the model
+    const others = [1, 2, 3].map((k) => ({ ...fitted, parts: Object.fromEntries(SLOTS.map((sl, i) => [sl, i < k ? partsOf(sl).find((id) => id !== fitted.parts[sl]) : fitted.parts[sl]])) }));
+    const repaint = (l) => ({ ...l, liveryId: LIVERY_IDS.find((id) => id !== l.liveryId) });
+    const reglow = (l) => ({ ...l, glowId: GLOW_IDS.find((id) => id !== l.glowId) });
+    const progIds = () => (renderer.info.programs || []).map((p) => p.id).join(',');
+    let gTime = 0, glowMax = 0, gNan = 0;
+    const visit = async () => {
+      const v = garageView();
+      v.ui.root.classList.remove('hidden');
+      v.scene.show(fitted); v.ui.setLoadout(fitted);
+      v.scene.setFrame({ x: 0, y: 0, w: W, h: H }, W, H);
+      const frame = () => { v.scene.update(1 / 30, (gTime += 1 / 30)); pipeline.render(v.scene.scene, v.scene.camera, 0); };
+      for (const mode of MODES) {
+        v.scene.setMode(mode); v.ui.setMode(mode);
+        for (let i = 0; i < ART_CHECK.garageSteps; i++) v.scene.update(1 / 30, (gTime += 1 / 30));
+        pipeline.render(v.scene.scene, v.scene.camera, 0);
+        const m = measure(false, v.scene.scene, v.scene.camera);
+        glowMax = Math.max(glowMax, m.over); gNan += m.nan;
+        if (m.over > ART_CHECK.garageGlow) gFails.push(`${mode}: bloom share ${m.over.toFixed(4)} (limit ${ART_CHECK.garageGlow})`);
+        if (m.nan) gFails.push(`${mode}: ${m.nan} non-finite pixels`);
+        const ids = progIds();
+        const steps = [...others.map((l) => () => v.scene.show(l)), () => { v.ui.setLoadout(others[2]); v.scene.show(others[2]); },
+          () => v.scene.show(repaint(others[2])), () => v.scene.show(reglow(repaint(others[2])))];
+        for (const [k, step] of steps.entries()) { step(); frame(); if (progIds() !== ids) { gFails.push(`${mode}: a shader program was linked at step ${k + 1} (another build, fit, paint or glow)`); break; } }
+        v.scene.show(fitted); v.ui.setLoadout(fitted); frame();
+        await tick();
+      }
+      v.ui.root.classList.add('hidden');
+      dropGarageView();
+    };
+    await visit();
+    const memA = snap();
+    await visit();
+    const memB = snap();
+    if (!memA.every((x, i) => x === memB[i])) gFails.push(`memory: geometries ${memA[0]} -> ${memB[0]}, textures ${memA[1]} -> ${memB[1]}, programs ${memA[2]} -> ${memB[2]} over two builds of the view`);
+    // a locked card and the overlay's keys, on an overlay of its own
+    const calls = { locked: 0, test: 0, back: 0, equip: 0 };
+    const panel = createGarageUi({
+      parent: document.body, loadout: fitted, isUnlocked: (kind, id) => id !== 'titan_rig',
+      onEquip: () => { calls.equip++; }, onAction: (name, id) => { if (name === 'locked' && id === 'titan_rig') calls.locked++; else if (name in calls) calls[name]++; },
+    });
+    panel.setTab('chassis');
+    const titan = panel.root.querySelector('.g-card[data-id="titan_rig"]');
+    if (!titan || titan.getAttribute('aria-disabled') !== 'true' || !/Locked/.test(titan.textContent)) gFails.push('locked: the Titan card is not marked locked');
+    if (titan) titan.click();
+    if (calls.locked !== 1 || calls.equip !== 0) gFails.push(`locked: click gave ${calls.locked} locked actions and ${calls.equip} fits (want 1 and 0)`);
+    const cardsOf = () => [...panel.root.querySelectorAll('.g-list .g-card')];
+    const first = cardsOf()[0];
+    first.focus();
+    const key = (code) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true, cancelable: true }));
+    key('KeyT'); key('Escape');
+    if (calls.test !== 1 || calls.back !== 1) gFails.push(`keys: T gave ${calls.test} test drives and Escape ${calls.back} backs (want 1 and 1)`);
+    first.focus(); key('ArrowDown');
+    if (document.activeElement !== cardsOf()[1]) gFails.push('keys: ArrowDown did not move the focus to the next card');
+    panel.dispose();
+    const garageOk = gFails.length === 0;
+    say(`garage: ${garageOk ? 'ok' : 'FAIL'}  3 views, bloom share largest ${glowMax.toFixed(4)} (limit ${ART_CHECK.garageGlow}), non-finite ${gNan}; memory [${memA.join(', ')}] -> [${memB.join(', ')}]; locked card and keys checked`);
+    for (const f of gFails) say(`  garage: ${f}`);
+    if (!garageOk) failures++;
     await tick();
   }
 

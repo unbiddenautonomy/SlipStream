@@ -153,7 +153,7 @@ test('holding a key through a window blur clears it', () => {
 test('UI actions: every KEYMAP UI key sets its edge; menu keys and pad menu buttons set menu edges', () => {
   const r = rig(), p = pad();
   r.nav.pads = [p];
-  for (const [code, name] of [['KeyC', 'camera'], ['Escape', 'pause'], ['KeyM', 'mute'], ['KeyN', 'musicToggle'], ['KeyG', 'ghostToggle'], ['Backquote', 'debugOverlay']]) {
+  for (const [code, name] of [['KeyC', 'camera'], ['Escape', 'pause'], ['KeyM', 'mute'], ['KeyN', 'musicToggle'], ['KeyG', 'ghostToggle'], ['Backquote', 'debugOverlay'], ['KeyB', 'garage']]) {
     r.key(code);
     assert.equal(r.input.consumeAction(name), true, name);
     assert.equal(r.input.consumeAction(name), false, name);

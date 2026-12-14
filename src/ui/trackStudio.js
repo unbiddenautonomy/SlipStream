@@ -4,10 +4,11 @@
 //
 //   createTrackStudio(root, deps) -> { open(), close(), select(recipe), isOpen(), raceShortcut(), recipe, track, dispose() }
 //   deps = { settings, saveSettings(), storage, curateMode, showTrack(track), testDrive(), race(), onApproved(recipe),
-//            onSound() }   (onSound: the volume sliders changed settings.volume or settings.musicVolume)
+//            onSound(), garage() }   (onSound: the volume sliders changed settings.volume or settings.musicVolume;
+//            garage: the Garage button or KEYMAP.garage inside the panel, Stage 3)
 //
 // Keys pressed inside the panel belong to it (the panel carries data-own-keys, which input.js leaves alone).
-import { THEME_IDS, DIFFICULTY_TIERS, STORAGE_KEYS, createVehicleSpec } from '../contracts.js';
+import { THEME_IDS, DIFFICULTY_TIERS, STORAGE_KEYS, KEYMAP, createVehicleSpec } from '../contracts.js';
 import { recipesFor, makeRandomRecipe, nextSeed, seedFromText, trackKey, trackName, hex8, getRecipe, buildCatalog } from '../tracks/catalog.js';
 import { buildTrack, sequenceIssues, allowedNext, G } from '../engine/trackGrammar.js';
 import { NOMINAL_LEN } from '../engine/chunkLibrary.js';
@@ -72,6 +73,7 @@ export function createTrackStudio(root, deps) {
   btn(seedRow, 'Random', () => { const a = new Uint32Array(1); crypto.getRandomValues(a); seedInput.value = String(a[0]); fromSeed(a[0]); });
   const actRow = el('div', 'st-row', panel);
   const testBtn = btn(actRow, 'Test Drive', () => { if (canAct()) deps.testDrive(); });
+  btn(actRow, 'Garage', () => { if (deps.garage) deps.garage(); });     // needs no built track
   const approveBtn = btn(actRow, 'Approve', approve);
   const rejectBtn = btn(actRow, 'Reject', reject);
   const optRow = el('div', 'st-row st-opts', panel);
@@ -108,6 +110,15 @@ export function createTrackStudio(root, deps) {
   const chipsEl = el('div', 'st-chips', strip);
   const editEl = el('div', 'st-edit hidden', strip);
   const hashesEl = el('div', 'st-hashes', strip);
+  // The panel and the strip own their keys (input.js never sees them), so the garage key is heard here too. Typing a `b`
+  // into the seed field still types.
+  const garageKey = (e) => {
+    if (!deps.garage || e.ctrlKey || e.altKey || e.metaKey || e.repeat || !KEYMAP.garage.includes(e.code)) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    e.preventDefault(); deps.garage();
+  };
+  panel.addEventListener('keydown', garageKey); strip.addEventListener('keydown', garageKey);
 
   // ---------------------------------------------------------------------------------------------- list
   function rows() {
