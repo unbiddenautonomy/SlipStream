@@ -634,21 +634,24 @@ function showResults() {
 // Studio or the Garage. Leaving returns to the pause menu (never straight into the race) or to the results.
 const PHOTO_FROM = ['race', 'paused', 'results'];
 const photoFrame = createTrackFrame(), photoTarget = new Vector3(), photoUp = new Vector3();
-function openPhoto() {
-  if (!state.race || !PHOTO_FROM.includes(state.app) || !view.track) return;
-  const p = view.player, tr = view.track, fr = tr.getFrameAt(p.t, photoFrame);
+/** The frame Photo Mode opens on: the player as drawn, the road's up and forward there, the race camera and bloom. */
+function photoFrameOf(v, cam, trackId) {
+  const p = v.player, tr = v.track, fr = tr.getFrameAt(p.t, photoFrame);
   if (p.jet) { jetToWorld(tr, p.t, p.x, p.y, photoTarget, photoFrame); photoUp.copy(fr.normal); }
   else { tr.trackToWorld(p.t, p.x, p.y, photoTarget); surfaceBasis(fr, p.x, null, photoUp); }   // the road's own normal, on a wall too
-  const arr = (v) => [v.x, v.y, v.z];
+  const arr = (w) => [w.x, w.y, w.z];
+  return { target: arr(photoTarget), up: arr(photoUp), forward: arr(fr.tangent), position: arr(cam.position),
+    fov: cam.fov, far: cam.far, bloom: pipeline.getBloomStrength(), trackId };
+}
+function openPhoto() {
+  if (!state.race || !PHOTO_FROM.includes(state.app) || !view.track) return;
+  const frame = photoFrameOf(view, camera, state.recipe ? state.recipe.id : 'track');
   photoFrom = state.app;
   hud.hide('pause'); hud.hide('results');
   state.app = 'photo'; loop.acc = 0;
   input.clearEdges();
   applyFirstPerson();                                // first person: the vehicle is drawn and the visor hidden
-  photo.open({
-    target: arr(photoTarget), up: arr(photoUp), forward: arr(fr.tangent), position: arr(camera.position),
-    fov: camera.fov, far: camera.far, bloom: pipeline.getBloomStrength(), trackId: state.recipe ? state.recipe.id : 'track',
-  });
+  photo.open(frame);
 }
 function leavePhoto() {
   if (state.app !== 'photo') return;
@@ -943,6 +946,25 @@ if (params.has('artcheck') && useWorld) {
       return { race, view: { track: state.track, racers, ghost: null, hidePlayer: false, alpha: 1, player, corridor: race.tk, speedScale: config.speedScale, cameraRoll: 0 } };
     },
     endJetGrid: () => scene.setJetRace?.(null),
+    // Stage 5: Photo Mode on a car race of the loaded track, stepped `steps` times (the player at full throttle), then
+    // drawn a few frames at 1/60 s so the trails and particles are alive when the frame freezes
+    photo,
+    photoRace: (raceSeed, steps) => {
+      const race = createRace(state.track, raceConfigFor(state.track, state.hooks,
+        { ...raceOptions('studio'), mode: 'speed', aiCount: 7, ghost: false }, raceSeed));
+      const inp = createInputState(); inp.throttle = 1;
+      const v = { track: state.track, racers: [], ghost: null, hidePlayer: false, alpha: 1, time: 0, cameraMode: 'CHASE', player: null };
+      const pose = () => {
+        v.racers = race.racers.map((r) => poseOf(r, newPose()));
+        const me = race.racers[0]; v.player = { ...v.racers[0], jet: false };
+        for (const k of PLAYER_KEYS) v.player[k] = me[k];
+        v.time = race.time;
+      };
+      for (let i = 0; i < steps; i++) { race.step(inp); race.drainEvents(() => {}); if (i >= steps - 6) { pose(); scene.update(race, v, FIXED_DT); } }
+      return { race, view: v };
+    },
+    photoFrameOf: (v, cam) => photoFrameOf(v, cam, state.recipe ? state.recipe.id : 'track'),
+    themeHooks: () => state.hooks,
     garage,                                    // the object of createGarageHooks
     garageView: () => ensureGarageView(),
     dropGarageView: () => disposeGarageView(),
