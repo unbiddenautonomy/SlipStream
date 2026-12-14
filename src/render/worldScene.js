@@ -17,6 +17,7 @@ import { createObstacleSkins } from './obstacleSkins.js';
 import { createTrackSigns } from './trackSigns.js';
 import { createLandmarks } from './anchors.js';
 import { createShipRig } from './shipRig.js';
+import { createCombatVfx } from './combatVfx.js';
 
 const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
 const CLOCK_WRAP = 3600;                              // s: the render clock keeps shader time precise in a long session
@@ -37,11 +38,11 @@ export function createWorldScene({ pipeline, themes, camera }) {
   scene.add(camera);
   const lights = { hemi, sun, points };
 
-  let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null, signs = null, landmarks = null, ships = null;
+  let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null, signs = null, landmarks = null, ships = null, vfx = null;
   let theme = null;                                   // the theme hooks whose environment stands (main swaps hooks.theme before setLook)
   let profile = pipeline.profile;
   let fogBase = scene.fog.density, fogScale = 1;
-  let clock = 0, studioTime = 0, firstPerson = false;
+  let clock = 0, studioTime = 0, firstPerson = false, reducedMotion = false;
   let obstacleDefs = [];
   const overrides = [];                               // Object3Ds returned by skinObstacle / buildAnchor, removed on load and look
   const obstacleOverrides = new Map();                // obstacle id -> its theme override (shown only while the obstacle is active)
@@ -99,6 +100,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     if (obstacles) { obstacles.dispose(); obstacles = null; }
     if (signs) { signs.dispose(); signs = null; }
     if (landmarks) { landmarks.dispose(); landmarks = null; }
+    if (vfx) { vfx.dispose(); vfx = null; }
     if (ships) { ships.dispose(); ships = null; }
     if (road) { road.dispose(); road = null; }
     if (theme) theme.dispose();
@@ -127,6 +129,9 @@ export function createWorldScene({ pipeline, themes, camera }) {
     ships = createShipRig({ track, prep, def, hooks, quality: profile.id });
     ships.setFirstPerson(firstPerson);
     scene.add(ships.group);
+    vfx = createCombatVfx({ track, prep, def, camera, lights: points, ships, quality: profile });
+    vfx.setReducedMotion(reducedMotion);
+    scene.add(vfx.group);
     const ctx = buildContext();
     applyOverrides(ctx);
     environment(ctx);
@@ -143,6 +148,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     signs.setLook(def);
     landmarks.setLook(def);
     ships.setLook(def);
+    vfx.setLook(def);
     const ctx = buildContext();
     applyOverrides(ctx);
     environment(ctx);
@@ -169,15 +175,16 @@ export function createWorldScene({ pipeline, themes, camera }) {
       if (signs) signs.update(clock);
       if (landmarks) landmarks.update(clock);
       if (ships) ships.update(race, view, dt);
+      if (vfx) vfx.update(race, view, dt);
     },
-    setQuality(p) { profile = p || QUALITY_PROFILES.MEDIUM; },
+    setQuality(p) { profile = p || QUALITY_PROFILES.MEDIUM; if (vfx) vfx.setQuality(profile); },
     setFogScale(k) {
       fogScale = k;
       scene.fog.density = fogBase * fogScale;
     },
     setFirstPerson(on) { firstPerson = !!on; if (ships) ships.setFirstPerson(firstPerson); },
-    setReducedMotion(on) { void on; },
-    onEvent(e) { void e; },
+    setReducedMotion(on) { reducedMotion = !!on; if (vfx) vfx.setReducedMotion(reducedMotion); },
+    onEvent(e) { if (vfx) vfx.onEvent(e); },
     info() {
       const r = pipeline.renderer.info;
       return { geometries: r.memory.geometries, textures: r.memory.textures, programs: r.programs ? r.programs.length : 0, obstaclePartCount: obstacles ? obstacles.parts : 0, landmarkPartCount: landmarks ? landmarks.stats.parts : 0 };
@@ -191,6 +198,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     get signs() { return signs; },
     get landmarks() { return landmarks; },
     get ships() { return ships; },
+    get vfx() { return vfx; },
     get obstacles() { return obstacleDefs; },
     dispose() {
       clearTrack();
