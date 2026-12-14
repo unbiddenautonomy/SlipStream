@@ -69,6 +69,7 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
   // went down (ms) and whether it came up again within TAP_HOLD.
   const tap = { code: '', down: 0, released: false };
   let doubleTap = true;
+  let lastSteer = 0;                        // -1 or 1: the steer key pressed last, which wins while both are held
   const stamp = (e) => (Number.isFinite(e.timeStamp) && e.timeStamp > 0 ? e.timeStamp : Date.now());
 
   const held = (action) => { for (const c of KEYMAP[action]) if (keysDown.has(c)) return true; return false; };
@@ -82,6 +83,7 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
     for (const a of CODE_ACTIONS.get(e.code) || []) if (!HELD.includes(a)) edges.add(a);
     const side = KEYMAP.steerLeft.includes(e.code) ? 'rollLeft' : KEYMAP.steerRight.includes(e.code) ? 'rollRight' : null;
     if (side) {
+      lastSteer = side === 'rollLeft' ? -1 : 1;
       const now = stamp(e);
       if (doubleTap && tap.code === e.code && tap.released && now - tap.down <= I.DOUBLE_TAP * 1000) { edges.add(side); tap.code = ''; }
       else { tap.code = e.code; tap.down = now; tap.released = false; }
@@ -93,7 +95,7 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
     keysDown.delete(e.code);
     if (e.code === tap.code) { if (stamp(e) - tap.down <= I.TAP_HOLD * 1000) tap.released = true; else tap.code = ''; }
   }
-  function onBlur() { keysDown.clear(); tap.code = ''; }
+  function onBlur() { keysDown.clear(); tap.code = ''; lastSteer = 0; }
 
   if (target && target.addEventListener) {
     target.addEventListener('keydown', onKeyDown);
@@ -136,7 +138,8 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
 
   /** Fill an InputState for one fixed step. */
   function sample(out) {
-    const keySteer = (held('steerRight') ? 1 : 0) - (held('steerLeft') ? 1 : 0);
+    // both steer keys held: the one pressed last wins (a quick change of direction never passes through a dead stick)
+    const kL = held('steerLeft'), kR = held('steerRight'), keySteer = kL && kR ? lastSteer : (kR ? 1 : 0) - (kL ? 1 : 0);
     const kT = held('throttle') ? 1 : 0, kB = held('brake') ? 1 : 0;
     out.steer = clamp(keySteer + pad.steer, -1, 1);
     out.pitch = clamp(kB - kT + pad.pitch, -1, 1);

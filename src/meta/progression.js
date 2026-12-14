@@ -15,12 +15,16 @@ import { LIVERY_IDS, GLOW_IDS, STARTER } from '../garage/loadouts.js';
 // ------------------------------------------------------------------------------------------------ medals
 export const MEDAL_IDS = Object.freeze(['bronze', 'silver', 'gold', 'ace']);
 export const MEDAL = Object.freeze({
-  FACTORS: Object.freeze([1.28, 1.15, 1.06, 1]),                       // of the Ace time, in MEDAL_IDS order
+  // of the Ace time, in MEDAL_IDS order. Set against laps in full races (hardening pass): Gold is the pace of the
+  // default pack (its median rival is inside Gold on 85 % of the circuits), Silver that of an easy pack, Bronze a lap with mistakes
+  FACTORS: Object.freeze([1.16, 1.09, 1.04, 1]),
   // reference speed of each speed class (index = TrackFrame.speedClass, 1 tightest ... 4 straight), m/s
-  V: Object.freeze({ car: Object.freeze([0, 87, 104, 104, 104]), jet: Object.freeze([0, 78, 107, 132, 132]) }),
-  B: Object.freeze({ car: 0.49, jet: 0.97 }),                          // s lost per radian of lateral turning
-  // the fit's scale: with it no Ace time is more than 4 % under the lap of the best rival flying alone (section 6.1)
-  ACE_K: Object.freeze({ car: 1.024, jet: 1.012 }),
+  V: Object.freeze({ car: Object.freeze([0, 98, 98, 104, 104]), jet: Object.freeze([0, 82, 98, 123, 138]) }),
+  B: Object.freeze({ car: 0.67, jet: 1.07 }),                          // s lost per radian of lateral turning
+  // the fit's scale. The fit is to the fastest lap of a full race at full skill (8 racers, 3 laps) on each of the 270
+  // track and vehicle pairs; with these scales the Ace time is on average 0.8 % (car) and 0.5 % (jet) above that lap,
+  // and never more than 4.5 % under it
+  ACE_K: Object.freeze({ car: 0.970, jet: 0.998 }),
 });
 
 /** What the medal formula reads of a track: lengths by speed class (m) and the lateral curvature integral (rad). */
@@ -109,7 +113,7 @@ export function raceAward(s) {
 // ------------------------------------------------------------------------------------------------ unlocks
 export const UNLOCK_KINDS = Object.freeze(['part', 'livery', 'glow', 'jetTier']);
 export const JET_TIER_IDS = Object.freeze(DIFFICULTY_TIERS.map((_, k) => 'jet-tier-' + k));
-const PRICE = { part: 2000, livery: 600, glow: 400, jetTier: [0, 3000, 6000, 10000] };
+const PRICE = { part: 2500, livery: 1500, glow: 1000, jetTier: [0, 8000, 16000, 26000] };      // re-set with the medal ladder (hardening pass): 85,500 in all
 /** Everything that has a price: { kind, id, price }. The starter build and the Novice jet tier are free and never listed. */
 export const UNLOCKS = Object.freeze([
   ...PART_IDS.filter((id) => !STARTER.part.includes(id)).map((id) => ({ kind: 'part', id, price: PRICE.part })),
@@ -156,7 +160,7 @@ export function createProgressionState() {
     medals: {},                                       // recordKey -> index into MEDAL_IDS (the best medal held)
     cups: {},                                         // cup id -> { best: 1..8, mode, vehicle }   (cups.js)
     cupRun: null,                                     // the cup in progress                          (cups.js)
-    daily: { lastDay: -1, streak: 0, bestStreak: 0, dayKey: '', raced: false, bounties: [false, false, false] },   // dailyChallenge.js
+    daily: { lastDay: -1, streak: 0, bestStreak: 0, dayKey: '', raced: false, bounties: [false, false, false], log: [] },   // dailyChallenge.js; log: personal bests, newest first
     stats: { races: 0, wins: 0 },
   };
 }
@@ -188,6 +192,15 @@ export function migrateProgression(raw) {
       out.daily.dayKey = typeof d.dayKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.dayKey) ? d.dayKey : '';
       out.daily.raced = d.raced === true && out.daily.dayKey !== '';
       if (Array.isArray(d.bounties) && out.daily.dayKey !== '') out.daily.bounties = [0, 1, 2].map((k) => d.bounties[k] === true);
+      if (Array.isArray(d.log)) {
+        const seen = new Set();
+        for (const e of d.log.slice(0, 64)) {
+          if (!plain(e) || typeof e.dayKey !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(e.dayKey) || seen.has(e.dayKey) || out.daily.log.length >= 14) continue;
+          const runs = int(e.runs, 0, 1e6, 0); if (runs < 1) continue;
+          seen.add(e.dayKey);
+          out.daily.log.push({ dayKey: e.dayKey, lapMs: int(e.lapMs, 0, 3600000, 0), totalMs: int(e.totalMs, 0, 36000000, 0), rank: int(e.rank, 0, 8, 0), runs });
+        }
+      }
     }
     if (plain(s.stats)) { out.stats.races = int(s.stats.races, 0, 1e9, 0); out.stats.wins = int(s.stats.wins, 0, out.stats.races, 0); }
     return out;

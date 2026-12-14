@@ -160,7 +160,7 @@ test('purity: the garage data modules are free of clocks, randomness, DOM, three
 });
 
 /** The progression modules (Stage 5): no clock (the day key and the store are handed in), no DOM, no three.js. */
-export const META_PURE = ['src/meta/progression.js', 'src/meta/cups.js', 'src/meta/dailyChallenge.js', 'src/meta/shareCodec.js', 'src/meta/metaGame.js', 'src/meta/officialTracks.js'];
+export const META_PURE = ['src/meta/progression.js', 'src/meta/cups.js', 'src/meta/dailyChallenge.js', 'src/meta/shareCodec.js', 'src/meta/metaGame.js', 'src/meta/officialTracks.js', 'src/meta/qrCode.js', 'src/meta/shareQr.js'];
 
 test('purity: the progression modules are free of clocks, randomness, DOM, three.js and upward imports', () => {
   let hits = [];

@@ -8,6 +8,7 @@ import { buildFrames } from '../../src/engine/spline.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { getRecipe } from '../../src/tracks/catalog.js';
 import { carSolver, prepTrack, sample, frameIdx, giveBoost, specGrip } from '../../src/engine/carPhysics.js';
+import { prepRows } from '../../src/engine/obstacles.js';
 import { prepAi, aiDrive } from '../../src/engine/ai.js';
 import { createAux, createEnv } from '../../src/engine/race.js';
 import { TUNING } from '../../src/engine/tuning.js';
@@ -234,7 +235,8 @@ test('prepTrack: gapOf and padOf agree with the frames on the tour tracks', () =
       assert.equal(tk.padOf[i] >= 0, track.frames[i].padType !== 'none', `${id} pad frame ${i}`);
       if (tk.padOf[i] >= 0) assert.equal(track.pads[tk.padOf[i]].type, track.frames[i].padType);
     }
-    assert.equal(tk.rows.length, new Set(track.obstacles.map((o) => o.t)).size);
+    assert.equal(tk.rows.length, prepRows(track).length);       // every planned row the race rules pass
+    assert.ok(tk.rows.length <= new Set(track.obstacles.map((o) => o.t)).size);
   }
 });
 

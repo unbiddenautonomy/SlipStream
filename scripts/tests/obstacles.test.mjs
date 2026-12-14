@@ -94,10 +94,10 @@ test('prepRows, nextRowAfter and rowAfter on cyber_grid-novice-01', () => {
   assert.deepEqual(nextRowAfter({ rows: [], L: 100 }, 10), { k: -1, s: Infinity });
 });
 
-test('arctic_overdrive-hyper-01: 18 rows, thinning keeps the five properties', () => {
+test('arctic_overdrive-hyper-01: 16 rows race, thinning keeps the five properties', () => {
   const tr = track('arctic_overdrive-hyper-01');
   const all = prepRows(tr);
-  assert.equal(all.length, 18);
+  assert.equal(all.length, 16);     // 18 planned, 2 dropped by the race rules (rowRule)
   const L = tr.length, cyc = (x, y) => { const dd = Math.abs(x - y) % L; return Math.min(dd, L - dd); };
   for (const F of [168.75, 270]) {
     const rows = prepRows(tr, F);

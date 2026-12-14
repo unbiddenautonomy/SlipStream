@@ -32,8 +32,8 @@ test('medal times: the formula, its factors and its inputs', () => {
   assert.equal(aceTime(novice, 'jet'), byHand('jet'));
   assert.ok(aceTime(novice, 'jet') < aceTime(novice, 'car'));
   const [bronze, silver, gold, ace] = medalTimes(novice, 'car');
-  assert.deepEqual([bronze, silver, gold].map((t) => Math.round((1000 * t) / ace)), [1280, 1150, 1060]);
-  assert.deepEqual(MEDAL.FACTORS, [1.28, 1.15, 1.06, 1]);
+  assert.deepEqual([bronze, silver, gold].map((t) => Math.round((1000 * t) / ace)), [1160, 1090, 1040]);
+  assert.deepEqual(MEDAL.FACTORS, [1.16, 1.09, 1.04, 1]);
   assert.deepEqual(MEDAL_IDS, ['bronze', 'silver', 'gold', 'ace']);
   assert.equal(aceTime(buildTrack(getRecipe('cyber_grid-novice-01')), 'car'), ace);          // the same twice
 });
@@ -85,7 +85,7 @@ test('raceAward: Flow, clean, ring and Combat bonuses, their caps and the cap on
 // ------------------------------------------------------------------------------------------------ unlocks and state
 test('unlocks: 23 priced things, the starter build and the Novice jet tier free, Sandbox opens all', () => {
   assert.equal(UNLOCKS.length, 23);
-  assert.equal(UNLOCKS.reduce((a, u) => a + u.price, 0), 41200);
+  assert.equal(UNLOCKS.reduce((a, u) => a + u.price, 0), 85500);
   assert.deepEqual(['part', 'livery', 'glow', 'jetTier'].map((k) => UNLOCKS.filter((u) => u.kind === k).length), [8, 7, 5, 3]);
   let s = createProgressionState();
   for (const kind of ['part', 'livery', 'glow']) for (const id of STARTER[kind]) { assert.equal(priceOf(kind, id), 0); assert.equal(isUnlocked(s, kind, id), true); }
@@ -96,9 +96,10 @@ test('unlocks: 23 priced things, the starter build and the Novice jet tier free,
   assert.equal(isUnlocked(s, 'track', 'jet-cyber_grid-novice-01'), true);
   assert.equal(isUnlocked(s, 'track', 'jet-solar_ruins-pro-02'), false);
   assert.deepEqual(buyUnlock(s, 'jetTier', JET_TIER_IDS[1]).reason, 'credits');
-  s = addCredits(s, 3000);
+  s = addCredits(s, priceOf('jetTier', JET_TIER_IDS[1]));
+  assert.equal(s.credits, 8000);
   const bought = buyUnlock(s, 'jetTier', JET_TIER_IDS[1]);
-  assert.ok(bought.ok && bought.state.credits === 0 && s.credits === 3000 && s.owned.jetTier.length === 0);       // the old state is untouched
+  assert.ok(bought.ok && bought.state.credits === 0 && s.credits === 8000 && s.owned.jetTier.length === 0);       // the old state is untouched
   assert.equal(isUnlocked(bought.state, 'track', 'jet-solar_ruins-pro-02'), true);
   assert.equal(buyUnlock(bought.state, 'jetTier', JET_TIER_IDS[1]).reason, 'owned');
   assert.equal(buyUnlock(s, 'part', 'warp_core').reason, 'unknown');
@@ -140,10 +141,10 @@ test('the runtime: a race through the hooks pays, records the medal once, and is
     p.hooks.onRaceFinish(results([1, 2, 3, 4, 5, 6, 7].slice(0, rank - 1).concat([0], [1, 2, 3, 4, 5, 6, 7].slice(rank - 1))).map((r) => (r.isPlayer ? { ...r, bestLapTime: lap } : r)), { ...ctx, meta: { ...ctx.meta, ...meta } });
     return p.lastAward();
   };
-  const first = run(ace * 1.1);                                                  // a Silver lap, a win, Flow x3, clean
+  const first = run(ace * 1.08);                                                 // a Silver lap, a win, Flow x3, clean
   assert.deepEqual([first.place, first.medals, first.bonus, first.medalNow], [500, 450, 45 + 60, 1]);
   assert.equal(p.getState().credits, 1055); assert.equal(p.medalOf(key), 1);
-  const again = run(ace * 1.1);
+  const again = run(ace * 1.08);
   assert.equal(again.medals, 0);                                                 // the same medal pays once
   assert.equal(run(ace * 0.99, 2).medals, 600 + 1000);
   assert.equal(p.medalOf(key), 3);
@@ -237,8 +238,8 @@ test('cups open by trophies of the difficulty below; a stored run is checked bef
 
 // ------------------------------------------------------------------------------------------------ the Daily Challenge
 test('the day: a local-date key, calendar day numbers, and a challenge that is the same for everyone that day', () => {
-  assert.equal(dayKeyOf(new Date(2026, 11, 14, 23, 59, 59)), '2026-12-14');
-  assert.equal(dayKeyOf(new Date(2027, 0, 1, 0, 0, 0)), '2027-01-01');
+  assert.equal(dayKeyOf(new Date(2026, 11, 14, 23, 59, 59), false), '2026-12-14');       // false: the player's local date
+  assert.equal(dayKeyOf(new Date(2027, 0, 1, 0, 0, 0), false), '2027-01-01');
   assert.equal(dayNumberOf('1970-01-02'), 1);
   assert.equal(dayNumberOf('2027-01-01') - dayNumberOf('2026-12-31'), 1);
   assert.equal(dayNumberOf('2026-03-29') - dayNumberOf('2026-03-28'), 1);            // a daylight-saving night is one day
@@ -251,9 +252,9 @@ test('the day: a local-date key, calendar day numbers, and a challenge that is t
   assert.deepEqual([a.recipe.source, a.recipe.id, a.recipe.chunkSequence, a.laps, a.aiCount], ['daily', 'daily-2026-12-14', null, 3, 7]);
   assert.notEqual(dailyChallenge('2026-12-14', 1).seed, a.seed);
   // over two years: every theme, tier, vehicle and mode comes up, jets about one day in three, bounties fit the day
-  const count = {}; let day = new Date(2026, 0, 1);
+  const count = {}; let day = new Date(Date.UTC(2026, 0, 1, 12));
   for (let k = 0; k < 730; k++) {
-    const c = dailyChallenge(dayKeyOf(day)); day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+    const c = dailyChallenge(dayKeyOf(day)); day = new Date(day.getTime() + 86400000);
     for (const v of [c.themeId, 'tier' + c.tier, c.vehicle, c.mode]) count[v] = (count[v] || 0) + 1;
     assert.ok(BOUNTIES.result.includes(c.bounties[0]) && BOUNTIES.style.includes(c.bounties[1]) && BOUNTIES[`${c.vehicle}_${c.mode}`].includes(c.bounties[2]));
   }
@@ -275,7 +276,7 @@ test('the day: a local-date key, calendar day numbers, and a challenge that is t
 });
 
 test('a daily run: 3x once a day, bounties once each, the streak over days, a clock set back earns nothing', () => {
-  const day = (n) => dayKeyOf(new Date(2026, 5, 10 + n));
+  const day = (n) => dayKeyOf(new Date(Date.UTC(2026, 5, 10 + n, 12)));
   const run = (over = {}) => dailyRun({ ...createRaceTally(), ...createDailyTally(), ...over }, { rank: over.rank ?? 2, finished: over.finished ?? true }, over.medal ?? -1, { vehicle: 'jet', pads: 0, rows: 0, rings: 40 });
   const ch = { bounties: [BOUNTIES.result[0], BOUNTIES.style[0], BOUNTIES.jet_speed[0]] };        // podium, flow4, half of 40 rings
   let s = createProgressionState();
@@ -315,7 +316,7 @@ test('the meta game: a daily run is stamped with the day it starts on, pays 3x o
     g.hooks.onRaceFinish(results([1, 2, 3, 4, 5, 6, 7].slice(0, rank - 1).concat([0], [1, 2, 3, 4, 5, 6, 7].slice(rank - 1))).map((r) => (r.isPlayer ? { ...r, bestLapTime: 500 } : r)), ctx);
     return g.lastSummary();
   };
-  assert.deepEqual(g.daily(), { dayKey: now, valid: true, raced: false, bounties: [false, false, false], multiplier: 3, streak: 0, bestStreak: 0 });
+  assert.deepEqual(g.daily(), { dayKey: now, valid: true, raced: false, bounties: [false, false, false], multiplier: 3, streak: 0, bestStreak: 0, best: null, log: [] });
   const info = g.begin({ kind: 'daily', recipe: ch.recipe, vehicle: ch.vehicle, standard: true, attempt: ch.attempt });
   assert.deepEqual([info.kind, info.dayKey, info.multiplier, Object.isFrozen(info)], ['daily', now, 3, true]);
   now = '2026-12-15';                                                           // midnight passes during the race

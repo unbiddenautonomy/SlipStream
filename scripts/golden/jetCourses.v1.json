@@ -178,8 +178,8 @@
    "obstacleHash": 531307612,
    "exactHash": 1172841039,
    "rings": 23,
-   "hazards": 7,
-   "elementHash": 2779738162
+   "hazards": 8,
+   "elementHash": 2925399418
   },
   {
    "id": "jet-cyber_grid-hyper-02",
@@ -204,9 +204,9 @@
    "padHash": 3876872929,
    "obstacleHash": 3720757501,
    "exactHash": 2166583909,
-   "rings": 23,
-   "hazards": 3,
-   "elementHash": 2370225485
+   "rings": 25,
+   "hazards": 5,
+   "elementHash": 3697996408
   },
   {
    "id": "jet-astral_vortex-novice-01",
@@ -777,9 +777,9 @@
    "padHash": 341708584,
    "obstacleHash": 2313545893,
    "exactHash": 3545144763,
-   "rings": 24,
-   "hazards": 7,
-   "elementHash": 1300635435
+   "rings": 22,
+   "hazards": 8,
+   "elementHash": 712758633
   }
  ]
 }

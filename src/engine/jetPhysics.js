@@ -86,7 +86,14 @@ export function prepJet(tk) {
     for (let i = N - 1; i >= 0; i--) { const n = (i + 1) % N; xs[i] = Math.min(xs[i], xs[n] + J.FUNNEL_X * ds); yh[i] = Math.min(yh[i], yh[n] + J.FUNNEL_Y * ds); }
     for (let i = 0; i < N; i++) { const p = (i + N - 1) % N; xs[i] = Math.min(xs[i], xs[p] + J.FLARE_X * ds); yh[i] = Math.min(yh[i], yh[p] + J.FLARE_Y * ds); }
   }
-  tk.jet = { xs, yh, tube };
+  // Ahead of a tunnel mouth the canopy's clamp starts early and wide and closes on the canopy by MOUTH_FUNNEL per
+  // metre, so a jet outside the soft bounds is steered into the mouth instead of being moved there in one step.
+  const mouth = new Int32Array(N).fill(-1), lead = Math.ceil(J.MOUTH_LEAD / ds);
+  for (let i = 0; i < N; i++) {
+    if (tube[i] !== 1 || tube[(i + N - 1) % N] === 1) continue;
+    for (let k = 1; k <= lead; k++) { const p = (((i - k) % N) + N) % N; if (tube[p] === 1) break; mouth[p] = i; }
+  }
+  tk.jet = { xs, yh, tube, mouth };
   return tk.jet;
 }
 
@@ -180,7 +187,14 @@ function step(state, input, env, dt) {
     }
   }
   const vNow = state.speed, cg2 = Math.cos(j.gamma);
+  const x0 = state.x;
   state.x += (vNow * cg2 * Math.sin(aux.psiV) + vSide) * dt;
+  // a deck that rises more than WALL_RISE under one step of sideways flight is a wall (the lip of a half-pipe): it
+  // stops the jet's sideways motion instead of lifting the jet over it in a single step
+  if (!fr.isGap && deckHeight(fr.profileType, W, blend, state.x, lift) + J.Y_MIN - Math.max(floor, state.y) > J.WALL_RISE) {
+    if ((state.x - x0) * aux.psiV > 0) aux.psiV = 0;
+    state.x = x0;
+  }
   state.y += vNow * Math.sin(j.gamma) * dt;
   aux.s += sdot * dt;
   if (state.boostTimer > 0) { state.boostTimer -= dt; if (state.boostTimer <= 0) { state.boostTimer = 0; state.boostPower = 0; } }
@@ -192,9 +206,12 @@ function step(state, input, env, dt) {
     state.y = floor; if (j.gamma < 0) j.gamma = 0;
   }
   j.overGap = fr.isGap;
-  if (jt.tube[i0] === 1) {
-    canopy(W, blend, CAN);
-    const lim = CAN.rho - J.TUBE_CLEAR, dy = state.y - CAN.cy, r = Math.sqrt(state.x * state.x + dy * dy);
+  const mouth = jt.tube[i0] === 1 ? -1 : jt.mouth[i0];
+  if (jt.tube[i0] === 1 || mouth >= 0) {
+    let lim;
+    if (mouth >= 0) { let d = (mouth - q) % tk.N; if (d < 0) d += tk.N; canopy(tk.W[mouth], tk.blend[mouth], CAN); lim = CAN.rho - J.TUBE_CLEAR + J.MOUTH_FUNNEL * d * tk.ds; }
+    else { canopy(W, blend, CAN); lim = CAN.rho - J.TUBE_CLEAR; }
+    const dy = state.y - CAN.cy, r = Math.sqrt(state.x * state.x + dy * dy);
     if (r > lim && lim > 0) {
       const k = lim / r; state.x *= k; state.y = Math.max(CAN.cy + dy * k, floor);
       if (state.x * aux.psiV > 0) aux.psiV = 0;

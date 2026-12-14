@@ -7,7 +7,7 @@ import { buildFrames } from '../../src/engine/spline.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { getRecipe } from '../../src/tracks/catalog.js';
 import { carSolver, prepTrack } from '../../src/engine/carPhysics.js';
-import { blockedIntervals } from '../../src/engine/obstacles.js';
+import { blockedIntervals, prepRows } from '../../src/engine/obstacles.js';
 import { pre } from '../../src/engine/flowEnergy.js';
 import { applyHeavyHit } from '../../src/engine/combat.js';
 import { createRace, createAux, createEnv } from '../../src/engine/race.js';
@@ -252,7 +252,8 @@ test('obstacles: an open crusher gives neither a hit nor a near miss; a closed o
     const race = makeRace(crusher(phase), { aiCount: 0 });
     stub(race);
     toGo(race);
-    place(race, 0, PYLON_S - 30, { speed: 60, x: 0 });
+    // the row at 1545.9 m lies on a 17 degree bank, where the race rules allow no crusher: use the next row, on a straight
+    place(race, 0, race.tk.rows[1].s - 30, { speed: 60, x: 0 });
     race.aux[0].nextRowK = 1; race.aux[0].nextRowS = race.tk.rows[1].s;
     const events = run(race, 120);
     assert.equal(ofType(events, 'hit', 'crusher').length, hits, `phase ${phase}`);
@@ -381,13 +382,14 @@ test('speed scale 1.25: design speed 125, a flat straight passes 112.5 m/s and n
   assert.ok(vMax > 112.5 && vMax <= 125.6, `top speed ${vMax}`);
 });
 
-test('speed scale: race.obstacles is a strict subset at 1.25 on arctic_overdrive-hyper-01 and the full list at 1', () => {
+test('speed scale: race.obstacles is a strict subset at 1.25 on arctic_overdrive-hyper-01 and every row the race rules pass at 1', () => {
   const tr = catalogTrack('arctic_overdrive-hyper-01');
   const fast = makeRace(tr, { speedScale: 1.25 }), std = makeRace(tr, { speedScale: 1 });
   const all = new Set(tr.obstacles);
   assert.ok(fast.obstacles.every((o) => all.has(o)));
   assert.ok(fast.obstacles.length < tr.obstacles.length, `${fast.obstacles.length} of ${tr.obstacles.length}`);
-  assert.deepEqual(std.obstacles, tr.obstacles);
+  assert.deepEqual(std.obstacles, prepRows(tr).flatMap((r) => r.defs));
+  assert.equal(std.obstacles.length, tr.obstacles.length - 2);      // two rows fall to the race rules (rowRule)
   for (const v of [0.79, 1.51, NaN]) assert.throws(() => makeRace(tr, { speedScale: v }), /speedScale/);
   for (const v of [0.8, 1.5]) assert.doesNotThrow(() => makeRace(tr, { speedScale: v }));
 });

@@ -195,11 +195,43 @@ export function validateFairness(track) {
  *   2. General rows closer than the scaled crest guard behind a crest frame are dropped.
  *   3. One pass in frame order (gauntlet rows first, then general rows) keeps a row only when it is at least minSpacing from every kept row.
  */
+/**
+ * The race rules a planned row must also pass (hardening pass). Like the spacing floor they only ever drop rows.
+ *   CLEAR_BEFORE  metres a row keeps clear ahead of the first frame of a chunk that asks for a line, a speed or a
+ *                 lane: a dodge must be over before the entry. Scaled with the spacing floor, like the crest guard.
+ *   TIMED_KINDS   the gates a driver passes by timing (they close the corridor part of the time): not on a bank
+ *                 steeper than 15 degrees (TIMED_BANK_SIN), where the line is already set by the turn.
+ */
+export const CLEAR_BEFORE = Object.freeze({
+  narrow_abyss_bridge: 110, zero_g_launch_ramp: 90, split_fork_lateral: 80, split_fork_vertical: 80,
+  corkscrew_360_cw: 70, corkscrew_360_ccw: 70, mobius_half_flip: 70, hairpin_banked: 70,
+  s_chicane: 60, vertical_dive_drop: 60, upward_spire_climb: 60, halfpipe_canyon: 50,
+});
+const CLEAR_MAX = 110;                      // the longest entry of CLEAR_BEFORE: how far ahead the rule looks
+export const TIMED_KINDS = Object.freeze(['crusher', 'pulse_ring']);
+export const TIMED_BANK_SIN = 0.2588;      // sin 15 degrees, against |binormal.y| (a literal: generator files use exact arithmetic only)
+/** Why a planned row does not race, or '' when it does: 'entry' (CLEAR_BEFORE) or 'bank' (TIMED_BANK_SIN). */
+export function rowRule(track, i, defs, scale = 1) {
+  const f = track.frames, N = f.length, ds = track.length / N, ci = f[i].chunkIndex;
+  if (track.chunks[ci].chunkId !== 'gauntlet_weave') {
+    // every joint ahead inside the longest clear distance counts, so a short chunk in between hides nothing
+    let last = ci;
+    for (let j = i + 1; j < i + N && (j - i) * ds < CLEAR_MAX * scale; j++) {
+      const c = f[j % N].chunkIndex; if (c === last) continue;
+      last = c;
+      if ((j - i) * ds < (CLEAR_BEFORE[f[j % N].chunkId] || 0) * scale) return 'entry';
+    }
+  }
+  if (Math.abs(f[i].binormal.y) > TIMED_BANK_SIN && defs.some((d) => TIMED_KINDS.includes(d.kind))) return 'bank';
+  return '';
+}
+
 export function prepRows(track, minSpacing = MIN_SPACING) {
   const N = track.frames.length, L = track.length, ds = L / N, F = minSpacing;
   const byFrame = new Map();
   for (const d of track.obstacles) { const i = Math.round(d.t * N) % N; if (!byFrame.has(i)) byFrame.set(i, []); byFrame.get(i).push(d); }
-  const all = [...byFrame.entries()].sort((a, b) => a[0] - b[0]).map(([i, defs]) => ({ i, s: i * ds, W: track.frames[i].width, defs }));
+  const scale = Math.max(1, F / MIN_SPACING);
+  const all = [...byFrame.entries()].sort((a, b) => a[0] - b[0]).filter(([i, defs]) => rowRule(track, i, defs, scale) === '').map(([i, defs]) => ({ i, s: i * ds, W: track.frames[i].width, defs }));
   if (F <= MIN_SPACING + O.TIE_EPS) return all;
   const cyc = (a, b) => { const d = Math.abs(a - b) % L; return Math.min(d, L - d); };
   const isG = (r) => { const c = track.chunks[track.frames[r.i].chunkIndex]; return c.chunkId === 'gauntlet_weave' && !c.isReturn; };
