@@ -40,8 +40,8 @@ import { createThemeManager } from './themes/themeManager.js';
 import { resolveQuality, nextQuality } from './render/quality.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
-import { createHud } from './ui/hud.js';
-import { createTrackStudio } from './ui/trackStudio.js';
+import { createHud, pauseItems } from './ui/hud.js';
+import { createTrackStudio, vehicleOf } from './ui/trackStudio.js';
 
 const canvas = document.getElementById('view');
 const ui = document.getElementById('ui');
@@ -110,7 +110,15 @@ function applySound() {
   audio.setMusic(settings.music); audio.setMusicVolume(settings.musicVolume);
 }
 applySound();
+// Stage 4: ?vehicle=car|jet sets the Studio's Car | Jet switch for this page (stored with the next settings change)
+if (['car', 'jet'].includes(params.get('vehicle'))) settings.vehicle = params.get('vehicle');
 input.setDoubleTap(settings.doubleTapRoll !== false);            // Stage 4: a double tap of a steer key rolls a jet
+/** A jet setting changed (the Studio's jet options or the pause menu): apply what applies at once. Flight assist waits
+ *  for the next race (the race's config holds it); invert pitch is read every step. */
+function applyJetOption(key) {
+  if (key === 'doubleTapRoll') input.setDoubleTap(settings.doubleTapRoll !== false);
+  if (key === 'rollCamera' && !params.has('rollCamera')) cameraRig.setRollCamera(settings.rollCamera);
+}
 // browsers allow audio only after a user gesture, and a gamepad button is not one (01 item F6)
 const unlockAudio = () => audio.unlock();
 window.addEventListener('keydown', unlockAudio, true);
@@ -119,11 +127,8 @@ if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, ca
 
 /** A recipe by id: the 120 circuits, then the 30 Jet-Extreme courses (Stage 4). */
 const getRecipe = (id) => getCarRecipe(id) || getJetRecipe(id);
-/**
- * The vehicle of the next race (Stage 4): a jet course takes a jet; otherwise ?vehicle=jet, then the stored setting.
- * Until the Studio's Car | Jet switch lands, a jet is reachable only from the URL.
- */
-const vehicleFor = (recipe) => (recipe && recipe.vehicle === 'jet') || params.get('vehicle') === 'jet' || (params.get('vehicle') !== 'car' && settings.vehicle === 'jet') ? 'jet' : 'car';
+/** The vehicle of the next race (Stage 4): a jet course takes a jet; any circuit takes the Studio's Car | Jet switch. */
+const vehicleFor = (recipe) => vehicleOf(recipe, settings.vehicle);
 
 function recipeFromUrl() {
   if (params.has('seed')) {
@@ -160,6 +165,7 @@ const studio = createTrackStudio(ui, {
   onApproved: (recipe) => { if (state.hooks) state.hooks.progression.onTrackApproved(recipe); },
   onSound: () => applySound(),
   garage: () => openGarage(),
+  onJetOptions: (key) => applyJetOption(key),
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -261,6 +267,7 @@ const urlCam = params.get('cam') === 'fp' ? 'FIRST_PERSON' : params.get('cam') =
 let cameraMode = urlCam || (settings.cameraMode === 'FIRST_PERSON' ? 'FIRST_PERSON' : 'CHASE');
 scene.setReducedMotion?.(params.get('reducedMotion') === '1' || settings.reducedMotion);
 cameraRig.setReducedMotion(params.get('reducedMotion') === '1' || settings.reducedMotion);
+cameraRig.setRollCamera(params.get('rollCamera') || settings.rollCamera);   // Stage 4: 'steady' (default) or 'spin'
 /** Geometries, textures and programs for the debug overlay (the scene's own count when it has one). */
 function sceneInfo() {
   if (scene.info) return scene.info();
@@ -413,7 +420,7 @@ function toStudio() {
 function pause() {
   if (state.app !== 'race') return;
   state.app = 'paused'; loop.menuIndex = 0;
-  hud.show('pause', { index: 0 });
+  hud.show('pause', { index: 0, jet: isJetRace(), settings });
   input.clearEdges();
 }
 function resume() {
@@ -429,7 +436,18 @@ function showResults() {
   input.clearEdges();
 }
 
+const JET_OPTIONS = ['flightAssist', 'invertPitch', 'doubleTapRoll', 'rollCamera'];
+const isJetRace = () => !!(state.race && state.race.jetRace);
 function menuPick(menu, item) {
+  if (menu === 'pause' && JET_OPTIONS.includes(item)) {        // Stage 4: a jet setting, changed in place
+    settings[item] = item === 'rollCamera' ? (settings.rollCamera === 'spin' ? 'steady' : 'spin')
+      : item === 'invertPitch' ? settings.invertPitch !== true : settings[item] === false;
+    saveSettings(settings); applyJetOption(item);
+    const items = pauseItems(true, settings);
+    loop.menuIndex = Math.max(0, items.findIndex((x) => x[1] === item));
+    hud.show('pause', { index: loop.menuIndex, jet: true, settings });
+    return;
+  }
   if (menu === 'pause') {
     if (item === 'resume') resume();
     else if (item === 'restart') startRace();
@@ -527,12 +545,12 @@ function uiActions() {
     return;
   }
   a('camera'); a('ghostToggle');
-  const items = state.app === 'paused' ? ['resume', 'restart', 'quit'] : ['restart', 'studio'];
+  const items = state.app === 'paused' ? pauseItems(isJetRace(), settings).map((x) => x[1]) : ['restart', 'studio'];
   const menu = state.app === 'paused' ? 'pause' : 'results';
   let moved = false;
   if (a('menuUp')) { loop.menuIndex = (loop.menuIndex + items.length - 1) % items.length; moved = true; }
   if (a('menuDown')) { loop.menuIndex = (loop.menuIndex + 1) % items.length; moved = true; }
-  if (moved) hud.show(menu, { index: loop.menuIndex, results: state.race && state.race.results });
+  if (moved) hud.show(menu, { index: loop.menuIndex, results: state.race && state.race.results, jet: isJetRace(), settings });
   if (state.app === 'paused') {
     if (a('pause') || a('menuBack')) { resume(); return; }
     if (a('restart')) { startRace(); return; }
@@ -627,6 +645,7 @@ renderer.setAnimationLoop((now) => {
     hud.setDebugInfo({ fps: loop.fps, msPerStep: loop.stepMs, padId: input.padId, storage: storage.isPersistent() ? 'persistent' : 'memory only (not saved)',
       song: song ? `${song.hash} (${song.bpm} bpm, ${audio.music ? audio.music.mode : 'no sound yet'})` : null,
       render: pipeline.info(), memory: sceneInfo() });
+    view.cameraRoll = cameraRig.jetRoll || 0;           // the jet camera's roll of the last frame (the pitch ladder shows the rest)
     scene.update(state.race, view, dtReal);
     cameraRig.update(view, state.app === 'paused' ? 0 : dtReal);
     hud.update(state.race, view);
@@ -634,6 +653,7 @@ renderer.setAnimationLoop((now) => {
     audio.update(player, view.track, dtReal, {
       phase: state.race.phase, paused: state.app === 'paused',
       finalLap: laps >= 2 && player.lap >= laps && !player.finished,
+      jet: !!state.race.jetRace, airBrake: !!playerInput.airBrake,
     });
     if (state.hooks) state.hooks.theme.update(dtReal, { time: state.race.time, player });
   } else {
@@ -661,6 +681,16 @@ if (params.has('artcheck') && useWorld) {
         { ...raceOptions('studio'), mode: 'speed', aiCount: 7, ghost: false }, raceSeed));
       return { race, view: { track: state.track, racers: race.racers.map((r) => poseOf(r, newPose())), ghost: null, hidePlayer: false, alpha: 1 } };
     },
+    jetGrid: (raceSeed) => {                   // Stage 4: a jet race on the loaded track (a jet course or a circuit), never stepped
+      const config = raceConfigFor(state.track, state.hooks, { ...raceOptions('studio'), vehicle: 'jet', mode: 'speed', aiCount: 7, ghost: false }, raceSeed);
+      const race = createRace(state.track, config);
+      scene.setJetRace?.({ elements: race.jetElements, corridor: race.tk.jet });
+      const racers = race.racers.map((r) => poseOf(r, newPose()));
+      const me = race.racers[0], player = { ...racers[0], jet: true };
+      for (const k of PLAYER_KEYS) player[k] = me[k];
+      return { race, view: { track: state.track, racers, ghost: null, hidePlayer: false, alpha: 1, player, corridor: race.tk, speedScale: config.speedScale, cameraRoll: 0 } };
+    },
+    endJetGrid: () => scene.setJetRace?.(null),
     garage,                                    // the object of createGarageHooks
     garageView: () => ensureGarageView(),
     dropGarageView: () => disposeGarageView(),

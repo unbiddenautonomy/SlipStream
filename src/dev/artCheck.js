@@ -8,7 +8,11 @@
 // overrides (a theme's skinObstacle / buildAnchor take those parts out of the kits). Stage 3 adds the cars (part 5: the
 // garage models on a grid under every look, bloom guard, glow budget, memory and programs over grid changes) and the
 // garage (part 6: glow in its three views, no shader link when another build is shown, memory over two builds of the
-// view, a locked card, the overlay's keys). One line per check, then
+// view, a locked card, the overlay's keys). Stage 4 adds the jets (part 7: under every look, the jet from six directions
+// at both sweep angles next to a car, the canopy with the ladder at gamma 0, +30, -30 degrees and mid-roll, each hazard
+// kind and a ring chain on a jet course of each theme, the corridor grid at the ceiling, the shadow at 2, 20 and 45 m;
+// every view is measured for leak, glow and invalid pixels; with /?artcheck=1&artshots=1 each view is also drawn to the
+// canvas and held until window.__artcheckView is set back to null, so that a script can take its picture). One line per check, then
 // `artcheck: PASS` or `artcheck: FAIL (n)`, to the console and to a <pre id="artcheck"> over the canvas.
 // The measuring is the harness's `measure` (reference web/main.js), ported.
 import { WebGLRenderTarget, FloatType, Vector3, Object3D } from 'three';
@@ -20,6 +24,10 @@ import { planLandmarks } from '../render/anchors.js';
 import { SLOTS, partsOf } from '../garage/carParts.js';
 import { LIVERY_IDS, GLOW_IDS } from '../garage/loadouts.js';
 import { createGarageUi } from '../garage/garageUi.js';
+import { buildJetCatalog } from '../tracks/jetCourses.js';
+import { jetBasis } from '../render/jetPose.js';
+import { JET_EYE } from '../render/cameraRig.js';
+import { TUNING } from '../engine/tuning.js';
 
 export const ART_CHECK = Object.freeze({
   tracks: Object.freeze(['cyber_grid-pro-04', 'arctic_overdrive-hyper-01', 'cyber_grid-pro-03']),
@@ -31,7 +39,7 @@ export const ART_CHECK = Object.freeze({
 const wrap01 = (v) => v - Math.floor(v);
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop, gridRace, garage, garageView, dropGarageView }) {
+export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop, gridRace, jetGrid, endJetGrid, garage, garageView, dropGarageView }) {
   const renderer = pipeline.renderer;
   const pre = document.createElement('pre');
   pre.id = 'artcheck';
@@ -289,6 +297,117 @@ export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackBy
     say(`garage: ${garageOk ? 'ok' : 'FAIL'}  3 views, bloom share largest ${glowMax.toFixed(4)} (limit ${ART_CHECK.garageGlow}), non-finite ${gNan}; memory [${memA.join(', ')}] -> [${memB.join(', ')}]; locked card and keys checked`);
     for (const f of gFails) say(`  garage: ${f}`);
     if (!garageOk) failures++;
+    await tick();
+  }
+
+  // ---- 7: jets (Stage 4). A jet grid on a jet course of each theme, never stepped; every view measured (and held for a picture).
+  if (jetGrid) {
+    const hold = new URLSearchParams(location.search).has('artshots');
+    const J = TUNING.jet, jFails = [], seenKinds = new Set();
+    let jViews = 0, jLeakMax = 0, jGlowMax = 0, jNan = 0;
+    const P = new Vector3(), F = new Vector3(), U = new Vector3(), R = new Vector3(), jf = createTrackFrame();
+    const setCam = (pos, at, up, fov = 72) => {
+      camera.position.copy(pos); camera.up.copy(up); camera.fov = fov;
+      camera.aspect = W / H; camera.clearViewOffset(); camera.updateProjectionMatrix();
+      camera.lookAt(at); camera.updateMatrixWorld();
+    };
+    /** Measure the view as it stands; in artshots mode draw it to the canvas and wait for the picture. */
+    const judge = async (name) => {
+      const off = measure(true), on = measure(false);
+      jViews++; jLeakMax = Math.max(jLeakMax, off.over); jGlowMax = Math.max(jGlowMax, on.over); jNan += off.nan + on.nan;
+      if (off.over > 0) jFails.push(`${name}: ${off.over.toFixed(4)} above ${BLOOM.threshold} with every emitter off`);
+      if (on.over > ART_CHECK.glowBudget) jFails.push(`${name}: bloom share ${on.over.toFixed(4)} (limit ${ART_CHECK.glowBudget})`);
+      if (off.nan + on.nan) jFails.push(`${name}: ${off.nan + on.nan} non-finite pixels`);
+      if (hold) {
+        pipeline.render(scene.scene, camera, 0.016);
+        window.__artcheckView = name;
+        while (window.__artcheckView) await new Promise((r) => setTimeout(r, 20));
+      }
+      await tick();
+    };
+    /** Chase view of racer 0 at its pose. */
+    const aimChase = (g) => {
+      jetBasis(scene.track, g.view.player, P, F, U, jf, true);
+      setCam(R.copy(P).addScaledVector(F, -9).addScaledVector(jf.normal, 2.6), P.clone().addScaledVector(F, 14), jf.normal);
+    };
+    /** Put racer 0 at (t, x, y) with pitch and roll and draw the grid. */
+    const place = (g, t, x, y, pitch = 0, roll = 0) => {
+      const me = g.race.racers[0], v = g.view.player, r0 = g.view.racers[0];
+      for (const o of [me, v, r0]) { o.t = t; o.x = x; o.y = y; o.pitch = pitch; o.roll = roll; }
+      scene.update(g.race, g.view, 0); scene.update(g.race, g.view, 0);
+    };
+    const themeCourses = THEME_IDS.map((th) => buildJetCatalog().find((r) => r.id === `jet-${th}-pro-01`) || buildJetCatalog().find((r) => r.themeId === th));
+    for (const [ti, recipe] of themeCourses.entries()) {
+      loadTrackById(recipe.id); setLook(recipe.themeId); scene.setFogScale(1); scene.setFirstPerson?.(false);
+      const g = jetGrid(1), track = scene.track, N = track.frames.length, L = track.length, jt = g.race.tk.jet;
+      scene.update(g.race, g.view, 0);
+      aimChase(g); await judge(`${recipe.id} grid`);
+      // each hazard kind: 45 m before its plane, 10 m up, looking at the plane 14 m up
+      const kinds = new Set();
+      for (const h of g.race.jetElements.hazards) {
+        if (kinds.has(h.kind)) continue;
+        kinds.add(h.kind); seenKinds.add(h.kind);
+        track.getFrameAt(((h.t - 45 / L) % 1 + 1) % 1, fe); track.getFrameAt(h.t, fr);
+        setCam(eye.copy(fe.position).addScaledVector(fe.normal, 10), look.copy(fr.position).addScaledVector(fr.normal, 14), fe.normal);
+        await judge(`${recipe.id} ${h.kind}`);
+      }
+      // a ring chain: 60 m before the first ring, at its height
+      const ring = g.race.jetElements.rings[Math.min(2, g.race.jetElements.rings.length - 1)];
+      if (ring) {
+        track.getFrameAt(((ring.t - 60 / L) % 1 + 1) % 1, fe); track.getFrameAt(ring.t, fr);
+        setCam(eye.copy(fe.position).addScaledVector(fe.binormal, ring.x).addScaledVector(fe.normal, ring.y),
+          look.copy(fr.position).addScaledVector(fr.binormal, ring.x).addScaledVector(fr.normal, ring.y), fe.normal);
+        await judge(`${recipe.id} rings`);
+      }
+      if (ti > 0) { endJetGrid(); continue; }
+      // the first course only: the shadow, the ceiling grid, the canopy and ladder, the model beside a car
+      let iOpen = 0; for (let i = Math.round(0.08 * N); i < N; i++) if (track.frames[i].profileType === 'open' && !track.frames[i].isGap && !jt.tube[i]) { iOpen = i; break; }
+      for (const y of [2, 20, 45]) { place(g, iOpen / N, 0, y); aimChase(g); await judge(`shadow at ${y} m`); }
+      place(g, iOpen / N, 0, jt.yh[iOpen] - 3); aimChase(g); await judge('ceiling grid');
+      // canopy: the pilot's eye, the camera level (steady), the ladder at three climb angles and in the middle of a roll
+      scene.setFirstPerson?.(true); g.view.hidePlayer = true;
+      const ladderViews = [['canopy gamma 0', 0, 0], ['canopy gamma +30', 30, 0], ['canopy gamma -30', -30, 0], ['canopy mid-roll', 0, 90]];
+      for (const [name, gDeg, rDeg] of ladderViews) {
+        place(g, iOpen / N, 0, 18, (gDeg * Math.PI) / 180, (rDeg * Math.PI) / 180);
+        g.race.racers[0].barrelTimer = rDeg ? J.ROLL_TIME / 2 : 0; g.race.racers[0].barrelCooldown = rDeg ? J.ROLL_COOLDOWN / 2 : 0;
+        jetBasis(track, g.view.player, P, F, U, jf, false);                       // the camera keeps the track's up: steady
+        R.crossVectors(F, U);
+        eye.copy(P).addScaledVector(R, JET_EYE[0]).addScaledVector(U, JET_EYE[1]).addScaledVector(F, -JET_EYE[2]);
+        setCam(eye, look.copy(eye).addScaledVector(F, 50), U, 90);
+        scene.update(g.race, g.view, 0.05); scene.update(g.race, g.view, 0.05);
+        await judge(name);
+      }
+      g.race.racers[0].barrelTimer = 0; g.race.racers[0].barrelCooldown = 0;
+      scene.setFirstPerson?.(false); g.view.hidePlayer = false;
+      // the jet from six directions at both sweep angles, a car beside it for scale
+      const car = garage ? garage.hooks.createShipModel({ vehicleType: 'car', role: 'player', loadout: garage.getLoadout(), quality: 'HIGH', glow: 0xffffff }) : null;
+      place(g, iOpen / N, 0, 30);                                         // high above the deck and its obstacles
+      const m = scene.ships.getMatrix(0);
+      if (car && m) {
+        R.setFromMatrixColumn(m, 0).normalize();
+        car.root.matrixAutoUpdate = false; car.root.matrix.copy(m); car.root.matrix.setPosition(P.setFromMatrixPosition(m).addScaledVector(R, 5)); car.root.matrixWorldNeedsUpdate = true;
+        scene.scene.add(car.root);
+      }
+      for (const sweep of [false, true]) {
+        g.race.racers[0].isOverdrive = sweep;
+        for (let k = 0; k < 40; k++) scene.update(g.race, g.view, 0.05);    // the sweep settles
+        const mm = scene.ships.getMatrix(0);
+        if (!mm) { jFails.push('no jet model'); break; }
+        const c = new Vector3().setFromMatrixPosition(mm).addScaledVector(R.setFromMatrixColumn(mm, 0).normalize(), 2.5);
+        const ax = [new Vector3().setFromMatrixColumn(mm, 0).normalize(), new Vector3().setFromMatrixColumn(mm, 1).normalize(), new Vector3().setFromMatrixColumn(mm, 2).normalize()];
+        const dirs = [['front', ax[2].clone().negate(), ax[1]], ['back', ax[2], ax[1]], ['left', ax[0].clone().negate(), ax[1]], ['right', ax[0], ax[1]], ['top', ax[1], ax[2].clone().negate()], ['below', ax[1].clone().negate(), ax[2].clone().negate()]];
+        for (const [name, d, up] of dirs) { setCam(eye.copy(c).addScaledVector(d, 16), c, up, 45); await judge(`jet ${name}${sweep ? ', swept' : ''}`); }
+      }
+      g.race.racers[0].isOverdrive = false;
+      if (car) { car.root.removeFromParent(); car.dispose(); }
+      endJetGrid();
+    }
+    for (const k of ['sky_net', 'drone_curtain', 'debris_block', 'shutter']) if (!seenKinds.has(k)) jFails.push(`no ${k} on the courses looked at`);
+    scene.update(null, null, 0);
+    const jetsOk = jFails.length === 0;
+    say(`jets: ${jetsOk ? 'ok' : 'FAIL'}  ${jViews} views on ${themeCourses.length} jet courses, emitters off largest share ${jLeakMax.toFixed(4)}, bloom share largest ${jGlowMax.toFixed(4)} (limit ${ART_CHECK.glowBudget}), non-finite ${jNan}; hazard kinds seen ${seenKinds.size} of 4`);
+    for (const f of jFails) say(`  jets: ${f}`);
+    if (!jetsOk) failures++;
     await tick();
   }
 

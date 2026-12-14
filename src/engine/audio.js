@@ -18,6 +18,17 @@ import { createMusic, musicIntensity, MUSIC } from './music.js';
 const A = TUNING.audio;
 const ONE_SHOT_RELEASE = 0.02;    // s an oscillator runs past its envelope before it stops
 const SHOT_ATTACK = 0.005;        // 5 ms attack of every one-shot
+/**
+ * Stage 4 (prompt 8.8): the jet's voice, which replaces the car's engine (and its tyres and scrape) in a jet race: a
+ * turbine whine of two saws 7 cents apart through a band-pass sweeping 900 -> 2600 Hz with speed / 154, a low-passed
+ * noise roar following throttle and Overdrive, a high-passed hiss at 0.25 with the air-brake, and the boundary warning:
+ * a 440 Hz pulse at 3 Hz at -18 dB for as long as the jet is outside the corridor (isScraping).
+ */
+export const JET_AUDIO = Object.freeze({
+  SPEED_REF: 154, SAW_F0: 110, SAW_F_SPEED: 160, DETUNE_CENTS: 7, BP0: 900, BP1: 2600, BP_Q: 3, TURBINE: 0.10, TURBINE_THROTTLE: 0.05,
+  ROAR_F: 420, ROAR: 0.12, ROAR_OVERDRIVE: 1.4, HISS_F: 3800, HISS: 0.25 * 0.4, PULSE_F: 440, PULSE_HZ: 3, PULSE: 0.126,
+  VORTEX_THIRD: 1.25,               // a major third above the boost sound
+});
 
 /**
  * @param {{AudioContext?: Function|null}} [options]  Tests pass a fake constructor; null means "no audio".
@@ -64,7 +75,17 @@ export function createAudio(options = {}) {
     const scrape = noiseVoice('highpass', A.SCRAPE.F);
     const slip = noiseVoice('bandpass', A.SLIPSTREAM.F, A.SLIPSTREAM.Q);
 
+    // Stage 4: the jet's voices, silent outside a jet race (n.jet.levels, apart from the car's six)
+    const JA = JET_AUDIO;
+    const tA = osc('sawtooth', JA.SAW_F0), tB = osc('sawtooth', JA.SAW_F0), tFilter = filter('bandpass', JA.BP0, JA.BP_Q), turbine = gain(0);
+    tB.detune.value = JA.DETUNE_CENTS;
+    tA.connect(tFilter); tB.connect(tFilter); tFilter.connect(turbine); turbine.connect(bus);
+    const roar = noiseVoice('lowpass', JA.ROAR_F), hiss = noiseVoice('highpass', JA.HISS_F);
+    const pOsc = osc('sine', JA.PULSE_F), pGate = gain(0.5), pLfo = osc('square', JA.PULSE_HZ), pDepth = gain(0.5), pulse = gain(0);
+    pLfo.connect(pDepth); pDepth.connect(pGate.gain); pOsc.connect(pGate); pGate.connect(pulse); pulse.connect(bus);   // the gate opens and shuts 3 times a second
+
     n = {
+      jet: { tA, tB, tFilter, levels: { turbine, roar: roar.level, hiss: hiss.level, pulse } },
       master, comp, bus, tunnelFilter, tunnelDelay, fbGain, noiseBuffer,
       eSaw, eSquare, eHigh, eHighMix, eFilter, eTrem, eLfoDepth, whineOsc, wind, tyres, scrape, slip,
       levels: { engine, whine, wind: wind.level, tyres: tyres.level, scrape: scrape.level, slipstream: slip.level },
@@ -79,6 +100,7 @@ export function createAudio(options = {}) {
   function silence() {
     if (!n) return;
     for (const k in n.levels) target(n.levels[k].gain, 0);
+    for (const k in n.jet.levels) target(n.jet.levels[k].gain, 0);
   }
 
   /** An oscillator sweeping f0 -> f1 exponentially, 5 ms attack, linear release to 0 at the end. */
@@ -93,14 +115,16 @@ export function createAudio(options = {}) {
     o.start(t); o.stop(t + dur + ONE_SHOT_RELEASE);
   }
   /** Noise through a filter sweeping f0 -> f1, with the same envelope as tone(). */
-  function burst(type, f0, f1, dur, level, delay = 0) {
+  function burst(type, f0, f1, dur, level, delay = 0, pan = 0) {
     const t = ctx.currentTime + delay, s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain();
     s.buffer = n.noiseBuffer; b.type = type;
     b.frequency.setValueAtTime(f0, t);
     if (f1 !== f0) b.frequency.exponentialRampToValueAtTime(f1, t + dur);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level, t + SHOT_ATTACK); g.gain.linearRampToValueAtTime(0, t + dur);
-    s.connect(b); b.connect(g); g.connect(n.bus);
-    s.onended = () => { s.disconnect(); b.disconnect(); g.disconnect(); };
+    s.connect(b); b.connect(g);
+    const p = pan && ctx.createStereoPanner ? ctx.createStereoPanner() : null;     // Stage 4: a barrel roll's sweep is panned
+    if (p) { p.pan.value = pan; g.connect(p); p.connect(n.bus); } else g.connect(n.bus);
+    s.onended = () => { s.disconnect(); b.disconnect(); g.disconnect(); if (p) p.disconnect(); };
     burstOffset = (burstOffset + 0.37) % (A.NOISE_SECONDS - 1);     // a different stretch of the noise each time
     s.start(t, burstOffset); s.stop(t + dur + ONE_SHOT_RELEASE);
   }
@@ -110,7 +134,14 @@ export function createAudio(options = {}) {
     switch (e.type) {
       case 'countdown_tick': tone('sine', 440, 440, 0.12, 0.3); break;
       case 'go': tone('sine', 880, 880, 0.35, 0.35); break;
-      case 'boost': burst('bandpass', 400, 3000, 0.4, 0.3); tone('sine', 220, 660, 0.3, 0.2); break;
+      case 'boost': {
+        const k = e.detail === 'vortex' ? JET_AUDIO.VORTEX_THIRD : 1;                  // Stage 4: the Vortex burst a third higher
+        burst('bandpass', 400 * k, 3000 * k, 0.4, 0.3); tone('sine', 220 * k, 660 * k, 0.3, 0.2); break;
+      }
+      // Stage 4: the jet's events
+      case 'barrel_roll': if (e.value !== 0) burst('bandpass', 500, 3000, 0.45, 0.3, 0, 0.7 * Math.sign(e.value)); break;
+      case 'ring': tone('sine', 880, 880, 0.09, 0.25); tone('sine', 1320, 1320, 0.09, 0.25, 0.09); break;
+      case 'deflect': tone('sine', 2400, 2400, 0.12, 0.25); break;
       case 'drift_tier':
         if (e.value >= 2) { tone('square', 990, 990, 0.06, 0.2); tone('square', 990, 990, 0.06, 0.2, 0.08); }
         else tone('square', 660, 660, 0.06, 0.2);
@@ -181,8 +212,9 @@ export function createAudio(options = {}) {
     },
 
     /**
-     * Once per rendered frame while a race exists. `player` is the player's RacerState, `info` = { phase, finalLap, paused }.
-     * @param {any} player @param {any} track @param {number} dt @param {{phase: string, finalLap: boolean, paused: boolean}} info
+     * Once per rendered frame while a race exists. `player` is the player's RacerState, `info` = { phase, finalLap, paused },
+     * and in a jet race (Stage 4) jet: true and airBrake (the player's held input).
+     * @param {any} player @param {any} track @param {number} dt @param {{phase: string, finalLap: boolean, paused: boolean, jet?: boolean, airBrake?: boolean}} info
      */
     update(player, track, dt, info) {
       if (!n || !player) return;
@@ -196,12 +228,20 @@ export function createAudio(options = {}) {
       target(n.eLfoDepth.gain, limp ? E.LIMP_TREMOLO_DEPTH / 2 : 0);
       target(n.whineOsc.frequency, (A.WHINE.F0 + A.WHINE.F_SPEED * r) * (player.capacitor < 15 ? 1 - A.WHINE.LOW_DROP : 1));
       target(n.wind.filter.frequency, A.WIND.F0 + A.WIND.F_SPEED * r);
-      const L = n.levels;
-      target(L.engine.gain, quiet ? 0 : E.LEVEL + E.LEVEL_THROTTLE * th);
+      const L = n.levels, jet = !!info.jet;
+      target(L.engine.gain, quiet || jet ? 0 : E.LEVEL + E.LEVEL_THROTTLE * th);
       target(L.whine.gain, quiet || !player.isOverdrive ? 0 : A.WHINE.LEVEL);
       target(L.wind.gain, quiet ? 0 : A.WIND.LEVEL * r * r);
-      target(L.tyres.gain, quiet || player.isAirborne ? 0 : A.TYRES.LEVEL * clamp(Math.abs(player.yawSlip) / A.TYRES.SLIP_REF, 0, 1));
-      target(L.scrape.gain, quiet || !player.isScraping ? 0 : A.SCRAPE.LEVEL);
+      target(L.tyres.gain, quiet || jet || player.isAirborne ? 0 : A.TYRES.LEVEL * clamp(Math.abs(player.yawSlip) / A.TYRES.SLIP_REF, 0, 1));
+      target(L.scrape.gain, quiet || jet || !player.isScraping ? 0 : A.SCRAPE.LEVEL);
+      // the jet's voice (Stage 4)
+      const JA = JET_AUDIO, jl = n.jet.levels, rj = clamp(player.speed / JA.SPEED_REF, 0, 1), fs = JA.SAW_F0 + JA.SAW_F_SPEED * rj;
+      target(n.jet.tA.frequency, fs); target(n.jet.tB.frequency, fs);
+      target(n.jet.tFilter.frequency, JA.BP0 + (JA.BP1 - JA.BP0) * rj);
+      target(jl.turbine.gain, quiet || !jet ? 0 : JA.TURBINE + JA.TURBINE_THROTTLE * th);
+      target(jl.roar.gain, quiet || !jet ? 0 : JA.ROAR * (0.4 + 0.6 * th) * (player.isOverdrive ? JA.ROAR_OVERDRIVE : 1));
+      target(jl.hiss.gain, quiet || !jet || !info.airBrake ? 0 : JA.HISS);
+      target(jl.pulse.gain, quiet || !jet || !player.isScraping ? 0 : JA.PULSE);
       target(L.slipstream.gain, quiet ? 0 : A.SLIPSTREAM.LEVEL * clamp(player.slipstream, 0, 1));
 
       // tunnel acoustics at the player's frame (nearest sample)

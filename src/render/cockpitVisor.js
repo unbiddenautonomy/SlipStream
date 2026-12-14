@@ -1,7 +1,7 @@
 // src/render/cockpitVisor.js — the first-person frame: struts, cowl, a HUD band that lags the car, and the lock marker
 //
-// CAR_VISOR, createCockpitVisor({ camera, scene, layout }) ->
-//   { group, lock, setVisible(on), setLook(def), setReducedMotion(on), update(race, view, dt, target, targetMatrix), dispose() }
+// CAR_VISOR, JET_VISOR, createCockpitVisor({ camera, scene, layout }) ->
+//   { group, lock, setLayout(layout), setVisible(on), setLook(def), setReducedMotion(on), update(race, view, dt, target, targetMatrix), dispose() }
 //
 // `group` hangs on the camera (camera space: x right, y up, -z ahead, metres; nothing closer than 0.35 m to the eye),
 // the lock marker stands in the scene. Every size and position comes from `layout`, so Stage 4 can pass a jet canopy;
@@ -25,6 +25,20 @@ export const CAR_VISOR = Object.freeze({
   canvas: Object.freeze([1024, 200]),
   lag: Object.freeze({ omega: 12.5, gain: 0.0016, max: 0.06, accelMax: 40 }),
   lock: Object.freeze({ size: 0.07 }),                                                                            // fraction of its distance
+});
+
+/** The fighter canopy (Stage 4 prompt 8.3): two canopy rails and a bow frame, the nose's anti-glare panel, a lower band. */
+export const JET_VISOR = Object.freeze({
+  struts: Object.freeze([
+    Object.freeze({ a: Object.freeze([-0.62, -0.42, -0.95]), b: Object.freeze([-0.30, 0.50, -1.45]), t: 0.05 }),   // left canopy rail
+    Object.freeze({ a: Object.freeze([0.62, -0.42, -0.95]), b: Object.freeze([0.30, 0.50, -1.45]), t: 0.05 }),     // right canopy rail
+    Object.freeze({ a: Object.freeze([-0.30, 0.50, -1.45]), b: Object.freeze([0.30, 0.50, -1.45]), t: 0.045 }),    // bow frame
+  ]),
+  cowl: Object.freeze({ center: Object.freeze([0, -0.58, -0.95]), size: Object.freeze([1.5, 0.22, 0.40]) }),
+  band: Object.freeze({ radius: 0.80, halfAngleDeg: 30, height: 0.16, y: -0.34, segments: 32 }),
+  canvas: Object.freeze([1024, 160]),
+  lag: Object.freeze({ omega: 12.5, gain: 0.0016, max: 0.05, accelMax: 40 }),
+  lock: Object.freeze({ size: 0.07 }),
 });
 
 const REDRAW_HZ = 15, LOCK_PAD = 1.32;                 // the marker quad is 1.32 x its nominal size so turning brackets never clip
@@ -92,7 +106,8 @@ void main() {
   return m;
 };
 
-export function createCockpitVisor({ camera, scene, layout = CAR_VISOR }) {
+export function createCockpitVisor({ camera, scene, layout: layout0 = CAR_VISOR }) {
+  let layout = layout0;
   const group = new Group();
   group.name = 'cockpitVisor';
   group.visible = false;
@@ -102,29 +117,34 @@ export function createCockpitVisor({ camera, scene, layout = CAR_VISOR }) {
   const box = new BoxGeometry(1, 1, 1);
   const frameMat = bloomGuard(new MeshStandardMaterial({ color: 0x222222, metalness: 0.7, roughness: 0.5 }));
   const Z = new Vector3(0, 0, 1), A = new Vector3(), B = new Vector3(), q = new Quaternion();
-  for (const s of layout.struts) {
-    A.fromArray(s.a); B.fromArray(s.b);
-    const m = new Mesh(box, frameMat);
-    m.position.copy(A).add(B).multiplyScalar(0.5);
-    const len = B.sub(A).length();
-    m.quaternion.copy(q.setFromUnitVectors(Z, B.normalize()));
-    m.scale.set(s.t, s.t, len);
-    group.add(m);
-  }
-  const cowl = new Mesh(box, frameMat);
-  cowl.position.fromArray(layout.cowl.center); cowl.scale.fromArray(layout.cowl.size);
+  const struts = [], cowl = new Mesh(box, frameMat);
   group.add(cowl);
+  /** Struts and cowl of the current layout (the struts are made again; three small boxes). */
+  function buildFrame() {
+    for (const m of struts) m.removeFromParent();
+    struts.length = 0;
+    for (const s of layout.struts) {
+      A.fromArray(s.a); B.fromArray(s.b);
+      const m = new Mesh(box, frameMat);
+      m.position.copy(A).add(B).multiplyScalar(0.5);
+      const len = B.sub(A).length();
+      m.quaternion.copy(q.setFromUnitVectors(Z, B.normalize()));
+      m.scale.set(s.t, s.t, len);
+      group.add(m); struts.push(m);
+    }
+    cowl.position.fromArray(layout.cowl.center); cowl.scale.fromArray(layout.cowl.size);
+  }
+  buildFrame();
 
   // ---- the HUD band on a spring
   const bandGroup = new Group();
   bandGroup.position.set(0, 0, 0);
   group.add(bandGroup);
-  const R = layout.band.radius;
-  const backGeo = bandGeometry(R + 0.01, layout.band), hudGeo = bandGeometry(R, layout.band);
+  let backGeo = bandGeometry(layout.band.radius + 0.01, layout.band), hudGeo = bandGeometry(layout.band.radius, layout.band);
   const backMat = backMaterial();
   const back = new Mesh(backGeo, backMat);
   back.position.y = layout.band.y; back.renderOrder = RENDER_ORDER.visorBack; back.frustumCulled = false;
-  const [CW, CH] = layout.canvas;
+  let [CW, CH] = layout.canvas;
   const canvas = document.createElement('canvas');
   canvas.width = CW; canvas.height = CH;
   const ctx = canvas.getContext('2d');
@@ -211,6 +231,21 @@ export function createCockpitVisor({ camera, scene, layout = CAR_VISOR }) {
   return {
     group,
     lock,
+    /** Switch to another layout (CAR_VISOR, JET_VISOR): the struts, cowl, band and canvas follow; nothing else is made again. */
+    setLayout(next) {
+      if (!next || next === layout) return;
+      layout = next;
+      buildFrame();
+      backGeo.dispose(); hudGeo.dispose();
+      backGeo = bandGeometry(layout.band.radius + 0.01, layout.band); hudGeo = bandGeometry(layout.band.radius, layout.band);
+      back.geometry = backGeo; hud.geometry = hudGeo;
+      back.position.y = layout.band.y; hud.position.y = layout.band.y;
+      [CW, CH] = layout.canvas;
+      if (canvas.width !== CW || canvas.height !== CH) { tex.dispose(); canvas.width = CW; canvas.height = CH; }
+      lockMat.uniforms.uSize.value = layout.lock.size * LOCK_PAD;
+      resetLag(); sinceDraw = Infinity; sig.fill(NaN);
+    },
+    get layout() { return layout; },
     setVisible(on) {
       visible = !!on;
       group.visible = visible;

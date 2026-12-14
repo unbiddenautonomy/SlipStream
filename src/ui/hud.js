@@ -8,7 +8,13 @@
 // DOM over the canvas, styled in ui.css, system fonts, no images. DOM writes happen only when a displayed text, width or
 // class changes; the speed readout updates at most 10 times a second. Reads RacerState, TrackDef and RaceEvent only.
 // Everything in the table of 06 section 6.5. BEST is the better of this race's best lap and the stored record.
+// Stage 4 (prompt 8.7), shown only in a jet race: the altitude bar (CHASE view; the ladder has it in first person), the
+// boundary warning (after 0.15 s outside the corridor, on the side crossed), the roll indicator in place of the drift
+// readout (ready, cooling, unavailable; VORTEX during the burst), the ring counter of the lap, the jet's keys in the pause
+// menu, and the toasts ring, deflect and wreck:corridor.
 import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
+import { TUNING } from '../engine/tuning.js';
+import { JE } from '../engine/jetElements.js';
 
 const TOAST_TIME = 1.2;        // s
 const TOAST_MAX = 3;
@@ -20,6 +26,25 @@ const MAP_SIZE = 180, MAP_PAD = 10;
 const MISSILE_WARN = 150;                       // m: the seeker warning
 const SEEKER_LOCK = 320, BOLT_REACH = 140, BOLT_ACROSS = 1.5;   // reticle states (06 section 6.5)
 const nowS = () => performance.now() / 1000;
+const J = TUNING.jet;
+const BOUNDARY_SHOW = 0.15;                    // s outside the corridor before the warning shows (a brush does not flicker)
+/** The pause menu's items: Resume, Restart, Quit, and in a jet race the four jet settings (prompt 8.9) with their state. */
+export const PAUSE_ITEMS = Object.freeze([['Resume', 'resume'], ['Restart', 'restart'], ['Quit to Studio', 'quit']]);
+export function pauseItems(jet, settings = {}) {
+  if (!jet) return PAUSE_ITEMS;
+  const on = (v) => (v ? 'ON' : 'OFF');
+  return [...PAUSE_ITEMS,
+    [`Flight assist: ${on(settings.flightAssist !== false)} (next race)`, 'flightAssist'],
+    [`Invert pitch: ${on(settings.invertPitch === true)}`, 'invertPitch'],
+    [`Double-tap roll: ${on(settings.doubleTapRoll !== false)}`, 'doubleTapRoll'],
+    [`Roll camera: ${settings.rollCamera === 'spin' ? 'SPIN' : 'STEADY'}`, 'rollCamera']];
+}
+
+/** The jet's keys for the pause menu's controls card. */
+export const JET_KEYS = Object.freeze([
+  ['A / D', 'bank and turn'], ['S / W', 'climb / dive'], ['Shift / Space', 'air-brake'], ['Z / X, double tap A / D', 'barrel roll'],
+  ['E', 'Overdrive (wings sweep)'], ['F / R', 'fire / absorb'], ['C', 'camera'],
+]);
 
 /** m:ss.mmm */
 export function formatTime(s) {
@@ -42,7 +67,9 @@ const TOASTS = {
   hit: () => 'HIT',
   shield_block: () => 'BLOCKED',
   limp_enter: () => 'SYSTEM LIMP',
-  wreck: () => 'WRECKED',
+  wreck: (e) => (e.detail === 'corridor' ? 'OUT OF BOUNDS' : 'WRECKED'),
+  ring: () => `+${JE.RING_CHARGE} %`,
+  deflect: () => 'DEFLECTED',
   lap: (e) => formatTime(e.value),
   weapon_pickup: (e) => e.detail.replace(/_/g, ' '),
   projectile_block: () => 'SHOT BLOCKED',
@@ -97,6 +124,11 @@ export function createHud(root, handlers = {}) {
   for (const t of DRIFT_TIERS) { const m = el('div', 'mark', driftBar.b); m.style.left = `${(100 * t) / DRIFT_MAX}%`; }
   const pips = el('div', 'pips', bl);
   const pip1 = el('span', 'pip', pips), pip2 = el('span', 'pip', pips);
+  // Stage 4: the roll indicator takes the drift readout's place in a jet race
+  const rollRow = el('div', 'roll hidden', bl);
+  const rollDial = el('span', 'roll-dial', rollRow), rollText = el('span', 'roll-text', rollRow, 'ROLL');
+  const ringsEl = el('div', 'rings hidden', bl, '');
+  const driftParts = [driftLabel, driftBar.b, pips];
   // bottom right: weapon slot (Combat mode, slice 9) and slipstream
   const br = el('div', 'hud-br');
   const weaponEl = el('div', 'weapon hidden', br, '');
@@ -112,6 +144,11 @@ export function createHud(root, handlers = {}) {
   el('div', 'label', revWrap, 'LAUNCH');
   const toastBox = el('div', 'toasts', centre);
   const reticle = el('div', 'reticle hidden', hud);
+  // Stage 4: the altitude bar (left edge) and the boundary warning
+  const altEl = el('div', 'alt hidden', hud);
+  const altCeil = el('div', 'alt-ceil', altEl), altFloor = el('div', 'alt-floor', altEl), altCaret = el('div', 'alt-caret', altEl);
+  const altVal = el('div', 'alt-val', altEl, '0');
+  const edgeEl = el('div', 'edge hidden', hud), edgeText = el('div', 'edge-text', edgeEl, 'LEAVING CORRIDOR');
   const missileEl = el('div', 'missile hidden', hud, 'MISSILE');
   // debug overlay
   const debugEl = el('div', 'debug hidden', root);
@@ -123,6 +160,7 @@ export function createHud(root, handlers = {}) {
   const resultsEl = el('div', 'menu results hidden', root);
 
   let lastSpeedAt = -1, countUntil = 0, lastLap = -1, toasts = [];
+  let jetShown = false, outsideSince = -1, vortexUntil = 0, ringsLap = 0, ringsLapOf = -1;   // Stage 4
   const shown = new Set();
 
   // ---------------------------------------------------------------------------------------------- minimap
@@ -236,6 +274,7 @@ export function createHud(root, handlers = {}) {
       setClass(reticle, 'brackets', me.heldWeapon === 'SEEKER_MISSILE' && lock);
       setClass(reticle, 'solid', me.heldWeapon === 'PLASMA_BOLT' && line);
     }
+    updateJet(race, view, me, fp, t);
     drawMap(race, view);
     ageToasts();
     if (shown.has('debug') && t >= debugNext) { debugNext = t + 1 / DEBUG_HZ; writeDebug(race); }
@@ -262,7 +301,50 @@ export function createHud(root, handlers = {}) {
   }
 
   // ---------------------------------------------------------------------------------------------- events
+  /** The jet race's readouts; in a car race they stay hidden and the drift readout stays. */
+  function updateJet(race, view, me, fp, t) {
+    const jet = !!race.jetRace && !!(view && view.corridor);
+    if (jet !== jetShown) {
+      jetShown = jet;
+      for (const n of driftParts) setClass(n, 'hidden', jet);
+      setClass(rollRow, 'hidden', !jet); setClass(ringsEl, 'hidden', !jet);
+      if (!jet) { setClass(altEl, 'hidden', true); setClass(edgeEl, 'hidden', true); }
+    }
+    if (!jet) return;
+    const tk = view.corridor, p = view.player || me, i = Math.floor(p.t * tk.N) % tk.N, xs = tk.jet.xs[i], yh = tk.jet.yh[i];
+    // altitude bar, CHASE only: 0 to the hard ceiling
+    setClass(altEl, 'hidden', fp);
+    if (!fp) {
+      const pc = (v) => Math.max(0, Math.min(1, v / J.HARD_UP));
+      const mm = memo(altCaret), bottom = `${Math.round(pc(p.y) * 1000) / 10}%`;
+      if (mm.b !== bottom) { mm.b = bottom; altCaret.style.bottom = bottom; }
+      const mc = memo(altCeil), cb = `${Math.round(pc(yh) * 1000) / 10}%`;
+      if (mc.b !== cb) { mc.b = cb; altCeil.style.bottom = cb; }
+      const mf = memo(altFloor), fb = `${Math.round(pc(J.Y_MIN) * 1000) / 10}%`;
+      if (mf.b !== fb) { mf.b = fb; altFloor.style.bottom = fb; }
+      setClass(altCeil, 'near', yh - p.y < 4); setClass(altFloor, 'near', p.y - J.Y_MIN < 4);
+      setText(altVal, String(Math.round(p.y)));
+    }
+    // boundary warning: on the side crossed, after BOUNDARY_SHOW s outside, for as long as it is
+    const side = p.x > xs ? 'right' : p.x < -xs ? 'left' : p.y > yh ? 'top' : p.y < J.Y_MIN ? 'bottom' : '';
+    if (side && !(me.respawnTimer > 0)) { if (outsideSince < 0) outsideSince = race.time; } else outsideSince = -1;
+    const warn = outsideSince >= 0 && race.time - outsideSince >= BOUNDARY_SHOW;
+    setClass(edgeEl, 'hidden', !warn);
+    for (const sd of ['left', 'right', 'top', 'bottom']) setClass(edgeEl, sd, warn && side === sd);
+    // roll indicator: ready, cooling down (an arc over the cooldown), unavailable; VORTEX +22 % during the burst
+    const able = !me.isLimpMode && me.capacitor > J.ROLL_COST, cooling = me.barrelCooldown > 0;
+    setClass(rollRow, 'off', !able); setClass(rollRow, 'cooling', able && cooling); setClass(rollRow, 'ready', able && !cooling);
+    const f = cooling ? 1 - Math.min(1, me.barrelCooldown / J.ROLL_COOLDOWN) : 1, mr = memo(rollDial), deg = `${Math.round(f * 36) * 10}deg`;
+    if (mr.d !== deg) { mr.d = deg; rollDial.style.setProperty('--roll', deg); }
+    setText(rollText, t < vortexUntil ? `VORTEX +${Math.round(J.VORTEX.power * 100)} %` : !able ? 'ROLL —' : cooling ? 'ROLL' : 'ROLL READY');
+    // rings of this lap
+    if (me.lap !== ringsLapOf) { ringsLapOf = me.lap; ringsLap = 0; }
+    setText(ringsEl, `rings ${ringsLap} / ${race.jetElements ? race.jetElements.rings.length : 0}`);
+  }
+
   function onEvent(e) {
+    if (e.racerId === 0 && e.type === 'ring') ringsLap++;
+    if (e.racerId === 0 && e.type === 'boost' && e.detail === 'vortex') vortexUntil = nowS() + J.VORTEX.time;
     if (e.type === 'countdown_tick') { setText(countEl, String(e.value)); countUntil = 0; return; }
     if (e.type === 'go') { setText(countEl, 'GO'); countUntil = nowS() + 0.8; return; }
     toast(toastFor(e));
@@ -278,7 +360,6 @@ export function createHud(root, handlers = {}) {
       b.addEventListener('click', () => { if (handlers.onMenu) handlers.onMenu(menuName, key); });
     });
   }
-  const PAUSE_ITEMS = [['Resume', 'resume'], ['Restart', 'restart'], ['Quit to Studio', 'quit']];
   const RESULT_ITEMS = [['Restart (R)', 'restart'], ['Studio (Enter)', 'studio']];
 
   function renderResults(data) {
@@ -304,8 +385,15 @@ export function createHud(root, handlers = {}) {
 
   function show(name, data = {}) {
     shown.add(name);
-    if (name === 'race') { hud.classList.remove('hidden'); lastLap = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
-    else if (name === 'pause') { menu(pauseEl, 'PAUSED', PAUSE_ITEMS, data.index || 0, 'pause'); pauseEl.classList.remove('hidden'); }
+    if (name === 'race') { hud.classList.remove('hidden'); lastLap = -1; ringsLapOf = -1; vortexUntil = 0; outsideSince = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
+    else if (name === 'pause') {
+      menu(pauseEl, 'PAUSED', pauseItems(!!data.jet, data.settings), data.index || 0, 'pause');
+      if (data.jet) {                                   // Stage 4: the jet's keys
+        const card = el('div', 'menu-keys', pauseEl);
+        for (const [k, what] of JET_KEYS) { const r = el('div', 'key-row', card); el('span', 'key', r, k); el('span', 'what', r, what); }
+      }
+      pauseEl.classList.remove('hidden');
+    }
     else if (name === 'results') { renderResults(data); resultsEl.classList.remove('hidden'); }
     else if (name === 'debug') { debugEl.classList.remove('hidden'); debugNext = 0; }
     else if (parts[name]) partVisible(name, true);

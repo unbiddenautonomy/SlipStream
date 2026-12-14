@@ -59,3 +59,32 @@ test('targeting: out is the record passed in', () => {
   assert.equal(pickTarget([me, racer(1, 0.1)], me, L, out), out);
   assert.equal(out.id, 1);
 });
+
+// Stage 4: in a jet race the marker is the engine's own aim (jetAim), read from the public state.
+test('targeting: in a jet race the seeker and bolt marks agree with jetAim at every step of a race', async () => {
+  const { createRaceConfig, createInputState, createJetSpec } = await import('../../src/contracts.js');
+  const { buildCourse, getJetRecipe } = await import('../../src/tracks/jetCourses.js');
+  const { createRace } = await import('../../src/engine/race.js');
+  const { jetAim } = await import('../../src/engine/combat.js');
+  const { TUNING } = await import('../../src/engine/tuning.js');
+  const J = TUNING.jet;
+  const track = buildCourse(getJetRecipe('jet-cyber_grid-pro-01'));
+  const race = createRace(track, createRaceConfig({ mode: 'combat', laps: 2, aiCount: 7, aiSkill: 0.7, raceSeed: 5, ghostEnabled: false, playerSpec: createJetSpec() }), { playerAutopilot: true });
+  const input = createInputState(), out = { id: -1, distance: 0, kind: 0 };
+  let locks = 0, aims = 0, steps = 0;
+  for (let k = 0; k < 6000; k++) {
+    race.step(input); race.drainEvents(() => {});
+    const me = race.racers[0];
+    if (me.respawnTimer > 0 || me.speed < 1) continue;
+    steps++;
+    const held = me.heldWeapon;
+    me.heldWeapon = 'SEEKER_MISSILE';
+    const s = pickTarget(race.racers, me, track.length, out, true).id, e = jetAim(race, 0, J.SEEKER_RANGE, Math.cos(J.SEEKER_CONE));
+    assert.equal(s, e, `seeker at step ${k}`); if (e >= 0) locks++;
+    me.heldWeapon = 'PLASMA_BOLT';
+    const b = pickTarget(race.racers, me, track.length, out, true).id, eb = jetAim(race, 0, J.AIM_RANGE, Math.cos(J.AIM_CONE));
+    assert.equal(b, eb, `bolt at step ${k}`); if (eb >= 0) aims++;
+    me.heldWeapon = held;
+  }
+  assert.ok(steps > 5000 && locks > 50, `${locks} seeker locks and ${aims} bolt aims in ${steps} steps`);
+});

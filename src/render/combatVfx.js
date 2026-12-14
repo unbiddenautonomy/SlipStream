@@ -17,13 +17,14 @@ import {
 import { FIXED_DT, RACE_EVENTS as EV, createTrackFrame } from '../contracts.js';
 import { mulberry32 } from '../engine/prng.js';
 import { contactOffset } from './roadProfile.js';
+import { jetToWorld } from '../engine/jetPhysics.js';
 import { GLOW, RENDER_ORDER, glowColor, bloomGuard } from './glow.js';
 
 export const VFX = Object.freeze({
   pool: 24, lightCount: 4, light: Object.freeze({ intensity: 40, distance: 20, decay: 2 }),
   ribbons: 8, ribbonPoints: 24, ribbonWidth: 0.35, ribbonStep: 0.6, ribbonFade: 0.4,
   sparks: 256, sparkGravity: 12, sparkSpeed: Object.freeze([4, 14]), sparkConeDeg: 70, sparkInherit: 0.6, sparkLife: Object.freeze([0.35, 0.6]),
-  rings: 12, ringTime: 0.35, domes: 8,
+  rings: 12, ringTime: 0.35, deflectTime: 0.2, domes: 8,
   streakNear: 2, streakFar: 60, streakRadius: Object.freeze([2.5, 9]), streakV0: 55, streakV1: 110,
   emitRange: 400, driftColors: Object.freeze([0x4da6ff, 0xffa028]),
   eyeFade: Object.freeze([1.5, 6]),                   // m: bolts and seekers this close to the eye shrink and dim (Opus addition)
@@ -212,6 +213,7 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
   const ringMat = glowMat(0xffffff, 1, { transparent: true, blending: AdditiveBlending, side: DoubleSide });
   const rings = mk(new RingGeometry(0.85, 1.0, 32).rotateX(-Math.PI / 2), ringMat, NR, RENDER_ORDER.effect, true);
   const rp = new Float32Array(NR * 3), rb = new Float32Array(NR * 9), rEnd = new Float32Array(NR), rAge = new Float32Array(NR).fill(1e9), rh = new Float32Array(NR * 3);
+  const rDur = new Float32Array(NR).fill(VFX.ringTime);              // Stage 4: a deflection's ring is shorter
   let ringCursor = 0;
 
   // ---- aegis domes
@@ -266,16 +268,17 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
     }
   }
 
-  function ring(t, x, end, hex) {
+  /** A shock ring at (t, x) on the deck, or at plain-frame height y in a jet race (y not NaN); level and duration optional. */
+  function ring(t, x, end, hex, y = NaN, level = 1, dur = VFX.ringTime) {
     const i = ringCursor; ringCursor = (ringCursor + 1) % NR;
-    track.getFrameAt(t, fr);
-    track.trackToWorld(t, x, contactOffset(track, prep, t, x, 0.9) + 0.05, P);
+    if (y === y) jetToWorld(track, t, x, y, P, fr);
+    else { track.getFrameAt(t, fr); track.trackToWorld(t, x, contactOffset(track, prep, t, x, 0.9) + 0.05, P); }
     rp[i * 3] = P.x; rp[i * 3 + 1] = P.y; rp[i * 3 + 2] = P.z;
     const B = fr.binormal, N = fr.normal, T = fr.tangent;
     rb[i * 9] = B.x; rb[i * 9 + 1] = B.y; rb[i * 9 + 2] = B.z; rb[i * 9 + 3] = N.x; rb[i * 9 + 4] = N.y; rb[i * 9 + 5] = N.z;
     rb[i * 9 + 6] = -T.x; rb[i * 9 + 7] = -T.y; rb[i * 9 + 8] = -T.z;
-    rEnd[i] = end; rAge[i] = 0;
-    glowColor(hex, 1, col); rh[i * 3] = col.r; rh[i * 3 + 1] = col.g; rh[i * 3 + 2] = col.b;
+    rEnd[i] = end; rAge[i] = 0; rDur[i] = dur;
+    glowColor(hex, level, col); rh[i * 3] = col.r; rh[i * 3 + 1] = col.g; rh[i * 3 + 2] = col.b;
   }
 
   // ---- emitters at a car: a point in the model's local frame, a direction along one of its axes
@@ -303,13 +306,14 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
     if (id < 0 || id >= racers.length) return;
     const r = racers[id];
     if (!inRange(r, player)) return;
+    const y = race && race.jetRace ? r.y : NaN;               // Stage 4: rings at the jet's height, not on the deck
     switch (e.type) {
       case EV.WEAPON_FIRE:
         if (e.detail === 'PLASMA_BOLT' || e.detail === 'SEEKER_MISSILE') sparksAt(id, r, 0, 0.3, -2.1, 1, 1, 6, palette.weaponPad);
         break;
       case EV.HIT:
         sparksAt(id, r, 0, 0.4, 0, 1, 1, 24, palette.hazardGlow);
-        if (e.detail === 'SHOCK_MINE') ring(r.t, r.x, 14, palette.weaponPad); else ring(r.t, r.x, 9, palette.hazardGlow);
+        if (e.detail === 'SHOCK_MINE') ring(r.t, r.x, 14, palette.weaponPad, y); else ring(r.t, r.x, 9, palette.hazardGlow, y);
         break;
       case EV.SHIELD_BLOCK:
         if (id < VFX.domes) domeFlash[id] = 1;
@@ -317,7 +321,7 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
         break;
       case EV.WRECK:
         sparksAt(id, r, 0, 0.4, 0, 1, 1, 40, palette.hazardGlow);
-        if (e.detail !== 'gap' && e.detail !== 'abyss') ring(r.t, r.x, 9, palette.hazardGlow);
+        if (e.detail !== 'gap' && e.detail !== 'abyss') ring(r.t, r.x, 9, palette.hazardGlow, y);
         break;
       case EV.WALL_SCRAPE: {
         const side = r.x >= 0 ? 1 : -1;
@@ -336,7 +340,8 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
         if (e.value >= 1) sparksAt(id, r, 0, 0.26, 2.1, 2, 1, 10, VFX.driftColors[Math.min(e.value, 2) - 1]);
         break;
       case EV.LIMP_ENTER: sparksAt(id, r, 0, 0.4, 0, 1, 1, 16, palette.hazardGlow); break;
-      case EV.RESPAWN: ring(r.t, r.x, 6, palette.rail); break;
+      case EV.RESPAWN: ring(r.t, r.x, 6, palette.rail, y); break;
+      case EV.DEFLECT: ring(r.t, r.x, 3, palette.weaponPad, y, GLOW.seeker / 2, VFX.deflectTime); break;   // a roll turned a shot away
       default: break;
     }
   }
@@ -386,8 +391,8 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
         slot.speed[i] = (p.s - slot.seenS[i]) / dtR; slot.age[i] += dtR; slot.seenS[i] = p.s; slot.seenTime[i] = now;
       }
       const sDraw = p.s - (1 - alpha) * slot.speed[i] * FIXED_DT, t = wrap01(sDraw / L);
-      track.getFrameAt(t, fr);
-      track.trackToWorld(t, p.x, HEIGHT[k], P);
+      if (r.jetRace) jetToWorld(track, t, p.x, p.y, P, fr);     // Stage 4: a shot or a mine at its own height
+      else { track.getFrameAt(t, fr); track.trackToWorld(t, p.x, HEIGHT[k], P); }
       const B = fr.binormal, N = fr.normal, T = fr.tangent;
       // a shot right at the eye (one's own, just fired in first person) shrinks and dims instead of filling the screen
       const ce = camera.matrixWorld.elements, eye = Math.hypot(P.x - ce[12], P.y - ce[13], P.z - ce[14]);
@@ -471,9 +476,9 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
     let nr = 0;
     const ra = rings.instanceColor.array;
     for (let i = 0; i < NR; i++) {
-      if (rAge[i] >= VFX.ringTime) continue;
+      if (rAge[i] >= rDur[i]) continue;
       rAge[i] += dt;
-      const u = Math.min(1, rAge[i] / VFX.ringTime), rad = 1 + (rEnd[i] - 1) * u, b = i * 9, o = i * 3;
+      const u = Math.min(1, rAge[i] / rDur[i]), rad = 1 + (rEnd[i] - 1) * u, b = i * 9, o = i * 3;
       m.set(rb[b] * rad, rb[b + 3], rb[b + 6] * rad, rp[o], rb[b + 1] * rad, rb[b + 4], rb[b + 7] * rad, rp[o + 1], rb[b + 2] * rad, rb[b + 5], rb[b + 8] * rad, rp[o + 2], 0, 0, 0, 1);
       rings.setMatrixAt(nr, m);
       const lv = GLOW.shockRing * (1 - u);

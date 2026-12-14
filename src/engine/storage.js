@@ -55,12 +55,17 @@ export const storage = createStorage();
 export const DEFAULT_SETTINGS = Object.freeze({
   v: 1, cameraMode: 'CHASE', muted: false, volume: 0.8, music: true, musicVolume: 0.6, reducedMotion: false, ghost: true,
   mode: 'speed', laps: 3, aiCount: 7, aiSkill: 0.6, lastRecipeId: 'cyber_grid-novice-01', raceCounter: 0,
+  // Stage 4: the vehicle class and the four jet settings (prompt 8.9)
+  vehicle: 'car', flightAssist: true, invertPitch: false, doubleTapRoll: true, rollCamera: 'steady',
 });
+/** Settings whose value is one of a few words: anything else is the default. */
+const SETTING_WORDS = Object.freeze({ vehicle: Object.freeze(['car', 'jet']), rollCamera: Object.freeze(['steady', 'spin']) });
 
 /** Settings with every missing or mistyped field at its default. */
 export function loadSettings(st = storage) {
   const s = st.get(STORAGE_KEYS.settings, null), out = { ...DEFAULT_SETTINGS };
   if (s) for (const k of Object.keys(DEFAULT_SETTINGS)) if (typeof s[k] === typeof DEFAULT_SETTINGS[k]) out[k] = s[k];
+  for (const [k, words] of Object.entries(SETTING_WORDS)) if (!words.includes(out[k])) out[k] = DEFAULT_SETTINGS[k];
   return out;
 }
 export function saveSettings(settings, st = storage) { return st.set(STORAGE_KEYS.settings, { ...settings, v: 1 }); }
