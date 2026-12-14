@@ -339,6 +339,8 @@ main.js ── createMetaGame({ storage, today, officialKey }) ──► src/met
 | `src/ui/awardView.js` | The award on the results screen (lines, total, balance, the medal row) and the medal and credit marks the screens share. |
 | `src/ui/hud.js` | `setMedals(times)`: the next medal time under the lap timer in a standard race and a line on a better lap; the award on the results screen. |
 | `src/ui/trackStudio.js` | `deps.meta`: the credits, the medal held per track, the medal times of the selected track, the locked Jet-Extreme tiers with their price and Unlock, Reset progress with a typed confirmation, the newer-save and memory-only lines. |
+| `src/ui/metaScreens.js` | `createCupsScreen` (the 4 × 4 grid of cups, start with mode and vehicle, Continue and Abandon) and `createDailyCard` (the day's facts, the three bounties with ticks, the ×3 and streak lines, the earlier-date message). |
+| `src/main.js` | The race kinds `single`, `testDrive`, `cup`, `daily`, `challenge`. A cup, daily or challenge race takes its options from `state.raceSpec` (only `autopilot` of the URL's developer parameters applies). `raceConfigFor` takes `raceOpts.rivalSeed`: a cup's rivals keep their cars through its four races. After a cup race the results offer Next race (or Cups after the fourth), never a restart of a booked race. The daily track is built once per day key; a race begins for the day of the card on screen, and a card of another day is redrawn instead. |
 | `src/garage/garageUi.js` | `shop`: a price in place of the fit on a card the player does not own (one click asks, the second buys and fits), the credits, the Sandbox switch. |
 
 #### The stored progression

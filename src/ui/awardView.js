@@ -9,6 +9,8 @@
 //
 // Plain DOM over the canvas, styled in ui.css. Colour is never the only signal: every disc carries its name.
 import { formatTime } from './hud.js';
+import { DIFFICULTY_TIERS } from '../contracts.js';
+import { getCup, CUP, TROPHY_IDS } from '../meta/cups.js';
 
 export const MEDAL_NAMES = Object.freeze(['Bronze', 'Silver', 'Gold', 'Ace']);
 const MEDAL_CLASSES = ['bronze', 'silver', 'gold', 'ace'];
@@ -22,6 +24,17 @@ export const awardLabel = (id) => AWARD_LABELS[id] || id;
 /** Lines the Daily Challenge's ×3 multiplies: the place and the bonuses, never the medals. */
 const multiplied = (id) => !id.startsWith('medal_');
 const COUNT_UP = 0.5;                       // s
+const TROPHY_NAMES = ['Gold', 'Silver', 'Bronze'];
+const themeLabel = (id) => id.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+/** "Cyber Grid Pro Cup" */
+export const cupName = (cup) => `${themeLabel(cup.themeId)} ${DIFFICULTY_TIERS[cup.tier]} Cup`;
+/** A small cup shape in muted metal and the trophy's name. k: an index into TROPHY_IDS (0 gold, 1 silver, 2 bronze). */
+export function trophyMark(parent, k, withName = true) {
+  const w = el('span', 'trophy-mark', parent);
+  el('span', `trophy-cup ${TROPHY_IDS[k]}`, w);
+  if (withName) el('span', 'medal-name', w, `${TROPHY_NAMES[k]} trophy`);
+  return w;
+}
 const NOT_OFFICIAL = 'Medals are kept on the 150 catalog tracks';
 
 /** A whole number of credits with thin thousands separators. */
@@ -109,5 +122,61 @@ export function renderAward(parent, summary, { credits = 0, animate = true } = {
     } else el('div', 'award-note', box, NOT_OFFICIAL);
   }
   countUp(counts, animate);
+  return box;
+}
+
+/**
+ * The cup part of the results screen (prompt 8.3): the standings (place, racer, points, wins, this race's points),
+ * "Race n of 4"; after the fourth race the trophy, the prize, the champion bonus and the difficulty it opens.
+ * @param {{cupId, race, done, standings, place, trophy, prize, champion}} cup   metaGame.lastSummary().cup
+ * @param {object[]} results  the race's RaceResults
+ * @param {{opens?: number}} info  opens: the difficulty whose cups this result opened, or -1
+ */
+export function renderCupSummary(parent, cup, results, { opens = -1 } = {}) {
+  const def = getCup(cup.cupId);
+  if (!def) return null;
+  const box = el('div', 'cup-summary', parent);
+  el('div', 'cup-head', box, `${cupName(def)} · ${cup.done ? 'Final standings' : `Race ${cup.race} of ${CUP.RACES}`}`);
+  const now = new Map((results || []).map((r) => [r.racerId, r.finished && r.rank >= 1 ? CUP.POINTS[r.rank - 1] || 0 : 0]));
+  const table = el('table', 'results-table cup-table', box);
+  const head = el('tr', '', table);
+  for (const h of ['#', '', 'PTS', 'WINS', 'THIS RACE']) el('th', '', head, h);
+  for (const r of cup.standings) {
+    const row = el('tr', r.racerId === 0 ? 'me' : '', table);
+    el('td', '', row, String(r.place));
+    el('td', '', row, r.racerId === 0 ? 'YOU' : `RIVAL ${r.racerId}`);
+    el('td', '', row, String(r.points));
+    el('td', '', row, String(r.wins));
+    el('td', '', row, '+' + (now.get(r.racerId) || 0));
+  }
+  if (cup.done) {
+    const res = el('div', 'cup-result', box);
+    if (cup.trophy >= 0) trophyMark(res, cup.trophy); else el('span', '', res, `Place ${cup.place}: no trophy`);
+    if (cup.prize > 0) el('span', 'award-credits', res, `Prize +${cup.prize.toLocaleString('en-US')}`);
+    if (cup.champion >= 0) el('div', 'award-note', box, `${DIFFICULTY_TIERS[cup.champion]} champion: gold in all four ${DIFFICULTY_TIERS[cup.champion]} cups (bonus included in the prize)`);
+    if (opens >= 0) el('div', 'award-note', box, `${DIFFICULTY_TIERS[opens]} cups are open`);
+  }
+  return box;
+}
+
+/**
+ * The daily part of the results screen (prompt 8.3): the three bounties, each marked earned in this run, earlier today
+ * or not yet; the streak and its bonus.
+ * @param {{bounties: boolean[], streak: number, streakCredits: number, firstOfDay: boolean}} daily  lastSummary().daily
+ * @param {{texts: string[], held: boolean[]}} info  the bounties' lines and the day's ticks after this run
+ */
+export function renderDailySummary(parent, daily, { texts = [], held = [] } = {}) {
+  const box = el('div', 'daily-summary', parent);
+  el('div', 'cup-head', box, `Daily Challenge · ${daily.dayKey}`);
+  const list = el('ul', 'daily-bounties', box);
+  texts.forEach((t, k) => {
+    const now = daily.bounties[k] === true, before = !now && held[k] === true;
+    const li = el('li', now || before ? 'done' : '', list);
+    el('span', 'tick', li, now || before ? '✓' : '');
+    el('span', '', li, t);
+    el('span', 'award-x3', li, now ? 'this run' : before ? 'earlier today' : '');
+  });
+  if (daily.firstOfDay) el('div', 'award-note', box, `Streak ${daily.streak}: +${creditsText(daily.streakCredits)}`);
+  else el('div', 'award-note', box, `Streak ${daily.streak}`);
   return box;
 }

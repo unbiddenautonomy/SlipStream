@@ -19,7 +19,7 @@ import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
 import { JE } from '../engine/jetElements.js';
 import { medalFor } from '../meta/progression.js';
-import { renderAward, MEDAL_NAMES } from './awardView.js';
+import { renderAward, renderCupSummary, renderDailySummary, MEDAL_NAMES } from './awardView.js';
 
 const TOAST_TIME = 1.2;        // s
 const TOAST_MAX = 3;
@@ -43,6 +43,14 @@ export function pauseItems(jet, settings = {}) {
     [`Invert pitch: ${on(settings.invertPitch === true)}`, 'invertPitch'],
     [`Double-tap roll: ${on(settings.doubleTapRoll !== false)}`, 'doubleTapRoll'],
     [`Roll camera: ${settings.rollCamera === 'spin' ? 'SPIN' : 'STEADY'}`, 'rollCamera']];
+}
+
+/** The results screen's items. A cup race goes on to the next race, never restarts a booked race (Stage 5). */
+export const RESULT_ITEMS = Object.freeze([['Restart (R)', 'restart'], ['Studio (Enter)', 'studio']]);
+export function resultItems(summary) {
+  const cup = summary && summary.cup;
+  if (!cup) return RESULT_ITEMS;
+  return cup.done ? [['Cups (Enter)', 'cups'], ['Studio', 'studio']] : [['Next race (Enter)', 'next'], ['Cups', 'cups']];
 }
 
 /** The jet's keys for the pause menu's controls card. */
@@ -375,7 +383,6 @@ export function createHud(root, handlers = {}) {
       b.addEventListener('click', () => { if (handlers.onMenu) handlers.onMenu(menuName, key); });
     });
   }
-  const RESULT_ITEMS = [['Restart (R)', 'restart'], ['Studio (Enter)', 'studio']];
 
   function renderResults(data) {
     resultsEl.textContent = '';
@@ -391,10 +398,12 @@ export function createHud(root, handlers = {}) {
       el('td', '', rowEl, formatTime(r.bestLapTime));
     }
     // Stage 5: the award; it counts up only the first time this summary is shown (a menu move redraws the screen)
+    if (data.summary && data.summary.cup) renderCupSummary(resultsEl, data.summary.cup, data.results, data.cupInfo || {});
+    if (data.summary && data.summary.daily) renderDailySummary(resultsEl, data.summary.daily, data.dailyInfo || {});
     renderAward(resultsEl, data.summary || null, { credits: data.credits || 0, animate: data.summary !== lastSummary });
     lastSummary = data.summary || null;
     const box = el('div', 'menu-items', resultsEl);
-    RESULT_ITEMS.forEach(([label, key], i) => {
+    resultItems(data.summary).forEach(([label, key], i) => {
       const b = el('button', `menu-item${i === (data.index || 0) ? ' hi' : ''}`, box, label);
       b.type = 'button';
       b.addEventListener('click', () => { if (handlers.onMenu) handlers.onMenu('results', key); });

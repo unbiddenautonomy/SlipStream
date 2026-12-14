@@ -192,3 +192,36 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; col
 .studio-strip .st-medals { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; }
 .studio-strip .st-medal-time { display: inline-flex; align-items: center; gap: 5px; font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .studio-strip .st-medal-time .medal-name { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+.trophy-mark { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; }
+.trophy-cup { display: inline-block; width: 12px; height: 11px; border-radius: 0 0 6px 6px; position: relative; margin-bottom: 3px; }
+.trophy-cup::after { content: ''; position: absolute; left: 3px; right: 3px; bottom: -3px; height: 2px; background: inherit; }
+.trophy-cup.gold { background: #c9a646; } .trophy-cup.silver { background: #b9bec6; } .trophy-cup.bronze { background: #a9713f; }
+.cup-summary { margin: 0 auto 10px; text-align: left; max-width: 420px; }
+.cup-head { font-size: 13px; opacity: 0.85; margin-bottom: 4px; text-align: center; }
+.cup-result { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
+/* Stage 5 screens over the Studio: cups, the daily card, the challenge banner */
+.meta-screen { position: fixed; left: 360px; right: 20px; top: 20px; max-height: calc(100% - 130px); overflow-y: auto; box-sizing: border-box; padding: 14px 16px; background: rgba(6, 10, 20, 0.94); border: 1px solid rgba(127, 216, 255, 0.25); border-radius: 6px; pointer-events: auto; font-size: 13px; display: flex; flex-direction: column; gap: 8px; outline: none; }
+.ms-head { display: flex; justify-content: space-between; align-items: center; }
+.ms-title { font-weight: 700; letter-spacing: 0.12em; color: #7fd8ff; }
+.ms-note { font-size: 11px; opacity: 0.7; }
+.ms-run, .ms-start { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid rgba(127, 216, 255, 0.2); border-radius: 4px; background: rgba(30, 44, 80, 0.35); }
+.ms-run > span:first-child, .ms-start-name { flex: 1 1 auto; font-weight: 600; }
+.cups-grid { display: grid; grid-template-columns: 64px repeat(4, minmax(0, 1fr)); gap: 6px; }
+.cups-col, .cups-row { font-size: 11px; opacity: 0.7; letter-spacing: 0.06em; align-self: end; }
+.cups-row { align-self: center; }
+.cups-cell { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 6px 8px; min-height: 108px; }
+.cups-cell.locked { opacity: 0.45; }
+.cups-name { font-weight: 600; font-size: 12px; }
+.cups-tracks { margin: 0; padding-left: 16px; font-size: 11px; opacity: 0.8; }
+.cups-foot { margin-top: auto; font-size: 11px; }
+.cups-none, .cups-lock { opacity: 0.7; }
+.studio .st-metarow .st-btn { flex: 1 1 0; }
+.daily-card { right: auto; width: 460px; }
+.daily-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+.daily-fact { display: flex; gap: 6px; align-items: baseline; }
+.daily-bounties { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.daily-bounties li { display: flex; gap: 8px; align-items: center; }
+.daily-bounties li > span:nth-child(2) { flex: 1; }
+.daily-bounties .tick { display: inline-block; width: 14px; height: 14px; border: 1px solid rgba(200, 220, 255, 0.4); border-radius: 3px; font-size: 11px; line-height: 14px; text-align: center; }
+.daily-bounties li.done .tick { background: rgba(120, 170, 130, 0.35); }
+.daily-summary { margin: 0 auto 10px; text-align: left; max-width: 420px; }

@@ -159,6 +159,12 @@ export function createTrackStudio(root, deps) {
   const volumeRange = range('Volume', () => settings.volume, (v) => { settings.volume = v; });
   const musicRange = range('Music', () => settings.musicVolume, (v) => { settings.musicVolume = v; });
   const raceBtn = btn(panel, 'RACE', () => { if (canAct()) deps.race(); }, 'st-race');
+  // Stage 5: the entries next to RACE (each shown when main.js passes its handler)
+  const metaRow = el('div', 'st-row st-metarow', panel);
+  if (deps.cups) btn(metaRow, 'Cups', () => deps.cups(), 'small');
+  if (deps.daily) btn(metaRow, 'Daily', () => deps.daily(), 'small');
+  if (deps.share) btn(metaRow, 'Share', () => { if (S.recipe) deps.share(S.recipe); }, 'small');
+  if (!metaRow.childElementCount) metaRow.classList.add('hidden');
   const msgEl = el('div', 'st-msg', panel);
   const storageEl = el('div', 'st-warn hidden', panel, NO_STORAGE);
   const noticeEl = el('div', 'st-warn hidden', panel, '');
