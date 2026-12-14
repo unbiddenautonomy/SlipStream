@@ -10,6 +10,7 @@ import { clamp, lerp, mulberry32, hash32 } from './prng.js';
 import { tilt } from './trackProfile.js';
 import { blockedIntervals } from './obstacles.js';
 import { sample, frameIdx } from './carPhysics.js';
+import { seekerTarget, threatDistance, rowBlocker } from './combat.js';
 import { TUNING } from './tuning.js';
 
 const A = TUNING.ai, C = TUNING.car;
@@ -287,6 +288,8 @@ export function create(race) {
     data.missS = -Infinity; data.miss = false;              // row misses (rule 2)
     data.overdrive = false;                                  // Overdrive held (rule 3)
     data.stuckTime = 0;                                      // stuck detection (rule 6)
+    data.react = lerp(A.REACT[0], A.REACT[1], skill);        // weapons (rule 4)
+    data.heldKind = null; data.heldFor = 0; data.condFor = 0;
     data.padTarget = makePadTarget(race, j);                 // pad targets (rule 1)
     data.others = { racers, aux };
     a.ai = data;
@@ -341,6 +344,8 @@ export function drive(race, id, out) {
   else if (c.capacitor <= A.OVERDRIVE.STOP || g.straightAhead[i0] < A.OVERDRIVE.STRAIGHT_STOP) g.overdrive = false;
   out.overdrive = g.overdrive;
   out.fire = false; out.absorb = false;
+  // rule 4: weapons in Combat mode, each condition held for the reaction time; none after the finish (rule 7)
+  if (config.mode === 'combat' && !finished) weapons(race, id, out, dt);
   // rule 5: rubber band toward the player (off when disabled or when the player is on autopilot)
   if (id > 0 && A.RUBBER.ENABLED && !race.playerAutopilot) {
     const gap = (racers[0].progress - c.progress) * tk.L;
@@ -357,3 +362,48 @@ export function drive(race, id, out) {
   return out;
 }
 const DRIVE_CFG = { drift: true, avoid: true, others: null, padTarget: null };
+
+// ------------------------------------------------------------------------------------------------ rule 4: weapons
+const BLOCK_HALF = TUNING.combat.BLOCK_HALF;
+
+/** A racer a bolt would hit now: within 120 m ahead and 1.5 m across, same branch, no blocking row between (05 §5.8). */
+function boltTarget(race, id) {
+  const { racers, aux, tk } = race, c = racers[id], a = aux[id], L = tk.L;
+  for (let j = 0; j < racers.length; j++) {
+    const o = racers[j];
+    if (j === id || o.respawnTimer > 0 || o.finished || o.isGhost) continue;
+    if (c.branch && o.branch && c.branch !== o.branch) continue;
+    const d = (((aux[j].s - a.s) % L) + L) % L;
+    if (!(d > 0 && d <= A.BOLT.RANGE) || Math.abs(o.x - c.x) >= A.BOLT.LATERAL) continue;
+    if (a.nextRowK >= 0 && a.nextRowS < a.s + d && rowBlocker(tk.rows[a.nextRowK], c.x, race.env.time, BLOCK_HALF)) continue;
+    return true;
+  }
+  return false;
+}
+
+/** A racer within 40 m behind and 3 m across. */
+function mineVictim(race, id) {
+  const { racers, aux, tk } = race, c = racers[id], a = aux[id], L = tk.L;
+  for (let j = 0; j < racers.length; j++) {
+    const o = racers[j];
+    if (j === id || o.respawnTimer > 0 || o.finished || o.isGhost) continue;
+    const d = (((a.s - aux[j].s) % L) + L) % L;
+    if (d > 0 && d <= A.MINE.BEHIND && Math.abs(o.x - c.x) < A.MINE.LATERAL) return true;
+  }
+  return false;
+}
+
+function weapons(race, id, out, dt) {
+  const c = race.racers[id], g = race.aux[id].ai, w = c.heldWeapon;
+  if (w !== g.heldKind) { g.heldKind = w; g.heldFor = 0; g.condFor = 0; }
+  if (!w || c.respawnTimer > 0) return;
+  g.heldFor += dt;
+  let cond = false;
+  if (w === 'PLASMA_BOLT') cond = boltTarget(race, id);
+  else if (w === 'SEEKER_MISSILE') cond = seekerTarget(race, id) >= 0;
+  else if (w === 'SHOCK_MINE') cond = !c.isAirborne && (g.heldFor >= A.MINE.HOLD || mineVictim(race, id));
+  else if (w === 'AEGIS_SHIELD') cond = threatDistance(race, id) < A.AEGIS.THREAT || g.heldFor >= A.AEGIS.HOLD;
+  g.condFor = cond ? g.condFor + dt : 0;
+  if (g.condFor >= g.react - 1e-9) out.fire = true;
+  else if (c.capacitor < A.ABSORB.BELOW && g.heldFor >= A.ABSORB.HOLD) out.absorb = true;
+}

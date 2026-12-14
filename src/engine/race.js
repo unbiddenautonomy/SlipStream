@@ -12,7 +12,7 @@ import { mulberry32, hash32, randInt } from './prng.js';
 import { carSolver, prepTrack, frameIdx } from './carPhysics.js';
 import { MIN_SPACING, O, activeObstacles, nextRowAfter, rowAfter, blockedIntervals } from './obstacles.js';
 import { pre, post, slipstream, addFlow, resetFlow, launchRev, launchGrade, applyLaunch, onRoad } from './flowEnergy.js';
-import { applyHeavyHit } from './combat.js';
+import { applyHeavyHit, createCombat, grant, step as combatStep, threatDistance } from './combat.js';
 import { create as aiCreate, drive as aiDriveRacer } from './ai.js';
 import { TUNING } from './tuning.js';
 
@@ -106,6 +106,9 @@ export function createRace(track, config, options = {}) {
   const env = createEnv(track, tk, config, emit, aux);
   env.time = T0;
   race.env = env;
+  createCombat(race);                                  // race.projectiles (never used in Speed mode) and the grant stream
+  if (config.mode === 'combat') env.grantWeapon = (state) => grant(race, state);
+  race.threatDistance = (id) => threatDistance(race, id);
 
   const solvers = { car: carSolver };
   const sPrev = new Float64Array(n), rankOrder = []; for (let id = 0; id < n; id++) rankOrder.push(id);
@@ -324,10 +327,11 @@ export function createRace(track, config, options = {}) {
       if (a.out.wrecked) wreck(c, a.fallCause || 'gap');
       if (inp.respawn) wreck(c, 'manual');
     }
-    // 5. slipstream ; 6. bumps ; 7. obstacle rows ; 8. combat (slice 9)
+    // 5. slipstream ; 6. bumps ; 7. obstacle rows ; 8. combat (Combat mode only)
     slipstream(racers, aux, env, dt);
     bumps();
     obstacleRows();
+    if (config.mode === 'combat') combatStep(race, inputs, dt);
     // 9. laps, finish, respawn timers
     for (let id = 0; id < n; id++) { if (racers[id].respawnTimer === 0) laps(id, timePrev); else { if (!racers[id].finished) racers[id].totalTime = Math.max(0, time); } respawnTick(id); }
     // 10. ranking ; 11. ghost (slice 10) ; 12. race end

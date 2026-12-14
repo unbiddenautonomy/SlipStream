@@ -5,9 +5,8 @@
 //
 // DOM over the canvas, styled in ui.css, system fonts, no images. DOM writes happen only when a displayed text, width or
 // class changes; the speed readout updates at most 10 times a second. Reads RacerState, TrackDef and RaceEvent only.
-// Slice 8 scope: everything in the table of 06 section 6.5 except the weapon slot's contents, the missile warning and
-// the reticle's weapon states (slice 9) and the ghost dot (slice 10).
-import { THEME_PALETTES, DIFFICULTY_TIERS } from '../contracts.js';
+// Everything in the table of 06 section 6.5 except the ghost dot (slice 10).
+import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
 
 const TOAST_TIME = 1.2;        // s
 const TOAST_MAX = 3;
@@ -16,6 +15,8 @@ const DEBUG_HZ = 4;
 const REV_MAX = 1.3, REV_PERFECT = [0.62, 0.82];
 const DRIFT_MAX = 2.4, DRIFT_TIERS = [0.9, 2.0];
 const MAP_SIZE = 180, MAP_PAD = 10;
+const MISSILE_WARN = 150;                       // m: the seeker warning
+const SEEKER_LOCK = 320, BOLT_REACH = 140, BOLT_ACROSS = 1.5;   // reticle states (06 section 6.5)
 const nowS = () => performance.now() / 1000;
 
 /** m:ss.mmm */
@@ -44,6 +45,13 @@ const TOASTS = {
   weapon_pickup: (e) => e.detail.replace(/_/g, ' '),
   projectile_block: () => 'SHOT BLOCKED',
 };
+
+/** The toast the HUD shows for an event, or null: only the player's (racer 0) events toast. */
+export function toastFor(e) {
+  if (e.racerId !== 0) return null;
+  const f = TOASTS[e.type];
+  return (f && f(e)) || null;
+}
 
 export function createHud(root, handlers = {}) {
   const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; (parent || hud).appendChild(e); return e; };
@@ -102,6 +110,7 @@ export function createHud(root, handlers = {}) {
   el('div', 'label', revWrap, 'LAUNCH');
   const toastBox = el('div', 'toasts', centre);
   const reticle = el('div', 'reticle hidden', hud);
+  const missileEl = el('div', 'missile hidden', hud, 'MISSILE');
   // debug overlay
   const debugEl = el('div', 'debug hidden', root);
   let debugInfo = {}, debugNext = 0;
@@ -188,8 +197,10 @@ export function createHud(root, handlers = {}) {
     setClass(pip1, 'on', me.driftDir !== 0 && me.driftTier >= 1);
     setClass(pip2, 'on', me.driftDir !== 0 && me.driftTier >= 2);
     setText(driftLabel, me.driftDir !== 0 ? `DRIFT T${me.driftTier}` : 'DRIFT');
-    setClass(weaponEl, 'hidden', race.config.mode !== 'combat');
-    if (race.config.mode === 'combat') setText(weaponEl, me.heldWeapon ? me.heldWeapon.replace(/_/g, ' ') : '—');
+    const combat = race.config.mode === 'combat';
+    setClass(weaponEl, 'hidden', !combat);
+    if (combat) setText(weaponEl, me.aegisTimer > 0 ? `AEGIS ${me.aegisTimer.toFixed(1)}` : me.heldWeapon ? me.heldWeapon.replace(/_/g, ' ') : '—');
+    setClass(missileEl, 'hidden', !(combat && race.threatDistance && race.threatDistance(0) < MISSILE_WARN));
     setWidth(slipBar.fill, me.slipstream);
     const counting = race.phase === 'grid' || race.phase === 'countdown';
     setClass(revWrap, 'hidden', !counting || race.playerAutopilot);
@@ -197,7 +208,22 @@ export function createHud(root, handlers = {}) {
     setClass(revBar.b, 'perfect', me.launchRev >= REV_PERFECT[0] && me.launchRev <= REV_PERFECT[1]);
     setClass(revBar.b, 'over', me.launchRev >= 1.05);
     if (countUntil && t >= countUntil) { setText(countEl, ''); countUntil = 0; }
-    setClass(reticle, 'hidden', !(view && view.cameraMode === 'FIRST_PERSON'));
+    const fp = !!(view && view.cameraMode === 'FIRST_PERSON');
+    setClass(reticle, 'hidden', !fp);
+    if (fp) {
+      let lock = false, line = false;
+      if (combat && (me.heldWeapon === 'SEEKER_MISSILE' || me.heldWeapon === 'PLASMA_BOLT')) {
+        const L = race.track.length;
+        for (const r of race.racers) {
+          if (r === me || r.respawnTimer > 0 || r.finished || r.isGhost) continue;
+          const d = deltaT(me.t, r.t) * L;
+          if (d > 0 && d <= SEEKER_LOCK) lock = true;
+          if (d > 0 && d <= BOLT_REACH && Math.abs(r.x - me.x) < BOLT_ACROSS) line = true;
+        }
+      }
+      setClass(reticle, 'brackets', me.heldWeapon === 'SEEKER_MISSILE' && lock);
+      setClass(reticle, 'solid', me.heldWeapon === 'PLASMA_BOLT' && line);
+    }
     drawMap(race);
     ageToasts();
     if (shown.has('debug') && t >= debugNext) { debugNext = t + 1 / DEBUG_HZ; writeDebug(race); }
@@ -222,9 +248,7 @@ export function createHud(root, handlers = {}) {
   function onEvent(e) {
     if (e.type === 'countdown_tick') { setText(countEl, String(e.value)); countUntil = 0; return; }
     if (e.type === 'go') { setText(countEl, 'GO'); countUntil = nowS() + 0.8; return; }
-    if (e.racerId !== 0) return;
-    const f = TOASTS[e.type];
-    if (f) toast(f(e));
+    toast(toastFor(e));
   }
 
   // ---------------------------------------------------------------------------------------------- menus

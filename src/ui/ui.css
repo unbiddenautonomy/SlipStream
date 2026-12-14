@@ -68,3 +68,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; col
 .results-table tr.me td { color: #ffe27a; }
 .menu-items { display: flex; gap: 10px; }
 .menu-items .menu-item { flex: 1; }
+
+/* ---- Combat (slice 9) ---- */
+.hud .missile { position: absolute; left: 50%; top: 16%; transform: translateX(-50%); font-size: 30px; color: #ff3b3b; letter-spacing: 0.2em; animation: hud-flash 0.35s steps(2) infinite; }
+.hud .reticle.brackets { width: 46px; height: 46px; border: 2px solid rgba(255, 210, 80, 0.9); border-radius: 6px; }
+.hud .reticle.brackets::before { left: 21px; top: 12px; height: 22px; }
+.hud .reticle.brackets::after { top: 21px; left: 12px; width: 22px; }
+.hud .reticle.solid::before, .hud .reticle.solid::after { background: #ff3b3b; }
+.hud .reticle.solid { background: rgba(255, 59, 59, 0.35); border-radius: 50%; }
