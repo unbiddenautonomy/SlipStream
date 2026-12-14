@@ -10,7 +10,7 @@
 // Escape closes the screen. Keys pressed inside belong to it (data-own-keys).
 import { THEME_IDS, DIFFICULTY_TIERS } from '../contracts.js';
 import { CUPS, CUP, cupDone } from '../meta/cups.js';
-import { cupName, trophyMark } from './awardView.js';
+import { cupName, trophyMark, medalMark } from './awardView.js';
 
 const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; };
 const btn = (parent, text, onClick, cls = '') => { const b = el('button', `st-btn ${cls}`, parent, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
@@ -121,6 +121,42 @@ export function createDailyCard(root, deps) {
   return {
     open(v) { view = v; open = true; panel.classList.remove('hidden'); render(); panel.focus(); },
     show(v) { view = v; render(); },
+    close, isOpen: () => open,
+    dispose() { panel.remove(); },
+  };
+}
+
+/**
+ * The challenge banner (prompt 8.2) over the Studio preview of a received track.
+ *   createChallengeBanner(root, { onRace(), onDismiss() }) -> { open(view), close(), isOpen(), dispose() }
+ *   view = { trackName, vehicle, lapTime (s) or null, medal (-1..3) }
+ */
+export function createChallengeBanner(root, deps) {
+  const panel = el('div', 'meta-screen challenge-banner hidden', root);
+  panel.dataset.ownKeys = '1'; panel.tabIndex = -1;
+  let open = false;
+  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); dismiss(); } });
+  function dismiss() { if (!open) return; close(); deps.onDismiss(); }
+  function close() { open = false; panel.classList.add('hidden'); }
+  return {
+    open(view) {
+      panel.textContent = '';
+      const ghost = view.lapTime !== null;
+      el('div', 'ms-title', panel, ghost ? "CHALLENGE RECEIVED: BEAT YOUR FRIEND'S GHOST" : 'TRACK RECEIVED');
+      const facts = el('div', 'daily-facts', panel);
+      const fact = (k, v) => { const f = el('div', 'daily-fact', facts); el('span', 'st-label', f, k); return el('span', '', f, v); };
+      fact('Track', view.trackName);
+      fact('Vehicle', view.vehicle === 'jet' ? 'Jet' : 'Car');
+      if (ghost) {
+        fact('Their lap', view.lapTimeText);
+        const m = fact('Their medal', '');
+        if (view.medal >= 0) medalMark(m, view.medal); else m.textContent = 'none';
+      }
+      const row = el('div', 'st-row', panel);
+      const go = btn(row, ghost ? 'Race the ghost' : 'Race', () => { close(); deps.onRace(); }, 'small on');
+      btn(row, 'Not now', () => dismiss(), 'small');
+      open = true; panel.classList.remove('hidden'); go.focus();
+    },
     close, isOpen: () => open,
     dispose() { panel.remove(); },
   };

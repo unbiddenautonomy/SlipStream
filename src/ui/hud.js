@@ -14,7 +14,7 @@
 // menu, and the toasts ring, deflect and wreck:corridor.
 // Stage 5 (prompt 8.3, 8.4): setMedals(times) shows, in a standard race, the next medal time above this race's best lap
 // under the lap timer, and a short line at the end of a lap that earns a better medal; the results screen shows the award
-// of metaGame.lastSummary() (awardView.js).
+// of metaGame.lastSummary() (awardView.js). setConcealed(on) hides the race HUD for Photo Mode without resetting it.
 import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
 import { JE } from '../engine/jetElements.js';
@@ -46,11 +46,11 @@ export function pauseItems(jet, settings = {}) {
 }
 
 /** The results screen's items. A cup race goes on to the next race, never restarts a booked race (Stage 5). */
-export const RESULT_ITEMS = Object.freeze([['Restart (R)', 'restart'], ['Studio (Enter)', 'studio']]);
+export const RESULT_ITEMS = Object.freeze([['Restart (R)', 'restart'], ['Studio (Enter)', 'studio'], ['Share', 'share']]);
 export function resultItems(summary) {
   const cup = summary && summary.cup;
   if (!cup) return RESULT_ITEMS;
-  return cup.done ? [['Cups (Enter)', 'cups'], ['Studio', 'studio']] : [['Next race (Enter)', 'next'], ['Cups', 'cups']];
+  return cup.done ? [['Cups (Enter)', 'cups'], ['Studio', 'studio'], ['Share', 'share']] : [['Next race (Enter)', 'next'], ['Cups', 'cups'], ['Share', 'share']];
 }
 
 /** The jet's keys for the pause menu's controls card. */
@@ -400,6 +400,7 @@ export function createHud(root, handlers = {}) {
     // Stage 5: the award; it counts up only the first time this summary is shown (a menu move redraws the screen)
     if (data.summary && data.summary.cup) renderCupSummary(resultsEl, data.summary.cup, data.results, data.cupInfo || {});
     if (data.summary && data.summary.daily) renderDailySummary(resultsEl, data.summary.daily, data.dailyInfo || {});
+    if (data.challengeLine) el('div', 'challenge-line', resultsEl, data.challengeLine);
     renderAward(resultsEl, data.summary || null, { credits: data.credits || 0, animate: data.summary !== lastSummary });
     lastSummary = data.summary || null;
     const box = el('div', 'menu-items', resultsEl);
@@ -444,6 +445,8 @@ export function createHud(root, handlers = {}) {
     /** Stage 5: the four medal times of a standard race ([bronze, silver, gold, ace], s), or null to show none. */
     setMedals(times) { medalTimes = times; medalEl.classList.toggle('hidden', !times); },
     isShown: (name) => shown.has(name),
+    /** Stage 5 Photo Mode: hide the race HUD (true) or show it again (false) without resetting it, as show('race') does. */
+    setConcealed(on) { hud.classList.toggle('concealed', !!on); },
     menuSize: { pause: PAUSE_ITEMS.length, results: RESULT_ITEMS.length },
   };
 }

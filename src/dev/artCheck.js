@@ -1,6 +1,7 @@
 // src/dev/artCheck.js — the in-browser art check (Stage 2 prompt 6.16), loaded only by /?artcheck=1
 //
-// runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop, gridRace, garage, garageView, dropGarageView })
+// runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop, gridRace, jetGrid, endJetGrid, garage,
+//   garageView, dropGarageView, photo, photoRace, photoFrameOf, themeHooks })
 //   -> Promise<{ pass, lines }>
 //
 // Stops the frame loop and runs four checks on the real world scene: leak (only emitters may bloom), glow budget and
@@ -12,7 +13,11 @@
 // at both sweep angles next to a car, the canopy with the ladder at gamma 0, +30, -30 degrees and mid-roll, each hazard
 // kind and a ring chain on a jet course of each theme, the corridor grid at the ceiling, the shadow at 2, 20 and 45 m;
 // every view is measured for leak, glow and invalid pixels; with /?artcheck=1&artshots=1 each view is also drawn to the
-// canvas and held until window.__artcheckView is set back to null, so that a script can take its picture). One line per check, then
+// canvas and held until window.__artcheckView is set back to null, so that a script can take its picture). Stage 5 adds
+// Photo Mode (part 8, prompt 11.4 items 1 to 3): a car race stepped to mid-race and frozen, 120 frames at dt 0 leave every
+// transform, instance matrix and uniform finite and unchanged and the race time where it was; every control driven to
+// both ends reads its limit, and leaving restores the bloom and the race camera; a saved PNG has the drawing buffer's
+// size, more than one colour and the name slipstream-<track>-<date>-<time>.png. One line per check, then
 // `artcheck: PASS` or `artcheck: FAIL (n)`, to the console and to a <pre id="artcheck"> over the canvas.
 // The measuring is the harness's `measure` (reference web/main.js), ported.
 import { WebGLRenderTarget, FloatType, Vector3, Object3D } from 'three';
@@ -28,18 +33,20 @@ import { buildJetCatalog } from '../tracks/jetCourses.js';
 import { jetBasis } from '../render/jetPose.js';
 import { JET_EYE } from '../render/cameraRig.js';
 import { TUNING } from '../engine/tuning.js';
+import { PHOTO } from '../render/photoRig.js';
 
 export const ART_CHECK = Object.freeze({
   tracks: Object.freeze(['cyber_grid-pro-04', 'arctic_overdrive-hyper-01', 'cyber_grid-pro-03']),
   samples: 12, width: 480, height: 270, studioTime: 1.3,
   glowBudget: 0.06, obstacleClear: 6, switches: 20,
   garageGlow: 0.002, garageSteps: 60,                  // Stage 3 part 6: bloom share limit in the garage's views; steps before a view is measured
+  photoTrack: 'solar_ruins-pro-02', photoSteps: 960, photoFrames: 120,   // Stage 5 part 8: 8 s from the grid (the countdown included), then the freeze
 });
 
 const wrap01 = (v) => v - Math.floor(v);
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop, gridRace, jetGrid, endJetGrid, garage, garageView, dropGarageView }) {
+export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackById, setLook, stopLoop, gridRace, jetGrid, endJetGrid, garage, garageView, dropGarageView, photo, photoRace, photoFrameOf, themeHooks }) {
   const renderer = pipeline.renderer;
   const pre = document.createElement('pre');
   pre.id = 'artcheck';
@@ -408,6 +415,113 @@ export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackBy
     say(`jets: ${jetsOk ? 'ok' : 'FAIL'}  ${jViews} views on ${themeCourses.length} jet courses, emitters off largest share ${jLeakMax.toFixed(4)}, bloom share largest ${jGlowMax.toFixed(4)} (limit ${ART_CHECK.glowBudget}), non-finite ${jNan}; hazard kinds seen ${seenKinds.size} of 4`);
     for (const f of jFails) say(`  jets: ${f}`);
     if (!jetsOk) failures++;
+    await tick();
+  }
+
+  // ---- 8: Photo Mode (Stage 5). A frozen race, the limits of every control, and a saved picture.
+  if (photo && photoRace) {
+    const pFails = [];
+    loadTrackById(ART_CHECK.photoTrack); setLook(null); scene.setFogScale?.(1); scene.setFirstPerson?.(false);
+    const g = photoRace(7, ART_CHECK.photoSteps), canvas = renderer.domElement;
+    // the race camera of that frame: the chase view behind the player
+    const pf = createTrackFrame(), t0 = g.view.player.t;
+    g.view.track.getFrameAt(wrap01(t0 - 9 / g.view.track.length), pf);
+    g.view.track.trackToWorld(wrap01(t0 - 9 / g.view.track.length), g.view.player.x, 0, eye).addScaledVector(pf.normal, 2.7);
+    g.view.track.trackToWorld(wrap01(t0 + 14 / g.view.track.length), g.view.player.x, 0, look);
+    camera.position.copy(eye); camera.up.copy(pf.normal); camera.fov = 72; camera.clearViewOffset();
+    camera.aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight); camera.updateProjectionMatrix(); camera.lookAt(look); camera.updateMatrixWorld();
+    const camAt = [...camera.matrixWorld.elements, camera.fov], bloomAt = pipeline.getBloomStrength();
+    photo.open(photoFrameOf(g.view, camera));
+    const hooks = themeHooks && themeHooks();
+    const still = () => {
+      scene.update(g.race, g.view, 0);
+      if (hooks) hooks.theme.update(0, { time: g.race.time, player: g.race.racers[0] });
+      photo.update(0);
+      pipeline.render(scene.scene, photo.camera, 0);
+    };
+    /** Every number that moves a picture: world matrices, instance matrices, material uniforms; with a count of non-finite ones. */
+    const fingerprint = () => {
+      let h = 2166136261 >>> 0, bad = 0, n = 0;
+      const eat = (v) => { n++; if (!Number.isFinite(v)) { bad++; return; } const q = Math.round(v * 1e5) | 0; h = Math.imul(h ^ q, 16777619) >>> 0; };
+      const eatValue = (v) => {
+        if (typeof v === 'number') eat(v);
+        else if (v && typeof v === 'object') {
+          if (v.isVector2 || v.isVector3 || v.isVector4 || v.isColor || v.isQuaternion) for (const x of v.toArray()) eat(x);
+          else if (v.isMatrix3 || v.isMatrix4) for (const x of v.elements) eat(x);
+        }
+      };
+      const mats = new Set();
+      scene.scene.updateMatrixWorld(true);
+      scene.scene.traverse((o) => {
+        eat(o.visible ? 1 : 0);
+        for (const x of o.matrixWorld.elements) eat(x);
+        if (o.isInstancedMesh) { eat(o.count); const a = o.instanceMatrix.array; for (let i = 0; i < o.count * 16; i++) eat(a[i]); }
+        const ms = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+        for (const m of ms) mats.add(m);
+      });
+      for (const m of mats) if (m.uniforms) for (const k of Object.keys(m.uniforms)) eatValue(m.uniforms[k].value);
+      return { h, bad, n };
+    };
+    const time0 = g.race.time, poses0 = JSON.stringify(g.view.racers);
+    still();
+    const f1 = fingerprint();
+    for (let k = 1; k < ART_CHECK.photoFrames; k++) still();
+    const f120 = fingerprint();
+    if (f1.bad || f120.bad) pFails.push(`freeze: ${f1.bad + f120.bad} non-finite numbers`);
+    if (f1.h !== f120.h) pFails.push(`freeze: the scene changed between frame 1 and frame ${ART_CHECK.photoFrames}`);
+    if (g.race.time !== time0 || JSON.stringify(g.view.racers) !== poses0) pFails.push('freeze: the race moved');
+    if (time0 <= 0) pFails.push(`freeze: the race was not past its countdown (${time0.toFixed(2)} s)`);
+    // limits: each held key for 12 s of frames (photoStep takes at most 0.1 s a frame), both ways; the sliders past both ends
+    const key = (code, type) => window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+    const hold = (code) => { key(code, 'keydown'); for (let k = 0; k < 120; k++) photo.update(0.1); key(code, 'keyup'); photo.update(0); };
+    const lim = (label, got, want) => { if (Math.abs(got - want) > 1e-9) pFails.push(`limits: ${label} reads ${got}, expected ${want}`); };
+    hold('KeyZ'); lim('roll after Z', photo.state.roll, PHOTO.ROLL[0]); hold('KeyX'); lim('roll after X', photo.state.roll, PHOTO.ROLL[1]);
+    hold('BracketLeft'); lim('FOV after [', photo.state.fov, PHOTO.FOV[0]); hold('BracketRight'); lim('FOV after ]', photo.state.fov, PHOTO.FOV[1]);
+    hold('KeyQ'); lim('distance after Q', photo.state.distance, PHOTO.DISTANCE[0]); hold('KeyE'); lim('distance after E', photo.state.distance, PHOTO.DISTANCE[1]);
+    hold('KeyS'); lim('pitch after S', photo.state.pitch, PHOTO.PITCH[0]); hold('KeyW'); lim('pitch after W', photo.state.pitch, PHOTO.PITCH[1]);
+    const ranges = [...document.querySelectorAll('.photo-panel .st-range')], vals = [...document.querySelectorAll('.photo-panel .photo-val')];
+    const slide = (i, v) => { ranges[i].value = String(v); ranges[i].dispatchEvent(new Event('input')); return vals[i].textContent; };
+    const ends = [slide(0, -999), slide(0, 999), slide(1, 0), slide(1, 999), slide(2, -5), slide(2, 99)];
+    const wantEnds = ['-180°', '180°', '25°', '110°', '0.00', '1.50'];
+    if (ends.join() !== wantEnds.join()) pFails.push(`limits: sliders read ${ends.join(' ')}, expected ${wantEnds.join(' ')}`);
+    if (pipeline.getBloomStrength() !== PHOTO.BLOOM[1]) pFails.push(`limits: bloom slider at 1.5 left the pipeline at ${pipeline.getBloomStrength()}`);
+    if (![...photo.camera.matrixWorld.elements, photo.camera.fov].every(Number.isFinite)) pFails.push('limits: the photo camera is not finite');
+    // a picture: catch the blob and the name instead of downloading
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyR' }));
+    slide(2, bloomAt); photo.update(0);
+    let blob = null, name = '';
+    const make = URL.createObjectURL, click = HTMLAnchorElement.prototype.click;
+    URL.createObjectURL = (b) => { blob = b; return make.call(URL, b); };
+    HTMLAnchorElement.prototype.click = function () { name = this.download; };
+    try {
+      photo.save();
+      for (let k = 0; k < 100 && !name; k++) await new Promise((r) => setTimeout(r, 20));
+    } finally { URL.createObjectURL = make; HTMLAnchorElement.prototype.click = click; }
+    const nameRe = new RegExp(`^slipstream-${ART_CHECK.photoTrack.replace(/[^a-z0-9_-]/g, '')}-\\d{8}-\\d{6}\\.${PHOTO.FILE_EXT}$`);
+    let colours = 0, size = '';
+    if (!blob) pFails.push('png: no picture was made');
+    else {
+      const bmp = await createImageBitmap(blob);
+      size = `${bmp.width}x${bmp.height}`;
+      if (bmp.width !== canvas.width || bmp.height !== canvas.height) pFails.push(`png: ${size}, the drawing buffer is ${canvas.width}x${canvas.height}`);
+      const c2 = document.createElement('canvas'); c2.width = 64; c2.height = 36;
+      const cx = c2.getContext('2d'); cx.drawImage(bmp, 0, 0, 64, 36);
+      const d = cx.getImageData(0, 0, 64, 36).data, seen = new Set();
+      for (let i = 0; i < d.length; i += 4) seen.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+      colours = seen.size;
+      if (colours < 2) pFails.push('png: the picture is one colour');
+      if (blob.type !== `image/${PHOTO.FILE_EXT}`) pFails.push(`png: type ${blob.type}`);
+    }
+    if (!nameRe.test(name)) pFails.push(`png: name ${name || '(none)'}`);
+    photo.close();
+    const camNow = [...camera.matrixWorld.elements, camera.fov];
+    if (pipeline.getBloomStrength() !== bloomAt) pFails.push(`leave: bloom ${pipeline.getBloomStrength()}, ${bloomAt} at opening`);
+    if (camNow.some((v, i) => v !== camAt[i])) pFails.push('leave: the race camera moved');
+    const photoOk = pFails.length === 0;
+    say(`photo: ${photoOk ? 'ok' : 'FAIL'}  frozen ${ART_CHECK.photoFrames} frames at race time ${time0.toFixed(2)} s (${f1.n} numbers, non-finite ${f1.bad + f120.bad}), limits roll ${PHOTO.ROLL.join('/')} FOV ${PHOTO.FOV.join('/')} bloom ${PHOTO.BLOOM.join('/')} distance ${PHOTO.DISTANCE.join('/')}, picture ${size} with ${colours} colours named ${name}`);
+    for (const f of pFails) say(`  photo: ${f}`);
+    if (!photoOk) failures++;
+    scene.update(null, null, 0);
     await tick();
   }
 

@@ -18,18 +18,21 @@
 // this page only. Without raceSeed each race takes the next settings.raceCounter, so repeat races vary.
 // Sound (audio.js, 06 sections 6.8 and 6.9) starts on the first key or pointer press; M mutes everything, N switches
 // the music; the volumes are set in the Studio. The Studio itself is silent.
-import { Color, PerspectiveCamera } from 'three';
+import { Color, PerspectiveCamera, Vector3 } from 'three';
 import {
   THEME_IDS, DIFFICULTY_TIERS, FIXED_DT, MAX_SUBSTEPS, createStageHooks, createThemeHooks, createRaceConfig,
-  createInputState, createVehicleSpec, createJetSpec, validateVehicleSpec, deltaT, racerHeading, wrap01, STORAGE_KEYS, KEYMAP,
+  createInputState, createVehicleSpec, createJetSpec, validateVehicleSpec, deltaT, racerHeading, wrap01, STORAGE_KEYS, KEYMAP, createTrackFrame,
 } from './contracts.js';
 import { getRecipe as getCarRecipe, makeRandomRecipe, seedFromText, recordKey } from './tracks/catalog.js';
 import { buildCourse, getJetRecipe } from './tracks/jetCourses.js';
 import { createMetaGame } from './meta/metaGame.js';
-import { medalTimes, priceOf } from './meta/progression.js';
+import { medalTimes, priceOf, medalFor } from './meta/progression.js';
 import { officialKey } from './meta/officialTracks.js';
 import { dayKeyOf } from './meta/dailyChallenge.js';
 import { shortRoll } from './render/jetPose.js';
+import { createPhotoMode } from './render/photoMode.js';
+import { jetToWorld } from './engine/jetPhysics.js';
+import { surfaceBasis } from './engine/trackProfile.js';
 import { createRace } from './engine/race.js';
 import { storage, loadSettings, saveSettings, loadBest, recordBest } from './engine/storage.js';
 import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
@@ -44,8 +47,11 @@ import { createThemeManager } from './themes/themeManager.js';
 import { resolveQuality, nextQuality } from './render/quality.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
-import { createHud, pauseItems, resultItems } from './ui/hud.js';
-import { createCupsScreen, createDailyCard } from './ui/metaScreens.js';
+import { createHud, pauseItems, resultItems, formatTime } from './ui/hud.js';
+import { createCupsScreen, createDailyCard, createChallengeBanner } from './ui/metaScreens.js';
+import { buildShareLink, createSharePanel } from './ui/shareLink.js';
+import { decodeShare, ghostRecordFromShare } from './meta/shareCodec.js';
+import { shareCatalog } from './meta/officialTracks.js';
 import { CUPS } from './meta/cups.js';
 import { resolveDaily, dailyChallenge, dailyView, raceOffer } from './meta/dailyChallenge.js';
 import { createTrackStudio, vehicleOf } from './ui/trackStudio.js';
@@ -73,7 +79,7 @@ const cameraRig = createCameraRig(camera);
  *  the DOM speed, Flow, Capacitor and weapon readouts (the Studio's orbit camera never is first person). */
 const FP_READOUTS = ['speed', 'flow', 'capacitor', 'weapon'];
 const applyFirstPerson = () => {
-  const fp = state.app !== 'studio' && cameraRig.mode === 'FIRST_PERSON';
+  const fp = state.app !== 'studio' && state.app !== 'photo' && cameraRig.mode === 'FIRST_PERSON';   // Photo Mode draws the vehicle
   scene.setFirstPerson?.(fp);
   for (const name of FP_READOUTS) { if (fp && useWorld) hud.hide(name); else hud.show(name); }
 };
@@ -109,6 +115,15 @@ const state = { track: null, race: null, hooks: null, recipe: null, previewTime:
 const input = createInput(window, navigator);
 const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item) });
 const audio = createAudio();
+// Stage 5 (prompt 7.2): Photo Mode, a freeze-frame of the race with a camera of its own. The simulation is not stepped
+// while it is open, the scene and the theme run at dt 0 and the race camera is left where it was.
+const photo = createPhotoMode({
+  pipeline, canvas: renderer.domElement, parent: ui, input,
+  onLeave: () => leavePhoto(),
+  onHud: (hidden) => hud.setConcealed(hidden),
+});
+photo.setRenderer(() => pipeline.render(scene.scene, photo.camera, 0));
+let photoFrom = 'paused';
 // Stage 5 (prompt 8.1): the progression. Medals are stored and paid only on the 150 official pairs: the catalog circuits
 // as a car and the Jet-Extreme courses as a jet. The clock is read here, never under src/meta/.
 const meta = createMetaGame({ storage, today: () => dayKeyOf(new Date()), officialKey, onChange: () => refreshMetaUi() });
@@ -138,7 +153,7 @@ function applyJetOption(key) {
 const unlockAudio = () => audio.unlock();
 window.addEventListener('keydown', unlockAudio, true);
 window.addEventListener('pointerdown', unlockAudio, true);
-if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, scene, themes, renderer, pipeline, input, hud, audio, garage, meta, timeScale: 1 });
+if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, scene, themes, renderer, pipeline, input, hud, audio, garage, meta, photo, timeScale: 1 });
 
 /** A recipe by id: the 120 circuits, then the 30 Jet-Extreme courses (Stage 4). */
 const getRecipe = (id) => getCarRecipe(id) || getJetRecipe(id);
@@ -179,6 +194,7 @@ const studio = createTrackStudio(ui, {
   race: () => startRace('studio'),
   cups: () => cupsScreen.open(),
   daily: () => openDaily(),
+  share: (recipe) => openShare(recipe, vehicleOf(recipe, settings.vehicle)),
   onApproved: (recipe) => { if (state.hooks) state.hooks.progression.onTrackApproved(recipe); },
   onSound: () => applySound(),
   garage: () => openGarage(),
@@ -244,6 +260,50 @@ function startDaily() {
     speedScale: 1, crestHops: true, ghost: true, dayKey: c.dayKey, attempt: c.attempt,
   };
   startRace('daily');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Sharing (Stage 5 prompt 8.2): the Share button builds a link (shareLink.js) and copies it; a #c= link received at
+// boot or on hashchange opens the challenge banner. decodeShare and validateTrackRecipe are the only way in.
+// ---------------------------------------------------------------------------------------------------------------
+let shareTarget = null;
+const sharePanel = createSharePanel(ui, {
+  build: (includeGhost) => {
+    const { recipe, vehicle } = shareTarget, stored = loadGhost(storage, recordKey(recipe, vehicle));
+    const link = buildShareLink({ recipe, vehicle, ghost: includeGhost ? stored : null, base: location.origin + location.pathname });
+    return { ...link, hasGhost: !!stored };
+  },
+});
+function openShare(recipe, vehicle) { if (!recipe) return; shareTarget = { recipe, vehicle }; sharePanel.open(); }
+
+const challengeBanner = createChallengeBanner(ui, { onRace: () => { clearHash(); raceChallenge(); }, onDismiss: () => { clearHash(); state.challenge = null; } });
+const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
+const LINK_DAMAGED = 'This challenge link is damaged or from another version';
+/** Read a #c= link: the banner over the Studio preview of its track, or one line when it cannot be used. */
+function readChallengeLink() {
+  if (!location.hash.startsWith('#c=')) return false;
+  const cat = shareCatalog(), d = decodeShare(location.hash, (i) => cat[i] || null);
+  const track = d.ok ? buildCourse(d.recipe) : null;
+  if (!d.ok || !track || track.error) { clearHash(); infoLine.textContent = LINK_DAMAGED; return false; }
+  if (state.app !== 'studio') toStudio();
+  cupsScreen.close(); dailyCard.close();
+  showBuiltTrack(track); studio.adopt(track); studio.open(track.recipe);
+  const lap = d.ghost ? d.ghost.lapTime : null;
+  state.challenge = { recipe: d.recipe, vehicle: d.vehicle, track, ghost: d.ghost };
+  challengeBanner.open({ trackName: track.recipe.name, vehicle: d.vehicle, lapTime: lap, lapTimeText: lap !== null ? formatTime(lap) : '', medal: lap !== null ? medalFor(lap, medalTimes(track, d.vehicle)) : -1 });
+  return true;
+}
+window.addEventListener('hashchange', () => readChallengeLink());
+/** A solo standard race of 3 laps on the received track, against the friend's ghost (never stored; a link unlocks nothing). */
+function raceChallenge() {
+  const c = state.challenge;
+  if (!c) return;
+  if (state.track !== c.track) { showBuiltTrack(c.track); studio.adopt(c.track); }
+  state.raceSpec = {
+    vehicle: c.vehicle, mode: 'speed', laps: 3, aiCount: 0, aiSkill: 0.6, raceSeed: null, speedScale: 1, crestHops: true, ghost: true,
+    ghostRecord: c.ghost ? ghostRecordFromShare(c.ghost, c.track.length, c.vehicle, recordKey(c.recipe, c.vehicle)) : null,
+  };
+  startRace('challenge');
 }
 
 /** Load and start the next race of the cup in progress. A race left before its finish is run again with the same seeds. */
@@ -500,8 +560,9 @@ function startRace(kind = state.raceKind) {
     standard: state.standard, autopilot: raceOpts.autopilot, attempt: raceOpts.attempt | 0, dayKey: raceOpts.dayKey ?? null,
   });
   if (!state.raceMeta) { if (state.app !== 'studio') toStudio(); openDaily(); return; }     // a daily card of another day: show today's
-  const ghost = loadGhost(storage, state.trackKey);
-  if (ghost) touchGhostIndex(storage, state.trackKey);
+  const friend = kind === 'challenge' && state.raceSpec ? state.raceSpec.ghostRecord : null;   // Stage 5: the friend's ghost
+  const ghost = friend || loadGhost(storage, state.trackKey);
+  if (ghost && !friend) touchGhostIndex(storage, state.trackKey);
   const race = createRace(track, config, { playerAutopilot: raceOpts.autopilot, ghost });
   state.race = race;
   audio.startRace(track, config);
@@ -562,10 +623,51 @@ function showResults() {
   const opened = openTiers().findIndex((on, k) => on && !opensBefore[k]);
   const summary = meta.lastSummary(), d = summary && summary.daily;
   const dailyInfo = d ? { texts: dailyChallenge(d.dayKey, state.raceMeta.attempt).bounties.map((b) => b.text(d.offer)), held: dailyView(meta.getState(), d.dayKey).bounties } : null;
-  state.resultsData = { results: state.race.results, summary, credits: meta.getState().credits, cupInfo: { opens: opened }, dailyInfo };
+  const me = state.race.results.find((r) => r.isPlayer), friendLap = state.raceKind === 'challenge' && state.raceSpec && state.raceSpec.ghostRecord ? state.raceSpec.ghostRecord.lapTime : null;
+  const challengeLine = friendLap === null ? '' : !me || me.bestLapTime === null ? 'No lap to compare with the ghost'
+    : me.bestLapTime < friendLap ? `You beat the ghost by ${(friendLap - me.bestLapTime).toFixed(2)} s` : `The ghost was ${(me.bestLapTime - friendLap).toFixed(2)} s faster`;
+  state.resultsData = { results: state.race.results, summary, credits: meta.getState().credits, cupInfo: { opens: opened }, dailyInfo, challengeLine };
   hud.show('results', { ...state.resultsData, index: 0 });
   input.clearEdges();
 }
+// ---- Photo Mode (Stage 5 prompt 7.2): opens wherever a race exists (countdown, race, pause, results), never in the
+// Studio or the Garage. Leaving returns to the pause menu (never straight into the race) or to the results.
+const PHOTO_FROM = ['race', 'paused', 'results'];
+const photoFrame = createTrackFrame(), photoTarget = new Vector3(), photoUp = new Vector3();
+/** The frame Photo Mode opens on: the player as drawn, the road's up and forward there, the race camera and bloom. */
+function photoFrameOf(v, cam, trackId) {
+  const p = v.player, tr = v.track, fr = tr.getFrameAt(p.t, photoFrame);
+  if (p.jet) { jetToWorld(tr, p.t, p.x, p.y, photoTarget, photoFrame); photoUp.copy(fr.normal); }
+  else { tr.trackToWorld(p.t, p.x, p.y, photoTarget); surfaceBasis(fr, p.x, null, photoUp); }   // the road's own normal, on a wall too
+  const arr = (w) => [w.x, w.y, w.z];
+  return { target: arr(photoTarget), up: arr(photoUp), forward: arr(fr.tangent), position: arr(cam.position),
+    fov: cam.fov, far: cam.far, bloom: pipeline.getBloomStrength(), trackId };
+}
+function openPhoto() {
+  if (!state.race || !PHOTO_FROM.includes(state.app) || !view.track) return;
+  const frame = photoFrameOf(view, camera, state.recipe ? state.recipe.id : 'track');
+  photoFrom = state.app;
+  hud.hide('pause'); hud.hide('results');
+  state.app = 'photo'; loop.acc = 0;
+  input.clearEdges();
+  applyFirstPerson();                                // first person: the vehicle is drawn and the visor hidden
+  photo.open(frame);
+}
+function leavePhoto() {
+  if (state.app !== 'photo') return;
+  photo.close();
+  hud.setConcealed(false);
+  input.clearEdges();
+  if (photoFrom === 'results' && state.race.results) {
+    state.app = 'results'; loop.menuIndex = 0;
+    hud.show('results', { ...state.resultsData, index: 0 });
+  } else {
+    state.app = 'paused'; loop.menuIndex = 0;
+    hud.show('pause', { index: 0, jet: isJetRace(), settings });
+  }
+  applyFirstPerson();
+}
+
 /** Which cup difficulties are open: a cup of the tier is unlocked (Stage 5). */
 const openTiers = () => DIFFICULTY_TIERS.map((_, tier) => isUnlocked('cup', CUPS.find((c) => c.tier === tier).id));
 
@@ -590,6 +692,7 @@ function menuPick(menu, item) {
     else if (item === 'studio') toStudio();
     else if (item === 'next') runCupRace();
     else if (item === 'cups') { toStudio(); cupsScreen.open(); }
+    else if (item === 'share') openShare(state.recipe, state.raceMeta ? state.raceMeta.vehicle : vehicleFor(state.recipe));
   }
 }
 
@@ -656,7 +759,12 @@ function uiActions() {
     if (!params.has('quality')) { settings.quality = level; saveSettings(settings); }
     disposeGarageView();                             // the next open builds the view with or without the floor mirror
   }
-  const garageKey = a('garage');
+  const garageKey = a('garage'), photoKey = a('photoMode');
+  if (state.app === 'photo') {                       // Photo Mode owns its keys (photoMode.js); drain the race and menu actions
+    for (const n of ['camera', 'ghostToggle', 'pause', 'menuUp', 'menuDown', 'menuOk', 'menuBack', 'enter', 'restart']) a(n);
+    return;
+  }
+  if (photoKey && PHOTO_FROM.includes(state.app)) { openPhoto(); if (state.app === 'photo') return; }
   if (inGarage) {
     const back = [a('pause'), a('menuBack')].some(Boolean) || garageKey;
     for (const n of ['camera', 'ghostToggle', 'menuUp', 'menuDown', 'menuOk', 'enter', 'restart']) a(n);
@@ -725,6 +833,7 @@ window.addEventListener('blur', () => pause());
     if (track.error) { infoLine.textContent = `${recipe.id}: ${track.error} ${JSON.stringify(track.problems || track.reasons)}`; studio.open(); }
     else { showBuiltTrack(track); studio.adopt(track); if (wantStudio) studio.open(recipe); else startRace('url'); }
   } else studio.open(getRecipe(settings.lastRecipeId) || getRecipe('cyber_grid-novice-01'));
+  if (!direct) readChallengeLink();                    // Stage 5: a challenge link, read once per boot (and on hashchange)
 }
 
 if (params.get('verify') === '1') {
@@ -781,23 +890,27 @@ renderer.setAnimationLoop((now) => {
     if (race.results && state.app === 'race') showResults();
   }
   if (state.race && state.app !== 'studio') {
+    const still = state.app === 'photo';             // Photo Mode: a still frame at dt 0, drawn with the photo camera
+    const dtScene = still ? 0 : dtReal;
     previewOffset(false);
     interpolate(loop.alpha);
+    if (still) { view.hidePlayer = false; photo.update(dtReal); }
     const song = audio.song;
     hud.setDebugInfo({ fps: loop.fps, msPerStep: loop.stepMs, padId: input.padId, storage: storage.isPersistent() ? 'persistent' : 'memory only (not saved)',
       song: song ? `${song.hash} (${song.bpm} bpm, ${audio.music ? audio.music.mode : 'no sound yet'})` : null,
       render: pipeline.info(), memory: sceneInfo() });
     view.cameraRoll = cameraRig.jetRoll || 0;           // the jet camera's roll of the last frame (the pitch ladder shows the rest)
-    scene.update(state.race, view, dtReal);
-    cameraRig.update(view, state.app === 'paused' ? 0 : dtReal);
+    scene.update(state.race, view, dtScene);
+    if (!still) cameraRig.update(view, state.app === 'paused' ? 0 : dtReal);
     hud.update(state.race, view);
     const player = state.race.racers[0], laps = state.race.config.laps;
     audio.update(player, view.track, dtReal, {
-      phase: state.race.phase, paused: state.app === 'paused',
+      phase: state.race.phase, paused: state.app === 'paused' || still,
       finalLap: laps >= 2 && player.lap >= laps && !player.finished,
       jet: !!state.race.jetRace, airBrake: !!playerInput.airBrake,
     });
-    if (state.hooks) state.hooks.theme.update(dtReal, { time: state.race.time, player });
+    if (state.hooks) state.hooks.theme.update(dtScene, { time: state.race.time, player });
+    if (still) { pipeline.render(scene.scene, photo.camera, 0); return; }
   } else {
     previewOffset(true);
     state.previewTime += dtReal;
@@ -833,6 +946,25 @@ if (params.has('artcheck') && useWorld) {
       return { race, view: { track: state.track, racers, ghost: null, hidePlayer: false, alpha: 1, player, corridor: race.tk, speedScale: config.speedScale, cameraRoll: 0 } };
     },
     endJetGrid: () => scene.setJetRace?.(null),
+    // Stage 5: Photo Mode on a car race of the loaded track, stepped `steps` times (the player at full throttle), then
+    // drawn a few frames at 1/60 s so the trails and particles are alive when the frame freezes
+    photo,
+    photoRace: (raceSeed, steps) => {
+      const race = createRace(state.track, raceConfigFor(state.track, state.hooks,
+        { ...raceOptions('studio'), mode: 'speed', aiCount: 7, ghost: false }, raceSeed));
+      const inp = createInputState(); inp.throttle = 1;
+      const v = { track: state.track, racers: [], ghost: null, hidePlayer: false, alpha: 1, time: 0, cameraMode: 'CHASE', player: null };
+      const pose = () => {
+        v.racers = race.racers.map((r) => poseOf(r, newPose()));
+        const me = race.racers[0]; v.player = { ...v.racers[0], jet: false };
+        for (const k of PLAYER_KEYS) v.player[k] = me[k];
+        v.time = race.time;
+      };
+      for (let i = 0; i < steps; i++) { race.step(inp); race.drainEvents(() => {}); if (i >= steps - 6) { pose(); scene.update(race, v, FIXED_DT); } }
+      return { race, view: v };
+    },
+    photoFrameOf: (v, cam) => photoFrameOf(v, cam, state.recipe ? state.recipe.id : 'track'),
+    themeHooks: () => state.hooks,
     garage,                                    // the object of createGarageHooks
     garageView: () => ensureGarageView(),
     dropGarageView: () => disposeGarageView(),
