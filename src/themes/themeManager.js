@@ -1,6 +1,6 @@
 // src/themes/themeManager.js — the four theme tables, their cached assets and their ThemeHooks (Stage 2, 6.10).
 //
-// assets(id) builds a theme's deck and trim maps, its sky material and its reflection capture on first use and keeps
+// assets(id) builds a theme's deck and trim maps, its sky material and its reflection captures (world and cars) on first use and keeps
 // them for the life of the manager (about a third of a second per theme, once). hooksFor(id) returns a new ThemeHooks
 // object whose buildEnvironment restyles the scene's fog and lights, sets the environment and adds the sky dome; it
 // never adds or removes a light and never replaces scene.fog.
@@ -10,6 +10,7 @@ import { RENDER_ORDER } from '../render/glow.js';
 import { deckLayers, trimLayers, bake, toMaps } from '../render/proceduralTextures.js';
 import { createSkyMaterial } from './skyShader.js';
 import { createScenery } from '../render/scenery.js';
+import { carEnvPanels } from '../render/carEnv.js';
 import cyber_grid from './cyberGrid.js';
 import astral_vortex from './astralVortex.js';
 import solar_ruins from './solarRuins.js';
@@ -26,7 +27,7 @@ const HEMI_FOLLOW = Object.freeze({ up: 0.25, normal: 0.75, rate: 4 });   // the
  * @param {{pipeline: Object}} opts  src/render/pipeline.js (renderer, profile, makeEnvironment).
  */
 export function createThemeManager({ pipeline }) {
-  const cache = new Map();                            // id -> { deck, trim, env, sky }
+  const cache = new Map();                            // id -> { deck, trim, env, carEnv, sky }
   const live = new Map();                             // hooks object -> its built state, while its environment stands (setQuality reaches its scenery)
   let domeGeometry = null;
 
@@ -53,8 +54,16 @@ export function createThemeManager({ pipeline }) {
       envScene.add(mesh); throwaway.push(g, m);
     }
     const env = pipeline.makeEnvironment(envScene, CAPTURE_SIGMA);
+    // the cars' capture (Stage 3, 6.14): the same scene plus three neutral, axis-aligned panels
+    for (const p of carEnvPanels(def)) {
+      const g = new BoxGeometry(p.size[0], p.size[1], p.size[2]), m = new MeshBasicMaterial({ color: new Color(p.color).multiplyScalar(p.power) });
+      const mesh = new Mesh(g, m);
+      mesh.position.set(p.pos[0], p.pos[1], p.pos[2]);
+      envScene.add(mesh); throwaway.push(g, m);
+    }
+    const carEnv = pipeline.makeEnvironment(envScene, CAPTURE_SIGMA);
     for (const o of throwaway) o.dispose();
-    a = { deck, trim, env, sky: createSkyMaterial(def) };
+    a = { deck, trim, env, carEnv, sky: createSkyMaterial(def) };
     cache.set(def.id, a);
     return a;
   }
@@ -119,7 +128,7 @@ export function createThemeManager({ pipeline }) {
     },
     dispose() {
       for (const h of [...live.keys()]) h.dispose();
-      for (const a of cache.values()) { for (const t of mapsOf(a)) t.dispose(); a.env.dispose(); a.sky.dispose(); }
+      for (const a of cache.values()) { for (const t of mapsOf(a)) t.dispose(); a.env.dispose(); a.carEnv.dispose(); a.sky.dispose(); }
       cache.clear();
       if (domeGeometry) { domeGeometry.dispose(); domeGeometry = null; }
     },

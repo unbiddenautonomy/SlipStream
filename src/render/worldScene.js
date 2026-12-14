@@ -131,7 +131,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     obstacles.update(studioTime);
     anchorSkip = new Set();
     buildLandmarks(def);
-    ships = createShipRig({ track, prep, def, hooks, quality: profile.id });
+    ships = createShipRig({ track, prep, def, hooks, quality: profile.id, carEnv: assets.carEnv });
     ships.setFirstPerson(firstPerson);
     scene.add(ships.group);
     vfx = createCombatVfx({ track, prep, def, camera, lights: points, ships, quality: profile });
@@ -162,7 +162,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     obstacles.setLook(def);
     signs.setLook(def);
     landmarks.setLook(def);
-    ships.setLook(def);
+    ships.setLook(def, assets.carEnv);
     vfx.setLook(def);
     visor.setLook(def);
     const ctx = buildContext();
