@@ -27,6 +27,7 @@ import { garageCheck, balanceCheck } from './lib/garageChecks.mjs';
 import { carsCheck } from './lib/carChecks.mjs';
 import { jetsCheck } from './lib/jetChecks.mjs';
 import { metaCheck } from './lib/metaChecks.mjs';
+import { seamsCheck, feelCheck } from './lib/hardeningChecks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Limits. Every limit lives here, so a changed limit is visible in a diff.
@@ -35,9 +36,10 @@ import { metaCheck } from './lib/metaChecks.mjs';
 export const LIMITS = Object.freeze({
   golden: { matches: 120, fairness: 0 },
   rows: {
-    planned: 1252,
+    planned: 1185,              // rows that race at the default speed: 1252 planned on the 120 circuits less the 67 the race rules drop (obstacles.rowRule)
     floors: [135, 150, 168.75, 202.5, 270],
-    kept: [1252, 1160, 1137, 1053, 918],
+    placed: 1252,               // rows the planner placed on the 120 circuits (track.obstacles)
+    kept: [1185, 1092, 1060, 977, 851],
     nextRowEps: 1e-9,
     walkEps: 1e-6,
     walkLaps: 50,
@@ -85,7 +87,7 @@ export const LIMITS = Object.freeze({
   'race-fast': {                // Speed mode at speedScale 1.25, raceSeed 3
     raceSeed: 3, speedScale: 1.25,
     unfinished: 0,              // hard
-    rowsActive: [280, 308],     // hard, over the 30-track sample; with --full the rows check's 1137 of 1252
+    rowsActive: [270, 308],     // hard, over the 30-track sample; with --full the rows check's 1060 of the 1252 placed
     falls: 4,                   // soft
     wallPerCarLap: 0.40,        // soft, s
     obstacleHitPct: 4,          // soft
@@ -146,9 +148,9 @@ export const LIMITS = Object.freeze({
     lapCircuits: [48, 60], lapCourses: [58, 76], vMax: 185, deflectPct: [5, 30],                  // soft
   },
   meta: {                       // Stage 5: medal times, Daily Challenges, share codes, cups and the pace of the economy
-    tracks: 150, cups: 16, unlocks: 23, unlockTotal: 41200,              // hard
+    tracks: 150, cups: 16, unlocks: 23, unlockTotal: 85500,              // hard
     sampleEvery: 4,                                                      // reference laps on every 4th circuit and every 2nd jet course (all with --full)
-    aceBand: [0.955, 1.095], aceMean: [0.99, 1.04],                      // soft: Ace time / reference lap (reference 0.960 to 1.090)
+    aceBand: [0.91, 1.07], aceMean: [0.98, 1.02],                        // soft: Ace time / solo reference lap (0.918 to 1.055 on all 270 pairs)
     year: 2028, dayEvery: 3, jetShare: [0.2, 0.46],                      // every 3rd day of a leap year (all 366 with --full)
     shareTracks: [0, 40, 80, 119, 120, 125, 149], carChars: 1400, jetChars: 2400, playbackErr: 0.5,   // soft
     fuzz: 5000, damageMax: 1,                                            // a changed character passes a 16-bit checksum once in 65,536
@@ -164,11 +166,36 @@ export const LIMITS = Object.freeze({
   // Physics fingerprints, one row per Node major. The solver uses Math.sin, cos and exp, which repeat exactly on one
   // engine and are not promised to across engines: a fingerprint is hard on a major that has a row and a report on any
   // other. A row changes only in a commit whose purpose is to change how default cars drive, and that commit says so.
+  seams: {                      // hardening pass: joints, steps, gaps and the race rules for rows, on the 150 official tracks
+    widthRate: 0.17,            // m per m on a circuit (reference 0.160, the landing deck)
+    widthRateJet: 0.25,         // ... on a jet course (reference 0.236)
+    curveStep: 3.6,             // 1/km between two frames (reference 3.03, inside the S-chicane)
+    curveStepJoint: 2.3,        // ... at a joint between two chunks (reference 1.66)
+    pitchStep: 4.7,             // 1/km of vertical curvature between two frames (reference 3.89, inside the dive)
+    pitchStepJoint: 3.9,        // ... at a joint (reference 3.23, corkscrew into dive)
+    rollRate: 2.9,              // degrees the road's normal turns per metre (reference 2.38, inside a corkscrew)
+    rollRateJoint: 0.62,        // ... at a joint (reference 0.51)
+    spacing: 0.005,             // share of the mean frame spacing (reference 0.0018): a jump in position would be far above it
+    gap: [36, 56],              // m (reference 39.1 to 52.3 over 84 gaps)
+    rampEvery: 6, clearSpeed: 40, fallSpeed: 20,
+    planned: 1577, dropped: '24 entry, 48 bank', leastKept: 0.5,
+    rowMinWidth: 18,            // obstacles.O.MIN_WIDTH (reference 23.0)
+  },
+  feel: {                       // hardening pass: stress drives (random stick, the rail, the open bridge)
+    every: 12, courseEvery: 6, railEvery: 24, bridgeEvery: 6,
+    tapLoss: 8,                 // m/s lost to a touch on the rail with the stick let go (reference 2.5; 27 before the pass)
+    tapContact: 0.15,           // s in contact after it (reference 0.02; over 2.7 before the pass)
+    hitLoss: [12, 30],          // m/s lost to a hit at about 19 degrees (reference 20.4)
+    railLap: 1.12,              // a lap without steering over the reference lap (reference 1.15 at least on all 120 circuits)
+    fallStep: 0.5,              // m sideways in one step while falling from the bridge (reference 0.31; 15.8 before the pass)
+  },
   physics: {
-    22: { laps: 0xb6503688, speed: 0xc1fa889b, combat: 0x15d02e75, fast: 0xf981d37b,
-      jetSpeed: 0x6e7c8ee2, jetCombat: 0x3e0083e7, jetCourseSpeed: 0xe120d453, jetCourseCombat: 0x47dca346 },
-    24: { laps: 0xb6503688, speed: 0xc1fa889b, combat: 0x15d02e75, fast: 0xf981d37b,
-      jetSpeed: 0x6e7c8ee2, jetCombat: 0x3e0083e7, jetCourseSpeed: 0xe120d453, jetCourseCombat: 0x47dca346 },
+    // re-pinned by the hardening pass (the rail, the race rules for rows, the tunnel-mouth cone): before it
+    // laps 0xb6503688, speed 0xc1fa889b, combat 0x15d02e75, fast 0xf981d37b, jets 0x6e7c8ee2, 0x3e0083e7, 0xe120d453, 0x47dca346
+    22: { laps: 0x6d82543b, speed: 0x4ec453ae, combat: 0x7e5220b1, fast: 0xe2a3e2cb,
+      jetSpeed: 0xc22a1b3a, jetCombat: 0x3b9e266c, jetCourseSpeed: 0xf11cf8e4, jetCourseCombat: 0x547bfe6e },
+    24: { laps: 0x6d82543b, speed: 0x4ec453ae, combat: 0x7e5220b1, fast: 0xe2a3e2cb,
+      jetSpeed: 0xc22a1b3a, jetCombat: 0x3b9e266c, jetCourseSpeed: 0xf11cf8e4, jetCourseCombat: 0x547bfe6e },
   },
 });
 
@@ -560,7 +587,7 @@ register('race-fast', () => {
   const cls = std ? 'soft' : 'report';
   const { t, lines, tracks, print } = raceSample('speed', R.raceSeed, scale);
   const cl = t.cl;
-  const rowsWant = ctx.flags.full ? [LIMITS.rows.kept[2], LIMITS.rows.planned] : R.rowsActive;
+  const rowsWant = ctx.flags.full ? [LIMITS.rows.kept[2], LIMITS.rows.placed] : R.rowsActive;
   return {
     summary: `speedScale ${scale}, ${raceSummary(t, tracks)}`,
     metrics: [
@@ -715,6 +742,8 @@ register('garage', () => garageCheck({ tracks: catalogTracks(), limits: LIMITS.g
 register('cars', () => carsCheck({ limits: LIMITS.cars, metric }));
 register('jets', () => jetsCheck({ tracks: catalogTracks(), limits: LIMITS.jets, metric, print: printMetric, flags: ctx.flags }));
 register('meta', () => metaCheck({ tracks: catalogTracks(), limits: LIMITS.meta, metric, flags: ctx.flags }));
+register('seams', () => seamsCheck({ tracks: catalogTracks(), limits: LIMITS.seams, metric }));
+register('feel', () => feelCheck({ tracks: catalogTracks(), limits: LIMITS.feel, metric, flags: ctx.flags }));
 register('balance', () => balanceCheck({ tracks: catalogTracks(), limits: LIMITS.balance, metric }), { optIn: 'balance' });
 
 // ---------------------------------------------------------------------------------------------------------------

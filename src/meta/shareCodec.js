@@ -122,10 +122,10 @@ function getGhost(r) {
  * @param {{recipe: object, vehicle?: string, catalogIndex?: number, ghost?: {lapTime: number, frames: object[]}|null,
  *   ghost5?: {lapTime: number, frames: object[]}|null}} share   catalogIndex: 0..149 when the recipe is one of the 150
  *   (circuits first, then jet courses), else leave it out. ghost: frames at 10 Hz; ghost5: the same lap at 5 Hz, used
- *   when the 10 Hz code would be longer than SHARE.SOFT_CHARS.
+ *   when the 10 Hz code would be longer than SHARE.SOFT_CHARS, or always when `compact` is true.
  * @returns {string} the code (without '#c='), or '' when the recipe cannot be packed.
  */
-export function encodeShare({ recipe, vehicle = 'car', catalogIndex = -1, ghost = null, ghost5 = null }) {
+export function encodeShare({ recipe, vehicle = 'car', catalogIndex = -1, ghost = null, ghost5 = null, compact = false }) {
   const build = (g, rate) => {
     const w = writer();
     w.put(SHARE.VERSION, 4); w.put(vehicle === 'jet' ? 1 : 0, 1);
@@ -143,6 +143,7 @@ export function encodeShare({ recipe, vehicle = 'car', catalogIndex = -1, ghost 
     const c = check16(w.bytes, w.bytes.length); w.put(c >> 8, 8); w.put(c & 255, 8);
     return toText(w.bytes);
   };
+  if (compact === true && ghost5) return build(ghost5, 1);         // the short copy on request: a QR code (shareQr.js)
   const full = build(ghost, 0);
   return full.length > SHARE.SOFT_CHARS && ghost5 ? build(ghost5, 1) : full;
 }

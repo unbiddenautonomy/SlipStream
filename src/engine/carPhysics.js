@@ -265,18 +265,24 @@ function step(state, input, env, dt) {
       state.isAirborne = true; aux.falling = true; aux.fallCause = 'abyss'; state.vy = 0; state.y = -0.001;
       aux.hop = false; if (state.driftDir !== 0) endDrift(state);
     }
-  } else if (state.x > hi || state.x < lo) {
-    const side = state.x > hi ? 1 : -1; state.x = side > 0 ? hi : lo;
+  } else if (!aux.falling && (state.x > hi || state.x < lo)) {            // a car already falling is not caught by a rail
+    const side = state.x > hi ? 1 : -1, pen = side > 0 ? state.x - hi : lo - state.x;
+    state.x = side > 0 ? hi : lo;
     if (state.isAirborne) { if (Math.sin(aux.psiV) * side > 0) aux.psiV = 0; }
     else {
-      state.isScraping = true;
-      if (Math.sin(aux.psiV) * side > 0) {                                    // moving into the rail
-        const impact = state.speed * Math.abs(Math.sin(aux.psiV));
-        state.speed = Math.max(0, state.speed - C.WALL_IMPACT_LOSS * impact); aux.psiV = 0;
-        if (impact > C.WALL_GRAZE) { aux.beta *= C.WALL_HEADING_KEEP; out.wallImpact = impact; emit(EV.WALL_SCRAPE, id, impact, '', -1); }
+      // The rail only costs speed while the car presses on it. `closing` is the car's own speed into the rail,
+      // `pen / dt` the same seen from a rail that moves in (a narrowing road). A car that runs along the rail with
+      // nothing pushing it there is not scraping.
+      const closing = Math.max(0, state.speed * Math.sin(aux.psiV) * side), press = Math.max(closing, pen / dt);
+      if (press > C.WALL_TOUCH) {
+        state.isScraping = true;
+        state.speed = Math.max(0, state.speed - C.WALL_IMPACT_LOSS * closing - C.WALL_DECEL * Math.min(1, press / C.WALL_PRESS_REF) * dt);
+        if (closing > C.WALL_GRAZE) { out.wallImpact = closing; emit(EV.WALL_SCRAPE, id, closing, '', -1); }
+        if (state.driftDir !== 0) { endDrift(state); emit(EV.DRIFT_CANCEL, id, 0, '', -1); }
       }
-      state.speed = Math.max(0, state.speed - C.WALL_DECEL * dt);
-      if (state.driftDir !== 0) { endDrift(state); emit(EV.DRIFT_CANCEL, id, 0, '', -1); }
+      // a real impact leaves the rail again with a little of its closing speed; a graze just stops closing
+      if (closing > 0) aux.psiV = closing > C.WALL_GRAZE ? -side * Math.asin(Math.min(C.WALL_REBOUND * closing, C.WALL_REBOUND_MAX) / Math.max(state.speed, C.V_MIN_DYN)) : 0;
+      if (aux.beta * side > 0) aux.beta = 0;      // the body turns along the rail, so a released stick leaves it
     }
   }
 

@@ -28,7 +28,7 @@ const car = {
   // longitudinal
   C_ROLL: 1.5, BRAKE: 38, AIRBRAKE_DECEL: 18, BOOST_ACCEL_BONUS: 0.6, OVERDRIVE_ACCEL_BONUS: 0.25, VEFF_MULT_CAP: 1.45,
   // walls and edges
-  CAR_HALF: 0.9, WALL_IMPACT_LOSS: 0.6, WALL_DECEL: 22, WALL_HEADING_KEEP: 0.5, WALL_GRAZE: 0.5, EDGE_FALL: 0.3, FALL_DEPTH: 12, SPLIT_EASE: 1.5,
+  CAR_HALF: 0.9, WALL_IMPACT_LOSS: 0.6, WALL_DECEL: 22, WALL_GRAZE: 0.5, WALL_TOUCH: 0.06, WALL_PRESS_REF: 0.15, WALL_REBOUND: 0.12, WALL_REBOUND_MAX: 2.5, EDGE_FALL: 0.3, FALL_DEPTH: 12, SPLIT_EASE: 1.5,
   SPLIT_ACTIVE: 0.05,           // m of divider offset or lift above which a split frame separates the branches
   // drift
   DRIFT_STEER_MIN: 0.3, DRIFT_V_MIN: 30, DRIFT_V_EXIT: 22,
@@ -142,6 +142,8 @@ const jet = {
   TUBE_CLEAR: 1.6, TUBE_SOFT: 0.8, CANOPY_HALF: 110 * DEG,   // a tunnel's canopy (a 220 degree arc) stops a jet TUBE_CLEAR inside it; the last TUBE_SOFT of that is soft zone
   DEN_SOFT: 0.5, CEIL_MIN: 14, XS_MIN: 9,       // the corridor keeps 1 - |kL| x - kV y above DEN_SOFT (see prepJet)
   FUNNEL_X: 0.06, FUNNEL_Y: 0.16,               // m per metre: how fast the corridor closes in ahead of a narrower stretch
+  WALL_RISE: 0.4,                               // m in one step: a deck rising faster than this under sideways flight is a wall
+  MOUTH_FUNNEL: 0.2, MOUTH_LEAD: 250,           // m per metre and m: the cone that leads a jet into a tunnel mouth (see prepJet)
   FLARE_X: 0.12, FLARE_Y: 0.32,                 // m per metre: how fast it opens again behind one
   // controls
   STEER_RATE_IN: 6, STEER_RATE_OUT: 9, PITCH_RATE_IN: 5, PITCH_RATE_OUT: 8, STEER_DEADZONE: 0.05,

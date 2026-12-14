@@ -17,7 +17,7 @@ const withObstacles = (track, obstacles) => ({ ...track, obstacles });
 
 // novice-01: row 1 is a pylon in lane -1 (x -10, blocking -12.1 to -7.9) on a 30 m road; 1000 to 1400 m is open road
 // with no row, pad or gap; a weapon pad covers 170 to 188 m.
-const PYLON_S = 1545.9, PYLON_X = -10, OPEN_S = 1000, WEAPON_PAD_S = 170;
+const PYLON_S = 1545.9, FLAT_ROW_S = 2039.471, PYLON_X = -10, OPEN_S = 1000, WEAPON_PAD_S = 170;
 
 const makeRace = (cfg = {}, track = novice()) => createRace(track, createRaceConfig({ laps: 3, aiCount: 1, raceSeed: 1, mode: 'combat', ...cfg }));
 function toGo(race) { while (race.time < -1.5 * DT) race.step(null); race.drainEvents(() => {}); }
@@ -113,7 +113,8 @@ test('obstacles stop shots: a pylon row between the cars stops the bolt there; 3
 test('obstacles stop shots: an open crusher lets the bolt through, a closed one stops it', () => {
   const crusher = (phaseOffset) => withObstacles(novice(), novice().obstacles.map((o) => ({ ...o, kind: 'crusher', lane: 0, widthRatio: 0.3, frequency: 0, phaseOffset })));
   for (const [phase, blocks, hits] of [[0.99, 0, 1], [0, 1, 0]]) {
-    const { events } = duel({ s0: PYLON_S - 30, s1: PYLON_S + 30, track: crusher(phase) });
+    // the row at PYLON_S lies on a 17 degree bank, where the race rules allow no crusher: use the row on the straight
+    const { events } = duel({ s0: FLAT_ROW_S - 30, s1: FLAT_ROW_S + 30, track: crusher(phase) });
     assert.equal(ofType(events, 'projectile_block', 'PLASMA_BOLT').length, blocks, `phase ${phase}`);
     assert.equal(ofType(events, 'hit', 'PLASMA_BOLT').length, hits, `phase ${phase}`);
   }

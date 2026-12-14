@@ -10,14 +10,14 @@
 import { hash32 } from '../engine/prng.js';
 import { createProgression } from './progression.js';
 import { cupUnlocked, startCup, sanitizeCupRun, cupDone, cupRace, recordCupRace, cupStandings, finishCup } from './cups.js';
-import { dayNumberOf, createDailyTally, dailyTallyEvent, dailyRun, dailyView, dailyMultiplier, applyDailyRun, currentStreak, dailyChallenge, raceOffer } from './dailyChallenge.js';
+import { dayNumberOf, createDailyTally, dailyTallyEvent, dailyRun, dailyView, dailyMultiplier, applyDailyRun, currentStreak, dailyChallenge, dailyBest, raceOffer } from './dailyChallenge.js';
 
 /** The kinds of race main.js starts. Only 'testDrive' never pays; 'cup' and 'daily' add their own bookkeeping. */
 export const RACE_KINDS = Object.freeze(['single', 'cup', 'daily', 'challenge', 'testDrive']);
 
 /**
  * @param {{storage: object, today: () => string, officialKey?: (recipe: object, vehicle: string) => string|null,
- *   onChange?: (state: object) => void}} deps   today() returns the local day key 'YYYY-MM-DD' (dailyChallenge.dayKeyOf)
+ *   onChange?: (state: object) => void}} deps   today() returns the day key 'YYYY-MM-DD' (dailyChallenge.dayKeyOf: the UTC date)
  */
 export function createMetaGame({ storage, today, officialKey = () => null, onChange = () => {} }) {
   const prog = createProgression({ storage, officialKey, cupUnlocked, onChange });
@@ -39,9 +39,10 @@ export function createMetaGame({ storage, today, officialKey = () => null, onCha
       if (!me || info.autopilot === true) return;
       if (info.kind === 'daily' && typeof info.dayKey === 'string') {
         const challenge = dailyChallenge(info.dayKey, info.attempt | 0);
-        const r = applyDailyRun(prog.getState(), info.dayKey, dailyRun({ ...prog.tally(), ...dailyTally }, me, award ? award.medalNow : -1, offer), challenge);
+        const r = applyDailyRun(prog.getState(), info.dayKey, dailyRun({ ...prog.tally(), ...dailyTally }, me, award ? award.medalNow : -1, offer, info.standard === true && info.autopilot !== true), challenge);
         if (r.state !== prog.getState()) prog.setState(r.state);
-        summary.daily = { dayKey: info.dayKey, offer, bounties: r.bounties, bountyCredits: r.bountyCredits, streakCredits: r.streakCredits, streak: r.streak, firstOfDay: r.firstOfDay, multiplier: info.multiplier || 1 };
+        summary.daily = { dayKey: info.dayKey, offer, bounties: r.bounties, bountyCredits: r.bountyCredits, streakCredits: r.streakCredits, streak: r.streak, firstOfDay: r.firstOfDay, multiplier: info.multiplier || 1,
+          best: r.best, newBestLap: r.newBestLap, newBestTotal: r.newBestTotal, previousLapMs: r.previousLapMs, previousTotalMs: r.previousTotalMs };
       }
       if (info.kind === 'cup') {
         const before = sanitizeCupRun(prog.getState().cupRun);
@@ -92,10 +93,10 @@ export function createMetaGame({ storage, today, officialKey = () => null, onCha
     nextCupRace() { const run = sanitizeCupRun(prog.getState().cupRun); return run && !cupDone(run) ? cupRace(run) : null; },
     abandonCup() { if (prog.getState().cupRun) prog.setState({ ...prog.getState(), cupRun: null }); },
     // ---- the day
-    /** What the daily card shows: { dayKey, valid, raced, bounties, multiplier, streak, bestStreak }. */
+    /** What the daily card shows: { dayKey, valid, raced, bounties, multiplier, streak, bestStreak, best, log } (best: the day's personal best or null; log: the last days' bests). */
     daily() {
       const dayKey = today(), s = prog.getState(), d = dailyView(s, dayKey);
-      return { dayKey, valid: dayNumberOf(dayKey) >= 0 && dayNumberOf(dayKey) >= s.daily.lastDay, raced: d.raced, bounties: d.bounties.slice(), multiplier: dailyMultiplier(s, dayKey), streak: currentStreak(s, dayKey), bestStreak: s.daily.bestStreak };
+      return { dayKey, valid: dayNumberOf(dayKey) >= 0 && dayNumberOf(dayKey) >= s.daily.lastDay, raced: d.raced, bounties: d.bounties.slice(), multiplier: dailyMultiplier(s, dayKey), streak: currentStreak(s, dayKey), bestStreak: s.daily.bestStreak, best: dailyBest(s, dayKey), log: s.daily.log.slice() };
     },
   };
 }

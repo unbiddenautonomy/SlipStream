@@ -1,5 +1,6 @@
 // src/meta/dailyChallenge.js — the Daily Challenge: the day's seed, track, vehicle and mode, three bounties, the
-// streak (Stage 5 prompt section 6.4). Pure: the date comes in as a 'YYYY-MM-DD' key, never from a clock in here.
+// streak (Stage 5 prompt section 6.4), and since the hardening pass the UTC day, the countdown and the personal best
+// of the day. Pure: the date comes in as a Date or a 'YYYY-MM-DD' key, never from a clock in here.
 import { THEME_IDS, GRAMMAR_VERSION } from '../contracts.js';
 import { fnv1a, mulberry32 } from '../engine/prng.js';
 import { addCredits } from './progression.js';
@@ -11,13 +12,33 @@ export const DAILY = Object.freeze({
   JET_ONE_IN: 3,
   BOUNTY_PAY: 250, STREAK_PAY: 100, STREAK_CAP: 7,            // streak bonus: 100 x min(streak, 7) on the day's first finish
   RETRIES: 4,                                      // seeds tried when a day's track does not build
+  UTC: true,                                       // the day is the UTC date: one track for every player in the world, changing at 00:00 UTC
+  LOG_DAYS: 14,                                    // days of personal bests kept in daily.log
 });
 
-/** 'YYYY-MM-DD' of a Date in the player's local time. */
-export function dayKeyOf(date) {
+/**
+ * 'YYYY-MM-DD' of a Date: the UTC date by default (DAILY.UTC), so that the day key, and with it the track, the hazards,
+ * the theme, the vehicle, the mode, the rivals and the bounties, is the same for every player at the same moment.
+ * `utc` false gives the date in the player's local time.
+ */
+export function dayKeyOf(date, utc = DAILY.UTC) {
   const p = (n) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
+  return utc ? `${date.getUTCFullYear()}-${p(date.getUTCMonth() + 1)}-${p(date.getUTCDate())}`
+    : `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
 }
+/** Milliseconds from `date` to the next day key (the next 00:00 UTC by default): what the card counts down. 1 ... 86400000. */
+export function msToNextDay(date, utc = DAILY.UTC) {
+  const DAY = 86400000;
+  const into = utc ? ((date.getTime() % DAY) + DAY) % DAY : ((date.getHours() * 60 + date.getMinutes()) * 60 + date.getSeconds()) * 1000 + date.getMilliseconds();
+  return DAY - Math.min(DAY - 1, Math.max(0, into));
+}
+/** 'HH:MM:SS' of a countdown in milliseconds (rounded up to the second, so it reads 00:00:01 until the day turns). */
+export function countdownText(ms) {
+  const t = Math.max(0, Math.ceil((Number.isFinite(ms) ? ms : 0) / 1000)), p = (n) => String(n).padStart(2, '0');
+  return `${p(Math.floor(t / 3600))}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}`;
+}
+/** Four characters that name a built track (from its exactHash): two players compare them to see they race the same one. */
+export const trackTag = (track) => ((track && track.exactHash) >>> 0).toString(16).padStart(8, '0').slice(-4).toUpperCase();
 /** Days since 1970-01-01 of a day key (calendar days, so daylight saving and time zones cannot make a day 23 or 25 hours). -1 for a bad key. */
 export function dayNumberOf(dayKey) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey || '');
@@ -120,8 +141,14 @@ export function resolveDaily(dayKey, build) {
  * The run record the bounties are tested on: the race tally (progression.createRaceTally) and the daily tally in one
  * object, the player's result, the medal of the best lap (-1 for none) and the raceOffer of the race.
  */
-export function dailyRun(tally, result, medal, offer) {
-  return { ...tally, rank: result ? result.rank : 0, finished: !!(result && result.finished), medal: Number.isInteger(medal) ? medal : -1, offer: offer || raceOffer(null, 1, 'car') };
+export function dailyRun(tally, result, medal, offer, fair = true) {
+  const finished = !!(result && result.finished), ms = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v * 1000) : 0);
+  return {
+    ...tally, rank: result ? result.rank : 0, finished, medal: Number.isInteger(medal) ? medal : -1, offer: offer || raceOffer(null, 1, 'car'),
+    // for the personal best of the day: the best lap and the race time in ms (0 for none), and whether the run may
+    // set one (standard rules, driven by the player: the same rule as a medal)
+    lapMs: result ? ms(result.bestLapTime) : 0, totalMs: finished ? ms(result.totalTime) : 0, fair: fair === true,
+  };
 }
 /** The extra counters a daily run needs, from the events. */
 export function createDailyTally() { return { nearMisses: 0, drifts2: 0, pads: 0, rolls: 0 }; }
@@ -145,10 +172,11 @@ export function dailyMultiplier(state, dayKey) {
 }
 /**
  * Book a daily run started on `dayKey` (the key the race began on, not the key at its end). Returns
- * { state, bounties: [paid now], bountyCredits, streakCredits, streak, firstOfDay }.
+ * { state, bounties: [paid now], bountyCredits, streakCredits, streak, firstOfDay, best, newBestLap, newBestTotal,
+ * previousLapMs, previousTotalMs }: `best` is the day's personal best after this run (null while no fair run has finished).
  */
 export function applyDailyRun(state, dayKey, run, challenge = dailyChallenge(dayKey)) {
-  const day = dayNumberOf(dayKey), none = { state, bounties: [false, false, false], bountyCredits: 0, streakCredits: 0, streak: state.daily.streak, firstOfDay: false };
+  const day = dayNumberOf(dayKey), none = { state, bounties: [false, false, false], bountyCredits: 0, streakCredits: 0, streak: state.daily.streak, firstOfDay: false, best: null, newBestLap: false, newBestTotal: false, previousLapMs: 0, previousTotalMs: 0 };
   if (day < 0 || day < state.daily.lastDay) return none;             // a day before the latest one played: the clock went back
   const d = { ...dailyView(state, dayKey) };
   d.bounties = d.bounties.slice();
@@ -161,7 +189,25 @@ export function applyDailyRun(state, dayKey, run, challenge = dailyChallenge(day
     d.bestStreak = Math.max(d.bestStreak, d.streak); d.lastDay = day;
     streakCredits = DAILY.STREAK_PAY * Math.min(DAILY.STREAK_CAP, d.streak);
   }
-  return { state: addCredits({ ...state, daily: d }, bountyCredits + streakCredits), bounties: paid, bountyCredits, streakCredits, streak: d.streak, firstOfDay };
+  // the personal best of the day (local): the best lap, the best race time and the best place of fair, finished runs
+  const before = dailyBest(state, dayKey), best = { ...(before || { dayKey, lapMs: 0, totalMs: 0, rank: 0, runs: 0 }) };
+  let newBestLap = false, newBestTotal = false;
+  if (run.fair === true && run.finished) {
+    best.runs += 1;
+    if (run.lapMs > 0 && (best.lapMs === 0 || run.lapMs < best.lapMs)) { best.lapMs = run.lapMs; newBestLap = true; }
+    if (run.totalMs > 0 && (best.totalMs === 0 || run.totalMs < best.totalMs)) { best.totalMs = run.totalMs; newBestTotal = true; }
+    if (run.rank >= 1 && (best.rank === 0 || run.rank < best.rank)) best.rank = run.rank;
+    d.log = [best, ...(Array.isArray(d.log) ? d.log : []).filter((e) => e.dayKey !== dayKey)].slice(0, DAILY.LOG_DAYS);
+  }
+  return {
+    state: addCredits({ ...state, daily: d }, bountyCredits + streakCredits), bounties: paid, bountyCredits, streakCredits, streak: d.streak, firstOfDay,
+    best: best.runs > 0 ? best : null, newBestLap, newBestTotal, previousLapMs: before ? before.lapMs : 0, previousTotalMs: before ? before.totalMs : 0,
+  };
+}
+/** The player's best of `dayKey` from daily.log: { dayKey, lapMs, totalMs, rank, runs }, or null when no fair run finished that day. */
+export function dailyBest(state, dayKey) {
+  const log = state && state.daily && Array.isArray(state.daily.log) ? state.daily.log : [];
+  return log.find((e) => e.dayKey === dayKey) || null;
 }
 /** The streak as it stands on `dayKey`: 0 once a day has been missed. */
 export function currentStreak(state, dayKey) {

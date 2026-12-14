@@ -65,9 +65,11 @@ export function pacing(profile, { tracks = 150, limit = 5000 } = {}) {
   return { firstPart, everything, perNew, perRepeat, all };
 }
 export const PROFILES = Object.freeze({
-  newcomer: { rank: 5, aiSkill: 0.3, flowPeak: 1, clean: false, medal: 0 },     // fifth against easy rivals, a Bronze lap
-  regular: { rank: 3, aiSkill: 0.6, flowPeak: 3, clean: true, medal: 1 },       // third against the default rivals, Flow x3, a Silver lap
-  expert: { rank: 1, aiSkill: 0.9, flowPeak: 5, clean: true, medal: 2 },        // wins against hard rivals, Flow x5, a Gold lap
+  // consistent with the rivals' own laps (hardening pass): an easy pack laps between Silver and Bronze, the default
+  // pack's median rival inside Gold, the best rivals of a hard race near the Ace time
+  newcomer: { rank: 6, aiSkill: 0.3, flowPeak: 1, clean: false, medal: 0 },     // sixth against easy rivals, a Bronze lap
+  regular: { rank: 4, aiSkill: 0.6, flowPeak: 3, clean: true, medal: 2 },       // fourth against the default rivals, Flow x3, a Gold lap
+  expert: { rank: 1, aiSkill: 0.9, flowPeak: 5, clean: true, medal: 3 },        // wins against hard rivals, Flow x5, an Ace lap
 });
 
 export function metaCheck({ tracks, limits: R, metric, flags }) {
@@ -81,7 +83,7 @@ export function metaCheck({ tracks, limits: R, metric, flags }) {
   metrics.push(
     metric('Ace times matching the fixture', match, match === R.tracks && keys.length === R.tracks && Object.keys(golden.ace).length === R.tracks, `${R.tracks} of ${R.tracks}`, 'hard', '150'),
     metric('  Ace times, shortest to longest (s)', `${Math.min(...aces).toFixed(1)} to ${Math.max(...aces).toFixed(1)}`, true, '', 'report'),
-    metric('  medal factors Bronze, Silver, Gold', MEDAL.FACTORS.slice(0, 3).join(', '), MEDAL.FACTORS.join() === '1.28,1.15,1.06,1', '1.28, 1.15, 1.06', 'hard'),
+    metric('  medal factors Bronze, Silver, Gold', MEDAL.FACTORS.slice(0, 3).join(', '), MEDAL.FACTORS.join() === '1.16,1.09,1.04,1', '1.16, 1.09, 1.04', 'hard'),
   );
   // ---- 2. Ace against the reference lap (the rival at full skill alone, laps 2 and 3 of 3) ----------------------
   const every = flags.full ? 1 : R.sampleEvery, groups = { car: [], jetCircuit: [], jetCourse: [] };
@@ -98,8 +100,8 @@ export function metaCheck({ tracks, limits: R, metric, flags }) {
   const allRatios = [...groups.car, ...groups.jetCircuit, ...groups.jetCourse], lo = Math.min(...allRatios), hi = Math.max(...allRatios);
   metrics.push(
     metric(`reference laps not finished (${allRatios.length + unfinished} trials)`, unfinished, unfinished === 0, 0, 'hard', '0'),
-    metric('lowest Ace time / reference lap', lo, lo >= R.aceBand[0], `>= ${R.aceBand[0]}`, 'soft', '0.960'),
-    metric('highest Ace time / reference lap', hi, hi <= R.aceBand[1], `<= ${R.aceBand[1]}`, 'soft', '1.090'),
+    metric('lowest Ace time / reference lap', lo, lo >= R.aceBand[0], `>= ${R.aceBand[0]}`, 'soft', '0.952'),
+    metric('highest Ace time / reference lap', hi, hi <= R.aceBand[1], `<= ${R.aceBand[1]}`, 'soft', '1.043'),
     ...['car', 'jetCircuit', 'jetCourse'].map((g) => metric(`  mean Ace / reference, ${g} (${groups[g].length})`, mean(groups[g]), mean(groups[g]) >= R.aceMean[0] && mean(groups[g]) <= R.aceMean[1], `${R.aceMean[0]} to ${R.aceMean[1]}`, 'soft')),
   );
   // ---- 3. a year of Daily Challenges ---------------------------------------------------------------------------
@@ -161,11 +163,11 @@ export function metaCheck({ tracks, limits: R, metric, flags }) {
   const bare = encodeShare({ recipe: catalog[0], catalogIndex: 0 }).length;
   metrics.push(
     metric(`share codes that do not come back exactly (${R.shareTracks.length} ghost laps)`, inexact + noLap, inexact + noLap === 0, 0, 'hard', '0'),
-    metric('  longest code of a car lap at 10 Hz (characters)', carMax, carMax <= R.carChars, `<= ${R.carChars}`, 'soft', '1191'),
-    metric('  longest code of a jet lap at 10 Hz (characters)', jetMax, true, `over ${SHARE.SOFT_CHARS}: sent at 5 Hz`, 'report', '3004'),
-    metric('  longest jet code as sent (characters)', jetAuto, jetAuto <= R.jetChars, `<= ${R.jetChars}`, 'soft', '1938'),
+    metric('  longest code of a car lap at 10 Hz (characters)', carMax, carMax <= R.carChars, `<= ${R.carChars}`, 'soft', '1319'),
+    metric('  longest code of a jet lap at 10 Hz (characters)', jetMax, true, `over ${SHARE.SOFT_CHARS}: sent at 5 Hz`, 'report', '2996'),
+    metric('  longest jet code as sent (characters)', jetAuto, jetAuto <= R.jetChars, `<= ${R.jetChars}`, 'soft', '1927'),
     metric('  a catalog track without a ghost (characters)', bare, bare <= 6, '<= 6', 'soft', '6'),
-    metric('  worst playback error of a decoded ghost (m)', worstErr, worstErr <= R.playbackErr, `<= ${R.playbackErr}`, 'soft', '0.24'),
+    metric('  worst playback error of a decoded ghost (m)', worstErr, worstErr <= R.playbackErr, `<= ${R.playbackErr}`, 'soft', '0.27'),
     metric('decoder calls that threw', threw, threw === 0, 0, 'hard', '0'),
     metric(`  damaged codes accepted (${sample ? sample.length : 0} one-character changes)`, passedDamage, passedDamage <= R.damageMax, `<= ${R.damageMax}`, 'soft', '0'),
     metric('  truncated codes accepted', passedCut, passedCut === 0, 0, 'hard', '0'),
@@ -179,7 +181,7 @@ export function metaCheck({ tracks, limits: R, metric, flags }) {
   metrics.push(
     metric('cups that are not four known circuits, or share a circuit', cupBad, cupBad === 0 && CUPS.length === R.cups, 0, 'hard', '0'),
     metric('priced unlocks and their total (credits)', `${UNLOCKS.length}, ${all}`, UNLOCKS.length === R.unlocks && all === R.unlockTotal, `${R.unlocks}, ${R.unlockTotal}`, 'hard'),
-    metric('  races to the first part: newcomer, regular, expert', `${pace.newcomer.firstPart}, ${pace.regular.firstPart}, ${pace.expert.firstPart}`, pace.newcomer.firstPart <= R.firstPartMax, `newcomer <= ${R.firstPartMax}`, 'soft', '9, 3, 2'),
+    metric('  races to the first part: newcomer, regular, expert', `${pace.newcomer.firstPart}, ${pace.regular.firstPart}, ${pace.expert.firstPart}`, pace.newcomer.firstPart <= R.firstPartMax, `newcomer <= ${R.firstPartMax}`, 'soft', '11, 2, 1'),
     metric('  races to own everything: newcomer, regular, expert', `${pace.newcomer.everything}, ${pace.regular.everything}, ${pace.expert.everything}`, pace.regular.everything >= R.everything[0] && pace.regular.everything <= R.everything[1], `regular ${R.everything[0]} to ${R.everything[1]}`, 'soft'),
     metric('  credits of a race on a new track, then on a repeat (regular)', `${pace.regular.perNew}, ${pace.regular.perRepeat}`, true, '', 'report'),
     metric('  all 16 cups won once, with the four champion bonuses (credits)', cupTotal, true, '', 'report'),

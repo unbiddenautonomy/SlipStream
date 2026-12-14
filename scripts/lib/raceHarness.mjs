@@ -5,7 +5,7 @@
 // Counters come from public state and events only; race.aux is read for nothing but timing.
 
 import { RACE_EVENTS, OBSTACLE_KINDS, FIXED_DT, DEFAULT_CAR_SPEC, createRaceConfig, createVehicleSpec } from '../../src/contracts.js';
-import { MIN_SPACING, O } from '../../src/engine/obstacles.js';
+import { MIN_SPACING, O, prepRows } from '../../src/engine/obstacles.js';
 import { hashStep } from '../../src/engine/prng.js';
 import { createRace } from '../../src/engine/race.js';
 import { TUNING } from '../../src/engine/tuning.js';
@@ -46,7 +46,9 @@ export function runRace(track, opts = {}) {
   if (race.obstacles.some((o) => !all.has(o))) fail('race.obstacles is not a subset of track.obstacles');
   // every row is active while the race's spacing floor is the default car's (a faster build on the grid raises it)
   const floorOf = (v) => Math.max(MIN_SPACING, O.REACTION_TIME * v);
-  if (floorOf(race.designSpeed) === floorOf(DEFAULT_CAR_SPEC.topSpeed) && (race.obstacles.length !== track.obstacles.length || race.obstacles.some((o, k) => o !== track.obstacles[k]))) fail('race.obstacles differs from track.obstacles at the default design speed');
+  // (every row the race rules pass: obstacles.rowRule drops a row too close ahead of a demanding chunk, and a timed gate on a bank)
+  const std = prepRows(track).flatMap((r) => r.defs);
+  if (floorOf(race.designSpeed) === floorOf(DEFAULT_CAR_SPEC.topSpeed) && (race.obstacles.length !== std.length || race.obstacles.some((o, k) => o !== std[k]))) fail('race.obstacles differs from the planned rows the race rules pass, at the default design speed');
   st.rowsAll = new Set(track.obstacles.map((o) => o.t)).size;
   st.rowsActive = new Set(race.obstacles.map((o) => o.t)).size;
   st.rowCrossings = st.rowsActive * laps * n;
