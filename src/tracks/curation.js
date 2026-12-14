@@ -116,3 +116,18 @@ export function curate(golden, overrides) {
 export function curateSummary(res, total) {
   return `curate: ${res.changed.length} replaced, ${res.renamed.length} renamed, ${total - res.changed.length - res.renamed.length} untouched | ${res.ok ? 'OK' : 'FAILED'}`;
 }
+
+/**
+ * The Studio's Export (04 section 4.6): the complete CURATED_OVERRIDES statement for `picks`
+ * ({ [catalog id]: { seed, chunkSequence?, name? } }), in catalog order, ready to paste into catalog.js.
+ */
+export function overridesSource(picks) {
+  const q = (s) => `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+  const lines = buildCatalog().map((r) => r.id).filter((id) => picks[id]).map((id) => {
+    const p = picks[id], parts = [`seed: ${p.seed >>> 0}`];
+    if (p.chunkSequence && p.chunkSequence.length) parts.push(`chunkSequence: [${p.chunkSequence.map(q).join(', ')}]`);
+    if (p.name) parts.push(`name: ${JSON.stringify(String(p.name))}`);
+    return `  ${q(id)}: { ${parts.join(', ')} },`;
+  });
+  return ['export const CURATED_OVERRIDES = Object.freeze({', ...lines, '});'].join('\n');
+}

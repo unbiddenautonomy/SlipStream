@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { buildCatalog } from '../../src/tracks/catalog.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
-import { goldenEntry, GOLDEN_FIELDS } from '../../src/tracks/curation.js';
+import { goldenEntry, GOLDEN_FIELDS, overridesSource } from '../../src/tracks/curation.js';
 import { runCurate, FIXTURE } from '../curate.mjs';
 
 const ORIGINAL = fs.readFileSync(FIXTURE, 'utf8');
@@ -91,4 +91,13 @@ test('bad replacements fail with their message and leave the fixture byte-identi
     assert.equal(res.wrote, false, what);
     assert.equal(fs.readFileSync(file, 'utf8'), ORIGINAL, `${what}: the fixture is unchanged`);
   }
+});
+
+test('Export: the CURATED_OVERRIDES statement parses as JavaScript, in catalog order, and gives back the picks', async () => {
+  const picks = { 'solar_ruins-master-02': { seed: 99, chunkSequence: SEQ }, 'cyber_grid-pro-03': { seed: 777, name: "Owner's \"Pick\"" } };
+  const text = overridesSource(picks);
+  assert.match(text, /^export const CURATED_OVERRIDES = Object\.freeze\(\{\n  'cyber_grid-pro-03'.*\n  'solar_ruins-master-02'.*\n\}\);$/);
+  const mod = await import('data:text/javascript,' + encodeURIComponent(text));
+  assert.deepEqual(mod.CURATED_OVERRIDES, picks);
+  assert.equal(overridesSource({}), 'export const CURATED_OVERRIDES = Object.freeze({\n});');
 });

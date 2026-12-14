@@ -1,19 +1,21 @@
 // src/main.js — composition root (plan 06 section 6.1). The only module that knows every layer.
 //
-// App states: studio -> race <-> paused -> results -> studio. Until the Track Studio exists (slice 11) the studio is
-// the track viewer of slice 5: [ and ] step the catalog, Enter races the shown track.
-//   ?track=<recipe id> | ?seed=<text>&theme=<id>&tier=<0-3>     the track (default cyber_grid-novice-01); races at once
-//   ?view=1 | ?verify=1                                          open the viewer instead (verify: the in-browser golden check)
+// App states: studio -> race <-> paused -> results -> studio. The Track Studio (trackStudio.js) is the front door.
+//   no track or seed                                             open the Studio on the last track raced
+//   ?track=<recipe id> | ?seed=<text>&theme=<id>&tier=<0-3>     race that track at once; Quit or results lead to the Studio
+//   ?view=1 | ?verify=1                                          open the Studio on it instead (verify: the in-browser golden check)
+//   ?curate=1                                                    the Studio with its curation panel (04 section 4.6)
 //   race: mode=speed|combat laps=1..99 rivals=0..7 skill=0..1 raceSeed=<int> autopilot=1 cam=chase|fp
-//         speedScale=0.8..1.5 hops=0 reducedMotion=1
+//         speedScale=0.8..1.5 hops=0 reducedMotion=1   (mode, laps, rivals and skill apply to a race from the URL;
+//         the Studio's own choices apply to its races)
 // Settings, best laps and ghosts live in storage.js (04 section 4.3); a URL parameter overrides a stored setting for
 // this page only. Without raceSeed each race takes the next settings.raceCounter, so repeat races vary.
 import { ACESFilmicToneMapping, Color, PerspectiveCamera, SRGBColorSpace, WebGLRenderer } from 'three';
 import {
-  DIFFICULTY_TIERS, THEME_IDS, FIXED_DT, MAX_SUBSTEPS, createStageHooks, createThemeHooks, createRaceConfig,
+  THEME_IDS, FIXED_DT, MAX_SUBSTEPS, createStageHooks, createThemeHooks, createRaceConfig,
   createInputState, createVehicleSpec, validateVehicleSpec, deltaT, racerHeading, wrap01,
 } from './contracts.js';
-import { buildCatalog, getRecipe, makeRandomRecipe, seedFromText, trackKey } from './tracks/catalog.js';
+import { getRecipe, makeRandomRecipe, seedFromText, trackKey } from './tracks/catalog.js';
 import { buildTrack } from './engine/trackGrammar.js';
 import { createRace } from './engine/race.js';
 import { storage, loadSettings, saveSettings, loadBest, recordBest } from './engine/storage.js';
@@ -22,6 +24,7 @@ import { createDebugScene } from './render/debugScene.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
 import { createHud } from './ui/hud.js';
+import { createTrackStudio } from './ui/trackStudio.js';
 
 const canvas = document.getElementById('view');
 const ui = document.getElementById('ui');
@@ -37,10 +40,25 @@ scene.background = new Color(0x05070d);
 const camera = new PerspectiveCamera(68, 1, 0.3, 6000);
 const cameraRig = createCameraRig(camera);
 
+// In the Studio the preview is centred in the space right of the 340 px panel and above the stats strip.
+const STUDIO_PANEL = 340, STUDIO_STRIP = 90;
+let offsetOn = null;
+function previewOffset(on) {
+  if (on === offsetOn) return;
+  offsetOn = on;
+  const w = window.innerWidth, h = window.innerHeight;
+  if (on && w > 2 * STUDIO_PANEL && h > 2 * STUDIO_STRIP) {
+    // the camera's image, at the window's aspect, scaled down to fit the free area and centred on it: what the whole
+    // window showed now shows there (the window shows virtual pixels offset..offset + size)
+    const k = Math.min((w - STUDIO_PANEL) / w, (h - STUDIO_STRIP) / h), vw = k * w, vh = k * h;
+    camera.setViewOffset(vw, vh, vw / 2 - (w + STUDIO_PANEL) / 2, vh / 2 - (h - STUDIO_STRIP) / 2, w, h);
+  } else camera.clearViewOffset();
+}
 function resize() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  const on = offsetOn; offsetOn = null; if (on !== null) previewOffset(on);
 }
 window.addEventListener('resize', resize);
 resize();
@@ -50,7 +68,7 @@ const infoLine = document.createElement('div');
 infoLine.className = 'info-line';
 ui.appendChild(infoLine);
 
-const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false };
+const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false, raceKind: 'studio' };
 const settings = loadSettings();
 const input = createInput(window, navigator);
 const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item) });
@@ -65,56 +83,56 @@ function recipeFromUrl() {
   return getRecipe(params.get('track') || settings.lastRecipeId) || getRecipe('cyber_grid-novice-01');
 }
 
-function showTrack(recipe) {
-  const track = buildTrack(recipe);
-  if (track.error) { infoLine.textContent = `${recipe.id}: ${track.error} ${JSON.stringify(track.problems || track.reasons)}`; return false; }
+/** Show a built track in the preview (the Studio's showTrack): the debug scene, all its obstacles, the orbit camera. */
+function showBuiltTrack(track) {
   if (state.hooks) debugScene.dispose();
-  const hooks = createStageHooks({ theme: createThemeHooks(recipe.themeId) });
+  const hooks = createStageHooks({ theme: createThemeHooks(track.recipe.themeId) });
   debugScene.loadTrack(track, hooks);
   debugScene.setObstacles(track.obstacles);
   cameraRig.setMode('ORBIT');
   cameraRig.setOrbitTrack(track);
-  state.track = track; state.hooks = hooks; state.recipe = recipe; state.previewTime = 0;
-  const hex = (n) => (n >>> 0).toString(16).padStart(8, '0');
-  infoLine.textContent = `${recipe.name}  ·  ${DIFFICULTY_TIERS[recipe.tier]}  ·  ${track.length.toFixed(0)} m  ·  attempt ${track.attempt}  ·  geometryHash ${hex(track.geometryHash)}  ·  exactHash ${track.exactHash}  ·  ${recipe.id}  ·  Enter: race`;
-  return true;
+  state.track = track; state.hooks = hooks; state.recipe = track.recipe; state.previewTime = 0;
 }
 
-function stepCatalog(dir) {
-  const cat = buildCatalog();
-  const i = state.recipe ? cat.findIndex((r) => r.id === state.recipe.id) : -1;
-  showTrack(cat[(i + dir + cat.length) % cat.length]);
-}
-
-window.addEventListener('keydown', (e) => {
-  if (state.app !== 'studio') return;
-  if (e.code === 'BracketRight') stepCatalog(1);
-  else if (e.code === 'BracketLeft') stepCatalog(-1);
+const studio = createTrackStudio(ui, {
+  settings, storage, curateMode: params.get('curate') === '1',
+  saveSettings: () => saveSettings(settings),
+  showTrack: (track) => showBuiltTrack(track),
+  testDrive: () => startRace('testDrive'),
+  race: () => startRace('studio'),
+  onApproved: (recipe) => { if (state.hooks) state.hooks.progression.onTrackApproved(recipe); },
 });
 
 // ---------------------------------------------------------------------------------------------------------------
 // Race setup (06 section 6.1; URL parameters of 07 slice 8; settings of 04 section 4.3)
 // ---------------------------------------------------------------------------------------------------------------
-function raceOptionsFromUrl() {
+/**
+ * The options of a race of kind 'url' (started by ?track or ?seed), 'studio' (RACE) or 'testDrive' (a solo run of 99
+ * laps with no ghost, 04 section 4.4). Mode, laps, rivals and skill come from the URL for a URL race and from the
+ * Studio's settings otherwise; the developer parameters (speedScale, hops, autopilot, raceSeed) always apply.
+ */
+function raceOptions(kind) {
   const num = (k, def, lo, hi, int = false) => {
+    if (kind !== 'url' && ['laps', 'rivals', 'skill'].includes(k)) return def;
     if (!params.has(k)) return def;
     let v = Number(params.get(k));
     if (!Number.isFinite(v)) return def;
     if (int) v = Math.round(v);
     return Math.max(lo, Math.min(hi, v));
   };
+  const mode = kind === 'url' && params.has('mode') ? params.get('mode') : settings.mode;
   return {
-    mode: params.has('mode') ? (params.get('mode') === 'combat' ? 'combat' : 'speed') : settings.mode,
-    laps: num('laps', settings.laps, 1, 99, true),
-    aiCount: num('rivals', settings.aiCount, 0, 7, true),
-    aiSkill: num('skill', settings.aiSkill, 0, 1),
+    mode: mode === 'combat' ? 'combat' : 'speed',
+    laps: kind === 'testDrive' ? 99 : num('laps', Math.max(1, Math.min(99, settings.laps)), 1, 99, true),
+    aiCount: kind === 'testDrive' ? 0 : num('rivals', Math.max(0, Math.min(7, settings.aiCount)), 0, 7, true),
+    aiSkill: num('skill', Math.max(0, Math.min(1, settings.aiSkill)), 0, 1),
+    ghost: kind !== 'testDrive',
     raceSeed: num('raceSeed', null, 0, 0xffffffff, true),            // null: the next raceCounter
     speedScale: num('speedScale', 1, 0.8, 1.5),
     crestHops: params.get('hops') !== '0',
     autopilot: params.get('autopilot') === '1',
   };
 }
-const raceOpts = raceOptionsFromUrl();
 const urlCam = params.get('cam') === 'fp' ? 'FIRST_PERSON' : params.get('cam') === 'chase' ? 'CHASE' : null;
 let cameraMode = urlCam || (settings.cameraMode === 'FIRST_PERSON' ? 'FIRST_PERSON' : 'CHASE');
 cameraRig.setReducedMotion(params.get('reducedMotion') === '1' || settings.reducedMotion);
@@ -174,9 +192,11 @@ function interpolate(alpha) {
 const playerInput = createInputState();
 const loop = { acc: 0, alpha: 0, stepMs: 0, fps: 60, lastPad: null, menuIndex: 0 };
 
-function startRace() {
+function startRace(kind = state.raceKind) {
   const { track, hooks } = state;
   if (!track) return;
+  state.raceKind = kind;
+  const raceOpts = raceOptions(kind);
   const loadout = hooks.parts.getDefaultLoadout();
   const playerSpec = hooks.parts.resolveVehicleSpec(loadout, createVehicleSpec());
   const problems = validateVehicleSpec(playerSpec);
@@ -188,6 +208,7 @@ function startRace() {
   const config = createRaceConfig({
     mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
     raceSeed: raceOpts.raceSeed ?? settings.raceCounter, speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec,
+    ghostEnabled: raceOpts.ghost,
   });
   // best laps and ghosts are kept per trackKey, and only for the standard rules (05 section 5.9, "Race end")
   state.trackKey = trackKey(state.recipe);
@@ -208,11 +229,13 @@ function startRace() {
   cameraRig.setMode(cameraMode);
   cameraRig.snap(view);
   hud.hide('pause'); hud.hide('results'); hud.show('race');
+  studio.close();
   infoLine.classList.add('hidden');
   input.clearEdges();
   state.app = 'race';
 }
 
+/** Back to the Studio with the same recipe and refreshed best-lap text (04 section 4.4, "Return from a race"). */
 function toStudio() {
   state.race = null;
   hud.hide('race'); hud.hide('pause'); hud.hide('results');
@@ -220,6 +243,7 @@ function toStudio() {
   if (state.track) { debugScene.setObstacles(state.track.obstacles); cameraRig.setMode('ORBIT'); cameraRig.setOrbitTrack(state.track); }
   input.clearEdges();
   state.app = 'studio';
+  studio.open(state.recipe);
 }
 
 function pause() {
@@ -287,10 +311,11 @@ function uiActions() {
   a('musicToggle');                                  // music arrives in slice 12
   if (state.app === 'studio') {
     a('camera'); a('ghostToggle'); a('pause'); a('menuUp'); a('menuDown'); a('menuOk'); a('menuBack'); a('restart');
-    if (a('enter')) startRace();
+    if (a('enter')) studio.raceShortcut();          // Enter outside the panel: RACE
     return;
   }
   if (state.app === 'race') {
+    if (state.raceKind === 'testDrive' && a('pause')) { toStudio(); return; }   // a test drive: Escape returns at once
     if (a('ghostToggle')) toggleSetting('ghost', 'GHOST ON', 'GHOST OFF');
     if (a('camera')) {
       cameraMode = cameraRig.mode === 'CHASE' ? 'FIRST_PERSON' : 'CHASE';
@@ -330,13 +355,22 @@ function watchPad() {
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 window.addEventListener('blur', () => pause());
 
-const openViewer = params.get('view') === '1' || params.get('verify') === '1';
-if (showTrack(recipeFromUrl()) && !openViewer) startRace();
+// start: a track or seed in the URL races at once (unless ?view, ?verify or ?curate asks for the Studio); otherwise
+// the Studio opens on the last track raced
+{
+  const direct = params.has('track') || params.has('seed');
+  const wantStudio = !direct || ['view', 'verify', 'curate'].some((k) => params.get(k) === '1');
+  if (direct) {
+    const recipe = recipeFromUrl(), track = buildTrack(recipe);
+    if (track.error) { infoLine.textContent = `${recipe.id}: ${track.error} ${JSON.stringify(track.problems || track.reasons)}`; studio.open(); }
+    else { showBuiltTrack(track); studio.adopt(track); if (wantStudio) studio.open(recipe); else startRace('url'); }
+  } else studio.open(getRecipe(settings.lastRecipeId) || getRecipe('cyber_grid-novice-01'));
+}
 
 if (params.get('verify') === '1') {
   const verifyLine = document.createElement('div');
   verifyLine.className = 'info-line';
-  verifyLine.style.bottom = '34px';
+  verifyLine.style.bottom = '34px'; verifyLine.style.left = '360px';
   verifyLine.textContent = 'verify: running…';
   ui.appendChild(verifyLine);
   import('./dev/verifyCatalog.js').then(async ({ verifyCatalog }) => {
@@ -377,6 +411,7 @@ renderer.setAnimationLoop((now) => {
     if (race.results && state.app === 'race') showResults();
   }
   if (state.race && state.app !== 'studio') {
+    previewOffset(false);
     interpolate(loop.alpha);
     hud.setDebugInfo({ fps: loop.fps, msPerStep: loop.stepMs, padId: input.padId, storage: storage.isPersistent() ? 'persistent' : 'memory only (not saved)' });
     debugScene.update(state.race, view, dtReal);
@@ -384,6 +419,7 @@ renderer.setAnimationLoop((now) => {
     hud.update(state.race, view);
     if (state.hooks) state.hooks.theme.update(dtReal, { time: state.race.time, player: state.race.racers[0] });
   } else {
+    previewOffset(true);
     state.previewTime += dtReal;
     debugScene.setStudioTime(state.previewTime);
     debugScene.update(null, null, dtReal);
