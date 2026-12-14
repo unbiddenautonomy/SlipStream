@@ -151,3 +151,33 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; col
 .menu-keys { margin-top: 14px; display: grid; gap: 4px; text-align: left; font-size: 13px; }
 .menu-keys .key-row { display: flex; justify-content: space-between; gap: 18px; }
 .menu-keys .key { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #7fd8ff; }
+
+/* ---- Stage 5: medals, credits and the award (prompt section 9: flat, muted metal, a name beside every mark) ---- */
+.hud-tr .medal-target { margin-top: -4px; font: 600 12px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; opacity: 0.85; }
+.medal-mark { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; }
+.medal-disc { display: inline-block; width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+.medal-disc.bronze { background: #a9713f; }
+.medal-disc.silver { background: #b9bec6; }
+.medal-disc.gold { background: #c9a646; }
+.medal-disc.ace { background: #3b4048; box-shadow: inset 0 0 0 1px #c8ced6, inset 0 -2px 0 rgba(0, 0, 0, 0.3); }
+.medal-disc.none { background: transparent; box-shadow: inset 0 0 0 1px rgba(200, 210, 225, 0.35); }
+.medal-name { font-size: 12px; }
+.credits { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; }
+.coin { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #b89a52; box-shadow: inset 0 0 0 1.5px #8a7238; }
+.award { margin: 4px auto 12px; max-width: 420px; text-align: left; font-size: 13px; }
+.award-lines { border-top: 1px solid rgba(200, 220, 255, 0.15); padding-top: 6px; }
+.award-line, .award-sum, .medal-you { display: flex; align-items: center; gap: 8px; padding: 1px 0; }
+.award-label { flex: 1; opacity: 0.85; }
+.award-x3 { font-size: 11px; opacity: 0.7; }
+.award-credits { font-variant-numeric: tabular-nums; }
+.award-sum { border-top: 1px solid rgba(200, 220, 255, 0.15); margin-top: 6px; padding-top: 6px; }
+.award-total, .award-balance { font-weight: 600; }
+.medal-row { display: flex; gap: 10px; justify-content: space-between; margin-top: 10px; }
+.medal-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; opacity: 0.55; }
+.medal-cell.got { opacity: 1; }
+.medal-time { font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.medal-new { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #cfe3ff; }
+.medal-you { margin-top: 6px; white-space: nowrap; }
+.medal-you .award-label { flex: 0 0 auto; }
+.medal-you .medal-time { margin-right: auto; }
+.award-note { margin-top: 4px; font-size: 11px; opacity: 0.65; }

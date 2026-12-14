@@ -1,0 +1,113 @@
+// src/ui/awardView.js — the award of a finished race on the results screen (Stage 5 prompt 8.3), and the small marks the
+// other screens share: a medal disc with its name, a credits figure with a coin mark.
+//
+//   renderAward(parent, summary, { credits, animate }) -> void
+//     summary = metaGame.lastSummary(): { award, daily, cup }. The award lines in order with their labels, the total and
+//     the new balance (counted up over half a second unless `animate` is false), then the medal row: the four medal
+//     times, this race's best lap and the medal held, with "new" on a medal just earned.
+//   medalMark(parent, k) · creditsText(n) · AWARD_LABELS · MEDAL_NAMES · awardLabel(id)
+//
+// Plain DOM over the canvas, styled in ui.css. Colour is never the only signal: every disc carries its name.
+import { formatTime } from './hud.js';
+
+export const MEDAL_NAMES = Object.freeze(['Bronze', 'Silver', 'Gold', 'Ace']);
+const MEDAL_CLASSES = ['bronze', 'silver', 'gold', 'ace'];
+/** The results screen's label of each raceAward line id (prompt 8.3). */
+export const AWARD_LABELS = Object.freeze({
+  place: 'Finishing place',
+  medal_bronze: 'First Bronze medal', medal_silver: 'First Silver medal', medal_gold: 'First Gold medal', medal_ace: 'First Ace medal',
+  flow: 'Flow bonus', clean: 'Clean race', rings: 'Rings', hits: 'Weapon hits', deflects: 'Deflected shots', untouched: 'Untouched',
+});
+export const awardLabel = (id) => AWARD_LABELS[id] || id;
+/** Lines the Daily Challenge's ×3 multiplies: the place and the bonuses, never the medals. */
+const multiplied = (id) => !id.startsWith('medal_');
+const COUNT_UP = 0.5;                       // s
+const NOT_OFFICIAL = 'Medals are kept on the 150 catalog tracks';
+
+/** A whole number of credits with thin thousands separators. */
+export function creditsText(n) {
+  return Math.max(0, Math.round(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; };
+
+/** A small metal disc and the medal's name beside it. k: an index into MEDAL_NAMES; -1 draws "No medal". */
+export function medalMark(parent, k, withName = true) {
+  const w = el('span', 'medal-mark', parent);
+  if (k < 0) { el('span', 'medal-disc none', w); if (withName) el('span', 'medal-name', w, 'No medal'); return w; }
+  el('span', `medal-disc ${MEDAL_CLASSES[k]}`, w);
+  if (withName) el('span', 'medal-name', w, MEDAL_NAMES[k]);
+  return w;
+}
+/** A credits figure with its coin mark. Returns the number node (for a count-up). */
+export function creditsMark(parent, n, cls = '') {
+  const w = el('span', `credits ${cls}`, parent);
+  el('span', 'coin', w);
+  return el('span', 'credits-n', w, creditsText(n));
+}
+
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Count nodes up from `from` to `to` over COUNT_UP seconds (or set them at once). */
+function countUp(pairs, animate) {
+  if (!animate || reducedMotion() || typeof requestAnimationFrame !== 'function') { for (const [node, , to] of pairs) node.textContent = creditsText(to); return; }
+  const t0 = performance.now();
+  const step = () => {
+    const k = Math.min(1, (performance.now() - t0) / (COUNT_UP * 1000)), e = 1 - (1 - k) * (1 - k);
+    for (const [node, from, to] of pairs) { if (!node.isConnected && k > 0) continue; node.textContent = creditsText(from + (to - from) * e); }
+    if (k < 1) requestAnimationFrame(step);
+  };
+  step();
+}
+
+/**
+ * The award block of the results screen.
+ * @param {HTMLElement} parent
+ * @param {{award: object|null, daily: object|null, cup: object|null}|null} summary
+ * @param {{credits?: number, animate?: boolean}} [opts]  credits: the balance after the race
+ */
+export function renderAward(parent, summary, { credits = 0, animate = true } = {}) {
+  const a = summary && summary.award;
+  if (!a) return null;
+  const box = el('div', 'award', parent);
+  const daily = summary.daily, extra = daily ? daily.bountyCredits + daily.streakCredits : 0;
+  const total = a.total + extra, x3 = daily && daily.multiplier > 1;
+  const counts = [];
+  if (a.lines.length || extra) {
+    const list = el('div', 'award-lines', box);
+    for (const line of a.lines) {
+      const r = el('div', 'award-line', list);
+      el('span', 'award-label', r, awardLabel(line.id));
+      if (x3 && multiplied(line.id)) el('span', 'award-x3', r, '×3 Daily');
+      el('span', 'award-credits', r, '+' + creditsText(line.credits));
+    }
+    if (daily && daily.bountyCredits) { const r = el('div', 'award-line', list); el('span', 'award-label', r, 'Daily bounties'); el('span', 'award-credits', r, '+' + creditsText(daily.bountyCredits)); }
+    if (daily && daily.streakCredits) { const r = el('div', 'award-line', list); el('span', 'award-label', r, `Daily streak (${daily.streak})`); el('span', 'award-credits', r, '+' + creditsText(daily.streakCredits)); }
+  }
+  const sum = el('div', 'award-sum', box);
+  el('span', 'award-label', sum, 'Credits earned');
+  const totalN = creditsMark(sum, animate ? 0 : total, 'award-total');
+  const bal = el('div', 'award-line', box);
+  el('span', 'award-label', bal, 'Balance');
+  const balN = creditsMark(bal, animate ? credits - total : credits, 'award-balance');
+  counts.push([totalN, 0, total], [balN, credits - total, credits]);
+  if (a.times) {
+    const row = el('div', 'medal-row', box);
+    a.times.forEach((t, k) => {
+      const c = el('div', `medal-cell${a.medalNow >= k ? ' got' : ''}`, row);
+      medalMark(c, k);
+      el('span', 'medal-time', c, formatTime(t));
+      if (a.official && a.medalNow >= k && a.medalBefore < k) el('span', 'medal-new', c, 'new');
+    });
+    const you = el('div', 'medal-you', box);
+    el('span', 'award-label', you, 'Your best lap');
+    el('span', 'medal-time', you, formatTime(a.lap ?? null));
+    if (a.medalNow >= 0) medalMark(you, a.medalNow);
+    if (a.official) {
+      const held = Math.max(a.medalBefore, a.medalNow);
+      el('span', 'award-label', you, 'Held');
+      medalMark(you, held);
+    } else el('div', 'award-note', box, NOT_OFFICIAL);
+  }
+  countUp(counts, animate);
+  return box;
+}

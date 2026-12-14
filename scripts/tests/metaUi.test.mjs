@@ -1,0 +1,33 @@
+// Stage 5 wiring that is not in the package's tests: the 150 official keys, a label for every award line the award
+// table can produce, and the medal names.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { officialKeys, officialKey, shareCatalog } from '../../src/meta/officialTracks.js';
+import { raceAward, PAY, MEDAL_IDS } from '../../src/meta/progression.js';
+import { AWARD_LABELS, awardLabel, MEDAL_NAMES, creditsText } from '../../src/ui/awardView.js';
+import { getRecipe, recordKey } from '../../src/tracks/catalog.js';
+import { buildJetCatalog } from '../../src/tracks/jetCourses.js';
+
+test('official tracks: exactly 150 keys, circuits as a car and jet courses as a jet only', () => {
+  assert.equal(officialKeys().size, 150);
+  const c = getRecipe('cyber_grid-novice-01'), j = buildJetCatalog()[0];
+  assert.equal(officialKey(c, 'car'), recordKey(c, 'car'));
+  assert.equal(officialKey(c, 'jet'), null);                    // a circuit flown as a jet keeps no medal
+  assert.equal(officialKey(j, 'jet'), recordKey(j, 'jet'));
+  assert.equal(officialKey({ ...c, seed: c.seed + 1 }, 'car'), null);
+  assert.equal(officialKey(null, 'car'), null);
+  assert.equal(shareCatalog().length, 150);
+});
+
+test('award view: every line id raceAward can produce has a label', () => {
+  const a = raceAward({ rank: 1, finished: true, laps: 3, aiCount: 7, aiSkill: 1, mode: 'combat', flowPeak: 5, clean: true, rings: 10,
+    weaponHits: 1, deflects: 1, untouched: true, medalBefore: -1, medalNow: 3, official: true, multiplier: 1 });
+  const ids = new Set(a.lines.map((l) => l.id));
+  for (const id of ['place', 'flow', 'clean', 'rings', 'hits', 'deflects', 'untouched', ...MEDAL_IDS.map((m) => 'medal_' + m)]) assert.ok(AWARD_LABELS[id], id);
+  for (const id of ids) assert.notEqual(awardLabel(id), id, `${id} has a label`);
+  assert.equal(AWARD_LABELS.place, 'Finishing place');
+  assert.equal(AWARD_LABELS.medal_ace, 'First Ace medal');
+  assert.equal(MEDAL_NAMES.length, PAY.MEDAL.length);
+  assert.equal(creditsText(41200), '41,200');
+  assert.equal(creditsText(-5), '0');
+});
