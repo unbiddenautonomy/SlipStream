@@ -6,6 +6,7 @@
 import { loft, loftSection, loftPoint, sectionPoint, rbox, box, rod, tube, plateYZ, plateXZ, wingElement, lathe, ringX, torusX, sweepX, merge, mirrorX, both, xform } from './carGeo.js';
 import { tag } from './carMaterial.js';
 import { Vector3 } from 'three';
+import { haloGt } from './chassisHalo.js';
 
 export const ENV = Object.freeze({ halfWidth: 0.9, nose: -2.1, tail: 2.1, top: 0.75, road: -0.35, floor: -0.20, axleFront: -1.30, axleRear: 1.25 });
 /** Detail levels. `ds`: loft step along the car, `sides`: points around a loft section, `seg`: segments around a wheel or nozzle, `fine`: small parts modelled (tread grooves and lugs, rounded spokes, nozzle vanes, collar rings). */
@@ -117,7 +118,7 @@ function titan(q) {
   add('accent', both(xform(box(0.006, 0.012, 1.20), { pos: [0.868, 0.03, 0.05] })));
   return { list: add.list, hard: { frontNose: [0, -0.10, -2.02], wingMount: [0, 0.49, 1.74], rearCore: [0, 0.07, 2.00], noseHalf: 0.45, trail: [0.72, -0.10, 2.04], pivot: { f: [0.42, -0.10, 0.10], r: [0.46, -0.10, 0.12] } }, fender: { style: 'box', a0: -80 * D, a1: 85 * D, over: 0.02 } };
 }
-export const CHASSIS = Object.freeze({ dart_mk1: dart, interceptor_v8: interceptor, titan_rig: titan });
+export const CHASSIS = Object.freeze({ dart_mk1: dart, interceptor_v8: interceptor, titan_rig: titan, halo_gt: haloGt });
 
 // ---------------------------------------------------------------------------------------------- wheels
 /** Tyre section as [radius, across] points, counter-clockwise, with optional grooves cut into the tread. */
@@ -131,6 +132,7 @@ const WHEEL_DIMS = Object.freeze({
   drift_slicks: { f: { R: 0.33, W: 0.28 }, r: { R: 0.36, W: 0.34 }, side: 0.105 },
   hybrid_tread: { f: { R: 0.33, W: 0.26 }, r: { R: 0.36, W: 0.30 }, side: 0.110 },
   mag_claws: { f: { R: 0.34, W: 0.27 }, r: { R: 0.36, W: 0.31 }, side: 0.120 },
+  halo_blades: { f: { R: 0.35, W: 0.27 }, r: { R: 0.38, W: 0.32 }, side: 0.078 },
 });
 /** A right-hand wheel (outer face toward +X). Returns { R, W, spin: [...], fixed: [...] }; the assembler mirrors it for the left side. */
 function wheel(id, rear, q) {
@@ -146,8 +148,13 @@ function wheel(id, rear, q) {
   if (id === 'drift_slicks') for (let k = 0; k < 5; k++) for (const o of [-0.035, 0.035]) spokes.push(spoke(0.026, 0.026, k * 72 * D, 0, o));
   if (id === 'hybrid_tread') for (let k = 0; k < 10; k++) spokes.push(spoke(0.024, 0.022, k * 36 * D));
   if (id === 'mag_claws') { for (let k = 0; k < 12; k++) spokes.push(spoke(0.075, 0.008, k * 30 * D, 38 * D)); spokes.push(ringX(RIM - 0.065, RIM - 0.008, fx + 0.006, seg, 0.01)); }
-  spin('alloy', merge(spokes));
-  spin('accent', torusX(RIM - 0.045, 0.0055, fx - 0.03, seg, q.fine ? 5 : 4));
+  if (id === 'halo_blades') {   // five slim twin blades over a dark dish, and a light ring on the rim's outer lip
+    for (let k = 0; k < 5; k++) for (const o of [-0.5, 0.5]) spokes.push(spoke(0.022, 0.02, (k * 72 + o * 16) * D, 0, o * 0.05));
+    spin('steel', ringX(0.05, RIM - 0.01, fx - 0.03, seg, 0.008))('alloy', merge(spokes))('accent', torusX(RIM - 0.006, 0.0075, W / 2 - 0.022, seg * 2, q.fine ? 6 : 4));
+  } else {
+    spin('alloy', merge(spokes));
+    spin('accent', torusX(RIM - 0.045, 0.0055, fx - 0.03, seg, q.fine ? 5 : 4));
+  }
   if (id === 'drift_slicks' && q.fine) spin('red', ringX(R - 0.062, R - 0.05, W / 2 + 0.0015, seg, 0.003));
   if (id === 'hybrid_tread' && q.fine) spin('yellow', ringX(R - 0.062, R - 0.05, W / 2 + 0.0015, seg, 0.003));
   if (id === 'mag_claws' && q.fine) {
@@ -168,7 +175,7 @@ export function fender(spec, R, W) {
   const outline = [[-hw, r0], [-hw * 0.55, r0 + c * 0.8], [0, r0 + c], [hw * 0.55, r0 + c * 0.8], [hw, r0], [hw, r0 - t], [0, r0 + c - t], [-hw, r0 - t]];
   return tag(sweepX(outline, spec.a0, spec.a1, 16, true), 'paint');
 }
-export const WHEELS = Object.freeze({ drift_slicks: (rear, q) => wheel('drift_slicks', rear, q), hybrid_tread: (rear, q) => wheel('hybrid_tread', rear, q), mag_claws: (rear, q) => wheel('mag_claws', rear, q) });
+export const WHEELS = Object.freeze({ halo_blades: (rear, q) => wheel('halo_blades', rear, q), drift_slicks: (rear, q) => wheel('drift_slicks', rear, q), hybrid_tread: (rear, q) => wheel('hybrid_tread', rear, q), mag_claws: (rear, q) => wheel('mag_claws', rear, q) });
 
 // ---------------------------------------------------------------------------------------------- reactors
 // Reactor space: origin at the tail hardpoint `rearCore`, +Z rearward. A reactor is a compact tail module that must stay inside
@@ -210,7 +217,9 @@ function siphon(q) {             // one wide slot nozzle with guide vanes and in
   add('black', merge(louvres));
   return { list: add.list, exit: 0.17, nodes: [], flames: [{ pos: [0, 0, 0.155], r: 0.075, sx: 4.2, sy: 0.6 }] };
 }
-export const REACTORS = Object.freeze({ overdrive_turbine: turbine, capacitor_bank: bank, slipstream_siphon: siphon });
+/** No visible reactor: the drive is sealed inside an enveloping body. */
+const sealed = () => ({ list: [], exit: 0, nodes: [], flames: [] });
+export const REACTORS = Object.freeze({ sealed, overdrive_turbine: turbine, capacitor_bank: bank, slipstream_siphon: siphon });
 
 // ---------------------------------------------------------------------------------------------- aero kits
 // A kit has a rear element (wing space: origin at the hardpoint `wingMount`) and a front element (car space, built from ctx).
@@ -257,7 +266,9 @@ function canards(q, ctx) {
   }
   return { rear: rear.list, front: front.list, nodes };
 }
-export const WINGS = Object.freeze({ low_drag_fin: fin, tri_wing_downforce: tri, active_canards: canards });
+/** No separate aero kit: the body carries its own tail lip. */
+const integral = () => ({ rear: [], front: [], nodes: [] });
+export const WINGS = Object.freeze({ integral, low_drag_fin: fin, tri_wing_downforce: tri, active_canards: canards });
 
 /** Wishbones of one corner in arm space: origin on the inner hinge line at mid height, +X outward. len is hinge to upright. */
 export function wishbones(len, dyLo, dyHi) {

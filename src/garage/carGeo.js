@@ -124,6 +124,8 @@ export function plateXZ(pts, thickness, y = 0, bevel = 0.004) {
   _m.set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1); g.applyMatrix4(_m);           // u -> x, v -> -z, depth -> y
   return plain(g).translate(0, y + bevel, 0);
 }
+/** A plate standing in the XY plane (tail and nose panels). pts are [x, y]; thickness toward +Z from z. */
+export function plateXY(pts, thickness, z = 0, bevel = 0.004) { return plain(extrude(pts, thickness - 2 * bevel, bevel)).translate(0, 0, z + bevel); }
 /** Airfoil outline as [z, y] points: leading edge at the origin, chord toward +Z. camber < 0 is an inverted (downforce) section. */
 export function airfoil(chord, thick = 0.12, camber = -0.06, n = 12) {
   const up = [], lo = [];

@@ -54,12 +54,12 @@ export function createCarKit({ quality = 'high' } = {}) {
   }); };
   /** One wheel: `side` -1 left, +1 right. The fixed half carries the chassis' fender, if it has one. */
   const wheel = (x, rear, side, chassisId) => { const ch = chassis(chassisId), wid = id(WHEELS, x, 'wheels'); return memo(`w:${wid}:${rear ? 1 : 0}:${side}:${ch.fender ? ch.id : '-'}`, () => {
-    const w = WHEELS[wid](rear, q), fixed = ch.fender ? [...w.fixed, fender(ch.fender, w.R, w.W)] : w.fixed;
+    const w = WHEELS[wid](rear, q), fixed = ch.fender && ch.fender.style !== 'body' ? [...w.fixed, fender(ch.fender, w.R, w.W)] : w.fixed;   // 'body': the arch is part of the chassis skin
     return { R: w.R, W: w.W, spin: keep(fuse(side > 0 ? w.spin : mirrored(w.spin))), fixed: keep(fuse(side > 0 ? fixed : mirrored(fixed))) };
   }); };
   /** The wishbones of one axle (right side; the model mirrors the mesh for the left). */
   const arm = (chassisId, wheelsId, rear) => { const ch = chassis(chassisId), wid = id(WHEELS, wheelsId, 'wheels'); return memo(`s:${ch.id}:${wid}:${rear ? 1 : 0}`, () => {
-    const w = wheel(wid, rear, 1, chassisId), [px, yLo, yHi] = ch.hard.pivot[rear ? 'r' : 'f'], hubX = ENV.halfWidth - w.W / 2 - (ch.fender ? ch.fender.over : 0), len = hubX - w.W / 2 - 0.05 - px, mid = (yLo + yHi) / 2;
+    const w = wheel(wid, rear, 1, chassisId), [px, yLo, yHi] = ch.hard.pivot[rear ? 'r' : 'f'], hubX = (ch.hard.halfWidth ?? ENV.halfWidth) - w.W / 2 - (ch.fender ? ch.fender.over : 0), len = hubX - w.W / 2 - 0.05 - px, mid = (yLo + yHi) / 2;
     return { geo: keep(fuse([wishbones(len, yLo - mid, yHi - mid)])), px, mid, len, hubX };
   }); };
   return {
@@ -101,7 +101,7 @@ export function buildCarModel(kit, request) {
   // wheels and wishbones
   const wheels = [], corners = [];
   for (let i = 0; i < 4; i++) {
-    const side = i % 2 ? 1 : -1, rear = i >= 2, w = kit.wheel(parts.wheels, rear, side, parts.chassis), a = kit.arm(parts.chassis, parts.wheels, rear), z = rear ? ENV.axleRear : ENV.axleFront, rest = w.R - 0.35;
+    const side = i % 2 ? 1 : -1, rear = i >= 2, w = kit.wheel(parts.wheels, rear, side, parts.chassis), a = kit.arm(parts.chassis, parts.wheels, rear), z = rear ? (H.axle ? H.axle.r : ENV.axleRear) : (H.axle ? H.axle.f : ENV.axleFront), rest = w.R - 0.35;   // a chassis may carry its own wheelbase and width
     const g = new Group(); g.position.set(side * a.hubX, rest, z); put(w.spin, null, g); put(w.fixed, null, g); root.add(g); wheels.push(g);
     const arm = put(a.geo, [side * a.px, a.mid, z]); arm.scale.x = side;
     corners.push({ side, rear, rest, R: w.R, W: w.W, hubX: a.hubX, len: a.len, y: rest, arm });
