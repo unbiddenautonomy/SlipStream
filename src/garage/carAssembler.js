@@ -19,7 +19,10 @@ import { glowColor, RENDER_ORDER } from '../render/glow.js';
 export const RIG = Object.freeze({ travelGain: 0.35, droop: 0.12, steerLock: 0.35, lean: 0.03, leanSpeed: 60, leanLambda: 8, wheelLambdaGround: 30, wheelLambdaAir: 10, flameLambda: 12, nodeLambda: 9, brakeLambda: 14, brakeSpeed: 20, hazardHz: 3, hazardLow: 0.12 });
 
 export const FLAME_VERT = 'varying vec3 vN;\nvarying vec3 vV;\nvarying float vT;\nvoid main() {\n\tvT = uv.y;\n\tvec4 mv = modelViewMatrix * vec4( position, 1.0 );\n\tvN = normalize( normalMatrix * normal );\n\tvV = normalize( -mv.xyz );\n\tgl_Position = projectionMatrix * mv;\n}';
-export const FLAME_FRAG = 'uniform vec3 uColor;\nuniform float uBoost;\nuniform float uTime;\nvarying vec3 vN;\nvarying vec3 vV;\nvarying float vT;\nvoid main() {\n\tfloat facing = pow( abs( dot( normalize( vN ), normalize( vV ) ) ), 1.7 );\n\tfloat along = pow( 1.0 - vT, 1.5 ) * smoothstep( 0.0, 0.05, vT );\n\tfloat diamonds = 1.0 + 0.3 * uBoost * cos( vT * 26.0 - uTime * 40.0 );\n\tgl_FragColor = vec4( uColor * facing * along * diamonds, 1.0 );\n}';
+// The max() under the fractional pow is load-bearing: on a multisampled target the pixel-centre sample of an edge pixel
+// can read vT a hair outside its vertex range, and pow with a negative base is NaN on Metal (ANGLE); one NaN pixel under
+// AdditiveBlending poisons the half-float scene buffer and the bloom mip chain turns the whole frame black.
+export const FLAME_FRAG = 'uniform vec3 uColor;\nuniform float uBoost;\nuniform float uTime;\nvarying vec3 vN;\nvarying vec3 vV;\nvarying float vT;\nvoid main() {\n\tfloat facing = pow( abs( dot( normalize( vN ), normalize( vV ) ) ), 1.7 );\n\tfloat along = pow( max( 1.0 - vT, 0.0 ), 1.5 ) * smoothstep( 0.0, 0.05, vT );\n\tfloat diamonds = 1.0 + 0.3 * uBoost * cos( vT * 26.0 - uTime * 40.0 );\n\tgl_FragColor = vec4( uColor * facing * along * diamonds, 1.0 );\n}';
 
 /** Merge surface-tagged part geometries into ONE indexed geometry and dispose the sources. Returns null for an empty list. */
 export function fuse(list) {
