@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Matrix4 } from 'three';
-import { MODEL_INFO, MODEL_SURFACES, modelShape, adoptModel, disposeModels } from '../../src/render/modelKit.js';
+import { MODEL_INFO, MODEL_SURFACES, modelShape, modelsUsedBy, adoptModel, disposeModels } from '../../src/render/modelKit.js';
 import { createScenery, PROP_SHAPES } from '../../src/render/scenery.js';
 import { SURFACE } from '../../src/render/sceneryTextures.js';
 import { buildCatalog, CATALOG_MASTER_SEED } from '../../src/tracks/catalog.js';
@@ -35,15 +35,16 @@ test('models: every piece is a valid shape, in metres, anchored as the table say
       assert.equal(body.groups.length, surfaces.length, `${m.id}: one group per surface`);
       assert.equal(body.groups.reduce((s, g) => s + g.count, 0), body.index.count, `${m.id}: groups cover the body`);
     }
-    for (const s of surfaces) assert.ok(MODEL_SURFACES[s] && SURFACE[MODEL_SURFACES[s].kind] || ['glow', 'glow2', 'warn'].includes(s), `${m.id}: surface ${s} has a default spec`);
+    for (const s of surfaces) assert.ok(MODEL_SURFACES[s] && SURFACE[MODEL_SURFACES[s].kind] || ['glow', 'glow2', 'warn', 'lamp'].includes(s), `${m.id}: surface ${s} has a default spec`);
     let y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity, dark = 0;
     for (let i = 0; i < a.position.count; i++) { const y = a.position.getY(i), z = a.position.getZ(i); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z); if (a.color.getX(i) + a.color.getY(i) + a.color.getZ(i) < 0.01) dark++; }
     assert.ok(dark < 0.05 * a.position.count, `${m.id}: the baked colour is not black`);
-    if (m.anchor === 'ground') assert.ok(y0 <= 0.01 && y0 > -10 && y1 > 1, `${m.id}: stands on y = 0 (from ${y0.toFixed(2)} to ${y1.toFixed(2)})`);
-    if (m.anchor === 'waterline') assert.ok(y0 < -3 && y1 > 15, `${m.id}: floats across y = 0`);
+    if (m.anchor === 'ground') assert.ok(y0 <= 0.01 && y0 > -16 && y1 > 1, `${m.id}: stands on y = 0 (from ${y0.toFixed(2)} to ${y1.toFixed(2)})`);
+    if (m.anchor === 'waterline') assert.ok(y0 < -0.1 * (y1 - y0) && y1 > 0.3 * (y1 - y0), `${m.id}: floats across y = 0 (from ${y0.toFixed(2)} to ${y1.toFixed(2)})`);
     if (m.anchor === 'centre') assert.ok(m.bound < 1.2 && y0 < -0.3 && y1 > 0.3, `${m.id}: unit size about the origin`);
     if (m.anchor === 'road') assert.ok(z0 >= -2.001 && z1 <= 2.001 && z1 - z0 > 3.9, `${m.id}: a 4 m segment along z`);
     if (m.anchor === 'deck') assert.ok(y1 <= 0.31, `${m.id}: hangs below the deck`);
+    if (['roadside', 'span', 'surface'].includes(m.anchor) && m.id !== 'barrier_arm_boom') assert.ok(y0 >= -0.61 && y0 <= 0.01 && y1 > 0.05, `${m.id}: stands on the road surface`);
     if (m.id.endsWith('_shaft')) assert.ok(near(y0, -1, 0.01) && near(y1, 0, 0.01), `${m.id}: one metre tall, for scaling in y`);
     if (m.kind === 'building') { assert.ok(accent && rim, `${m.id}: warning light and lit trim are split out`); assert.ok(!accent.attributes.color); }
     else assert.ok(!accent && !rim, `${m.id}: no lights split out`);
@@ -53,6 +54,7 @@ test('models: every piece is a valid shape, in metres, anchored as the table say
 test('models: the scenery builds without the pieces, then with them', () => {
   const cat = buildCatalog(CATALOG_MASTER_SEED, {}), rec = cat.find((c) => c.themeId === 'solar_ruins'), track = buildTrack(rec), def = THEME_DEFS.solar_ruins;
   const kit = { ...def.scenery, props: [...def.scenery.props, { id: 'mesa_a', weight: 3, radius: MODEL_INFO.mesa_a.bound, sMin: 0.6, sMax: 1.2, yMin: -300, yMax: -200 }, { id: 'boulder_b', weight: 2, radius: MODEL_INFO.boulder_b.bound, sMin: 10, sMax: 30, yMin: -200, yMax: -100 }] };
+  assert.deepEqual(modelsUsedBy([kit, { props: [{ id: 'mesa_a' }], models: ['rail_wbeam', 'no_such_piece'] }, undefined]), ['mesa_a', 'boulder_b', 'rail_wbeam'], 'the pieces the kits ask for, once each');
   disposeModels();
   assert.equal(modelShape('mesa_a'), null, 'nothing is loaded');
   const bare = createScenery({ track, kit, density: 1, groundY: -400 });

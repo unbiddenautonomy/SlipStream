@@ -45,9 +45,9 @@ import { createAeroLabScene } from './garage/aeroLabScene.js';
 import { createGarageUi } from './garage/garageUi.js';
 import { createDebugScene } from './render/debugScene.js';
 import { createWorldScene } from './render/worldScene.js';
-import { loadModels } from './render/modelKit.js';
+import { loadModels, modelsUsedBy } from './render/modelKit.js';
 import { createPipeline } from './render/pipeline.js';
-import { createThemeManager } from './themes/themeManager.js';
+import { createThemeManager, THEME_DEFS } from './themes/themeManager.js';
 import { resolveQuality, nextQuality } from './render/quality.js';
 import { resolveRoadSkin } from './render/roadSkins.js';
 import { createCameraRig } from './render/cameraRig.js';
@@ -79,7 +79,7 @@ const camera = new PerspectiveCamera(68, 1, 0.3, 6000);
 const useWorld = params.get('debug') !== '1';
 // The modelled environment kit (render/modelKit.js): fetched before the first world is built, so no theme builds without
 // its pieces. A file that is missing or slow only leaves its pieces out (the scenery falls back to what it has).
-if (useWorld) await Promise.race([loadModels().catch(() => null), new Promise((done) => setTimeout(done, 8000))]);
+if (useWorld) await Promise.race([loadModels(modelsUsedBy(Object.values(THEME_DEFS).map((d) => d.scenery))).catch(() => null), new Promise((done) => setTimeout(done, 8000))]);
 const themes = useWorld ? createThemeManager({ pipeline }) : null;
 if (themes) themes.setRoadSkin(params.get('road') ?? settings.roadSkin);
 const scene = useWorld ? createWorldScene({ pipeline, themes, camera }) : createDebugScene();

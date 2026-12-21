@@ -4,6 +4,7 @@
 // MODEL_INFO[id] -> { file, node?, kind, anchor, bound, size, tris, surfaces, accent?, rim? }   static, no file is read
 // MODEL_SURFACES[name] -> a surface spec ({ kind, style, env? }) to use when a theme kit has none for that surface
 // loadModels(ids?, base?) -> Promise<{ loaded, failed }>   fetches and converts the pieces once; later calls reuse them
+// modelsUsedBy(kits) -> ids                             the pieces a list of scenery kits asks for (prop ids, kit.models)
 // modelShape(id) -> { body, accent, rim, surfaces, anchor, bound, model } | null   null until the piece has loaded
 // shapeFromObject(object, info, id) -> the same shape from a loaded glTF node (pure; the Node test uses it)
 // adoptModel(id, object) -> shape                         converts and caches one piece from its loaded node
@@ -21,8 +22,12 @@
 //
 // anchor says where the origin is: 'ground' (stands on the ground, sinks a few metres into it), 'waterline' (y = 0 is the
 // sea), 'centre' (unit-size rock: scale it up, tumble it), 'road' (road-edge piece for the RIGHT edge: road at -x, +z
-// along the road, y = 0 at the road surface, 4 m long; turn it half a turn for the left edge), 'deck' (pier part hanging
-// from the deck: origin at the top centre; pier_shaft and pylon_shaft are 1 m tall, scale y to the height needed).
+// along the road, y = 0 at the road surface, 4 m long; turn it half a turn for the left edge), 'roadside' (one item at
+// the right edge, same axes), 'span' (crosses a 26 m road: origin on the centre line at road level), 'deck' (hangs from
+// the deck: origin at the top centre; pier_shaft and pylon_shaft are 1 m tall, scale y to the height needed; arch_span
+// runs 44 m along z), 'surface' (an obstacle: origin on the road surface under it, +z along the road).
+// kind is 'landform', 'building', 'rock', 'plant', 'road' or 'obstacle'. Unit-size pieces (bound near 1 to 3 m: rocks,
+// boulders, ice blocks, quartz, ice spires) are meant to be scaled up; everything else is real size.
 import { BufferGeometry, Float32BufferAttribute, Matrix3, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -30,7 +35,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 export const MODEL_DIR = 'models/';
 
 const info = (file, kind, anchor, bound, size, tris, surfaces, extra = {}) => Object.freeze({ file, kind, anchor, bound, size: Object.freeze(size), tris, surfaces: Object.freeze(surfaces), ...extra });
-const road = (node, anchor, bound, size, tris, surfaces) => info('roadkit.glb', 'road', anchor, bound, size, tris, surfaces, { node });
+const kit = (file, node, kind, anchor, bound, size, tris, surfaces) => info(file, kind, anchor, bound, size, tris, surfaces, { node });
 const LIGHTS = Object.freeze({ accent: Object.freeze(['warn']), rim: Object.freeze(['glow', 'glow2']) });
 
 /**
@@ -40,6 +45,7 @@ const LIGHTS = Object.freeze({ accent: Object.freeze(['warn']), rim: Object.free
  */
 export const MODEL_INFO = Object.freeze({
   // @model-info-begin
+  arcology_a: info('arcology_a.glb', 'building', 'ground', 294.8, [302.4, 294.8, 302.4], 5986, ['facade', 'roof', 'frame', 'concrete', 'steel'], LIGHTS),
   asteroid_a: info('asteroid_a.glb', 'rock', 'centre', 0.954, [1.423, 1.06, 1.585], 2400, ['rock']),
   asteroid_b: info('asteroid_b.glb', 'rock', 'centre', 0.885, [1.172, 1.555, 1.019], 2400, ['rock']),
   asteroid_c: info('asteroid_c.glb', 'rock', 'centre', 0.908, [1.286, 1.597, 1.196], 2400, ['rock']),
@@ -47,24 +53,57 @@ export const MODEL_INFO = Object.freeze({
   boulder_b: info('boulder_b.glb', 'rock', 'centre', 1.043, [1.705, 0.973, 1.669], 698, ['rock']),
   boulder_c: info('boulder_c.glb', 'rock', 'centre', 0.92, [1.703, 0.785, 0.957], 700, ['rock']),
   butte_a: info('butte_a.glb', 'landform', 'ground', 123.2, [188.9, 127.2, 176.3], 7999, ['strata']),
+  canyon_wall_a: info('canyon_wall_a.glb', 'landform', 'ground', 206.4, [405.4, 102.2, 161.8], 12000, ['strata']),
+  canyon_wall_b: info('canyon_wall_b.glb', 'landform', 'ground', 151.5, [295.4, 77.4, 146.4], 8999, ['strata']),
+  ice_block_a: info('ice_block_a.glb', 'rock', 'waterline', 0.956, [1.531, 1.094, 1.179], 1400, ['ice']),
+  ice_block_b: info('ice_block_b.glb', 'rock', 'waterline', 1.043, [1.252, 1.507, 1.001], 1400, ['ice']),
+  ice_block_c: info('ice_block_c.glb', 'rock', 'waterline', 1.021, [1.06, 0.873, 1.524], 1400, ['ice']),
+  ice_spire_a: info('ice_spire_a.glb', 'rock', 'ground', 3.397, [1.789, 3.556, 1.649], 228, ['ice']),
+  ice_spire_b: info('ice_spire_b.glb', 'rock', 'ground', 3.398, [2.517, 3.585, 2.053], 304, ['ice']),
   iceberg_a: info('iceberg_a.glb', 'landform', 'waterline', 94.3, [186.4, 36.2, 121.3], 9000, ['ice']),
   iceberg_b: info('iceberg_b.glb', 'landform', 'waterline', 54.9, [92.5, 44.9, 70.6], 5999, ['ice']),
   iceberg_c: info('iceberg_c.glb', 'landform', 'waterline', 144.7, [282, 31.1, 153.5], 9999, ['ice']),
+  iceberg_d: info('iceberg_d.glb', 'landform', 'waterline', 73.9, [107.1, 71.1, 82.3], 8000, ['ice']),
   mesa_a: info('mesa_a.glb', 'landform', 'ground', 189.3, [355.9, 102.7, 270.6], 12000, ['strata']),
   mesa_b: info('mesa_b.glb', 'landform', 'ground', 159.4, [315.1, 127.4, 290.3], 10999, ['strata']),
+  barricade: kit('obstacles.glb', 'barricade', 'obstacle', 'surface', 2.647, [3.4, 2.121, 1.78], 261, ['paint', 'steel', 'concrete']),
+  barrier_arm_base: kit('obstacles.glb', 'barrier_arm_base', 'obstacle', 'surface', 5.469, [6.35, 1.22, 1.7], 288, ['steel', 'paint']),
+  barrier_arm_boom: kit('obstacles.glb', 'barrier_arm_boom', 'obstacle', 'surface', 6.002, [5.8, 0.22, 0.18], 100, ['paint', 'rubber']),
+  barrier_water: kit('obstacles.glb', 'barrier_water', 'obstacle', 'surface', 1.37, [1.97, 0.99, 0.53], 784, ['plastic', 'shadow']),
+  bollard: kit('obstacles.glb', 'bollard', 'obstacle', 'surface', 1.081, [0.34, 1.08, 0.34], 226, ['steel', 'paint']),
+  cone: kit('obstacles.glb', 'cone', 'obstacle', 'surface', 0.751, [0.38, 0.75, 0.38], 142, ['rubber', 'paint']),
+  container: kit('obstacles.glb', 'container', 'obstacle', 'surface', 4.169, [2.44, 2.59, 6.06], 716, ['container', 'steel', 'galv']),
+  island_divider: kit('obstacles.glb', 'island_divider', 'obstacle', 'surface', 3.109, [1.4, 1.7, 6], 79, ['concrete', 'paint', 'galv']),
+  ramp_steel: kit('obstacles.glb', 'ramp_steel', 'obstacle', 'surface', 4.575, [5.24, 1.575, 7.5], 570, ['plate', 'shadow', 'paint', 'galv', 'steel']),
+  speed_bump: kit('obstacles.glb', 'speed_bump', 'obstacle', 'surface', 2.042, [3.984, 0.1, 0.9], 144, ['paint']),
+  peak_alpine_a: info('peak_alpine_a.glb', 'landform', 'ground', 616.3, [1090.1, 435.3, 1099.6], 12000, ['rock']),
+  peak_polar_a: info('peak_polar_a.glb', 'landform', 'ground', 534.9, [967.3, 342.5, 956], 10999, ['rock']),
+  pine_a: info('pine_a.glb', 'plant', 'ground', 15, [5.752, 15.6, 5.894], 328, ['bark', 'foliage']),
+  pine_b: info('pine_b.glb', 'plant', 'ground', 10.5, [7.276, 11.1, 7.617], 256, ['bark', 'foliage']),
+  pine_c: info('pine_c.glb', 'plant', 'ground', 22, [6.285, 22.6, 6.018], 436, ['bark', 'foliage']),
   quartz_a: info('quartz_a.glb', 'rock', 'ground', 3.071, [2.154, 3.292, 2.325], 418, ['crystal']),
   quartz_b: info('quartz_b.glb', 'rock', 'ground', 3.07, [2.213, 3.228, 1.886], 546, ['crystal']),
-  barrier_jersey: road('barrier_jersey', 'road', 2.143, [0.62, 0.81, 3.976], 180, ['concrete', 'shadow']),
-  pier_cap: road('pier_cap', 'deck', 8.144, [15.962, 3.7, 2.599], 464, ['concrete', 'steel']),
-  pier_footing: road('pier_footing', 'deck', 4.397, [7.2, 1.4, 4.8], 38, ['concrete']),
-  pier_shaft: road('pier_shaft', 'deck', 2.552, [4.4, 1, 2.2], 16, ['concrete']),
-  pylon_cap: road('pylon_cap', 'deck', 8.074, [16.1, 3.4, 1.12], 180, ['panel', 'glow']),
-  pylon_shaft: road('pylon_shaft', 'deck', 1.414, [2, 1, 1.12], 36, ['panel', 'glow']),
-  rail_neon: road('rail_neon', 'road', 2.089, [0.514, 0.868, 3.97], 244, ['panel', 'glow', 'frame']),
-  rail_parapet: road('rail_parapet', 'road', 2.315, [0.5, 1.465, 4], 268, ['concrete', 'galv']),
-  rail_wbeam: road('rail_wbeam', 'road', 2.123, [0.4, 1.41, 4], 212, ['galv', 'steel', 'reflector']),
+  ridge_alpine_a: info('ridge_alpine_a.glb', 'landform', 'ground', 954.3, [1817.2, 313.7, 955.1], 12000, ['rock']),
+  barrier_jersey: kit('roadkit.glb', 'barrier_jersey', 'road', 'road', 2.143, [0.62, 0.81, 3.976], 180, ['concrete', 'shadow']),
+  pier_cap: kit('roadkit.glb', 'pier_cap', 'road', 'deck', 8.144, [15.962, 3.7, 2.599], 464, ['concrete', 'steel']),
+  pier_footing: kit('roadkit.glb', 'pier_footing', 'road', 'deck', 4.397, [7.2, 1.4, 4.8], 38, ['concrete']),
+  pier_shaft: kit('roadkit.glb', 'pier_shaft', 'road', 'deck', 2.552, [4.4, 1, 2.2], 16, ['concrete']),
+  pylon_cap: kit('roadkit.glb', 'pylon_cap', 'road', 'deck', 8.074, [16.1, 3.4, 1.12], 180, ['panel', 'glow']),
+  pylon_shaft: kit('roadkit.glb', 'pylon_shaft', 'road', 'deck', 1.414, [2, 1, 1.12], 36, ['panel', 'glow']),
+  rail_neon: kit('roadkit.glb', 'rail_neon', 'road', 'road', 2.089, [0.514, 0.868, 3.97], 244, ['panel', 'glow', 'frame']),
+  rail_parapet: kit('roadkit.glb', 'rail_parapet', 'road', 'road', 2.315, [0.5, 1.465, 4], 268, ['concrete', 'galv']),
+  rail_wbeam: kit('roadkit.glb', 'rail_wbeam', 'road', 'road', 2.123, [0.4, 1.41, 4], 212, ['galv', 'steel', 'reflector']),
+  arch_span: kit('roadkit2.glb', 'arch_span', 'road', 'deck', 32, [8.997, 22.9, 44], 1324, ['concrete']),
+  gantry_sign: kit('roadkit2.glb', 'gantry_sign', 'road', 'span', 17.56, [30.5, 9.961, 1.999], 800, ['galv', 'concrete', 'sign']),
+  lamp_post: kit('roadkit2.glb', 'lamp_post', 'road', 'roadside', 10.806, [4.06, 10.78, 0.34], 154, ['galv', 'steel', 'lamp']),
+  sea_cliff_a: info('sea_cliff_a.glb', 'landform', 'waterline', 182.2, [325.5, 80.9, 265.8], 11000, ['strata']),
+  sea_stack_a: info('sea_stack_a.glb', 'landform', 'waterline', 48.6, [80.5, 58.1, 68.6], 4000, ['strata']),
+  tower_block: info('tower_block.glb', 'building', 'ground', 100.2, [80.6, 99.8, 50.6], 1764, ['concrete', 'roof', 'frame', 'facade', 'steel'], LIGHTS),
+  tower_needle: info('tower_needle.glb', 'building', 'ground', 504.8, [60.6, 504.8, 60.6], 2144, ['concrete', 'roof', 'frame', 'facade', 'steel'], LIGHTS),
+  tower_octa: info('tower_octa.glb', 'building', 'ground', 309.8, [54.6, 309.8, 54.6], 1280, ['concrete', 'roof', 'frame', 'facade', 'steel'], LIGHTS),
   tower_setback: info('tower_setback.glb', 'building', 'ground', 233.8, [46.6, 233.8, 46.6], 1918, ['concrete', 'roof', 'frame', 'facade', 'steel'], LIGHTS),
   tower_slab: info('tower_slab.glb', 'building', 'ground', 194, [62.6, 193.8, 30.6], 2100, ['concrete', 'roof', 'frame', 'facade', 'steel'], LIGHTS),
+  tv_tower: info('tv_tower.glb', 'building', 'ground', 318.9, [31.2, 318.9, 31.2], 1136, ['concrete', 'glass', 'steel'], LIGHTS),
   // @model-info-end
 });
 
@@ -72,7 +111,7 @@ const steel = (a, metal, seed) => Object.freeze({ kind: 'steel', style: Object.f
 /**
  * Default surface specs for the kit's surface names (sceneryTextures.js kinds). Rock, ice and crystal are near white:
  * those pieces carry their colour per vertex, and the map only adds grain. A theme kit's own `surfaces` entry wins.
- * glow, glow2 and warn are emitters and have no entry: whoever draws them uses its own glow material.
+ * glow, glow2, warn and lamp are emitters and have no entry: whoever draws them uses its own glow material.
  */
 export const MODEL_SURFACES = Object.freeze({
   strata: Object.freeze({ kind: 'strata', style: Object.freeze({ color: 0xd9cfc6, band: 0xf4efe9, seed: 41 }) }),
@@ -85,6 +124,11 @@ export const MODEL_SURFACES = Object.freeze({
   steel: steel(0x8d9299, 0.8, 48), galv: steel(0xc4c8cc, 0.9, 49), frame: steel(0x2c3038, 0.6, 50), panel: steel(0x20242c, 0.7, 51),
   shadow: Object.freeze({ kind: 'concrete', style: Object.freeze({ color: 0x1c1c1c, seed: 52 }) }),
   reflector: steel(0xff7a1a, 0.0, 53),
+  glass: steel(0x2a3a4c, 0.9, 54), sign: steel(0xffffff, 0.0, 55), plate: steel(0xaeb3b8, 0.8, 56),
+  paint: steel(0xffffff, 0.0, 57), plastic: steel(0xffffff, 0.0, 58), container: steel(0xffffff, 0.2, 59),   // white: the colour is per vertex, or the instance's
+  rubber: Object.freeze({ kind: 'concrete', style: Object.freeze({ color: 0x1c1c1e, seed: 60 }) }),
+  foliage: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0xd4d8d0, dust: 0xf0f2ec, seed: 61 }) }),
+  bark: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0xd8d2cc, dust: 0xf0ece6, seed: 62 }) }),
 });
 
 const cache = new Map();                              // id -> shape
@@ -151,6 +195,17 @@ async function sceneOf(file, base) {
     })());
   }
   return pending.get(file);
+}
+
+/**
+ * The pieces a list of scenery kits asks for: every prop id that is in the table, and every id in a kit's optional
+ * `models` list (road-kit and obstacle pieces a theme places itself). main.js loads these, so a piece no theme uses
+ * costs no download.
+ */
+export function modelsUsedBy(kits) {
+  const ids = new Set();
+  for (const kit of kits) for (const id of [...(kit?.props ?? []).map((p) => p.id), ...(kit?.models ?? [])]) if (MODEL_INFO[id]) ids.add(id);
+  return [...ids];
 }
 
 /**
