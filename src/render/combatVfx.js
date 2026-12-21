@@ -124,7 +124,7 @@ function domeMaterial(def) {
       float hexEdge(vec2 p) { p.x *= 1.1547; p.y += mod(floor(p.x), 2.0) * 0.5; p = abs(fract(p) - 0.5); return smoothstep(0.42, 0.5, max(p.x * 1.5 + p.y, p.y * 2.0)); }
       void main() {
         vec3 n = normalize(cross(dFdx(vView), dFdy(vView)));
-        float fres = pow(1.0 - abs(dot(n, normalize(vView))), 2.0);
+        float fres = pow(max(1.0 - abs(dot(n, normalize(vView))), 0.0), 2.0);
         float hexes = hexEdge(vec2(atan(vObj.z, vObj.x) * 6.0, vObj.y * 5.0));
         float fade = vDome.x, flash = vDome.y;
         float level = mix(${GLOW.aegisBody.toFixed(3)}, ${GLOW.aegisRim.toFixed(3)}, fres) + ${GLOW.aegisRim.toFixed(3)} * flash;

@@ -25,7 +25,7 @@ export const SKY_FRAG = /* glsl */`
   }
   void main() {
     vec3 d = normalize(vDir);
-    float up = d.y, hz = 1.0 - abs(up);
+    float up = d.y, hz = max(1.0 - abs(up), 0.0);
     vec3 col = mix(uHorizon, up > 0.0 ? uZenith : uNadir, smoothstep(0.0, 0.55, abs(up)));   // below is darker than above: up and down never look alike
     col += uHorizon * 0.9 * pow(hz, 8.0);                                   // haze band at the horizon, same hue as the fog
     float fd = dot(d, uFeature);

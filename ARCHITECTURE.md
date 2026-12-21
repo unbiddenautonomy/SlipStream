@@ -444,6 +444,7 @@ Resuming a pause taken while racing enters the `'resuming'` app state for 1.2 s 
 - A car leaves the road in three ways only: a ramp jump, a fall, or a crest hop. A crest hop is a float of at most 1.4 m and under a second; a hopping car still counts as on the road for pads, slipstream, bumps and obstacles.
 - No asset files of any kind in the repository.
 - Only emitters bloom: every lit material is bloom-guarded and every emitter takes its level from `GLOW`.
+- No GLSL `pow()` takes a base that can go negative. On a multisampled target an edge pixel's centre sample can read a varying a hair outside its vertex range (so `1.0 - vT` dips below 0 where every vertex kept it at 0), and `pow` with a negative base is NaN on Metal (ANGLE); one NaN pixel under additive blending poisons the half-float scene buffer and the bloom mip chain blacks the whole frame — the Apple-silicon black-screen-on-throttle bug. Bases of the shape `1.0 - x` are wrapped in `max(..., 0.0)` unless `x` is clamped to `[0, 1]`; `scripts/tests/shaderSafety.test.mjs` enforces it.
 - The scene always holds exactly six lights.
 - The road is drawn from `getFrameAt` and `trackProfile.js`; the car stands on the drawn deck through `contactOffset`.
 - Render updates allocate nothing per frame.
