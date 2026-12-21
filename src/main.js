@@ -47,10 +47,11 @@ import { createDebugScene } from './render/debugScene.js';
 import { createWorldScene } from './render/worldScene.js';
 import { createPipeline } from './render/pipeline.js';
 import { createThemeManager } from './themes/themeManager.js';
-import { resolveQuality, nextQuality } from './render/quality.js';
+import { resolveQuality, nextQuality, createResolutionState, resolutionStep } from './render/quality.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
-import { createDevice } from './ui/device.js';
+import { createDevice, startsAsTouch } from './ui/device.js';
+import { createHaptics, hapticFor, HAPTIC } from './ui/haptics.js';
 import { createTouchControls } from './ui/touchControls.js';
 import { createTilt } from './ui/tilt.js';
 import { createControlsCard } from './ui/controlsCard.js';
@@ -70,9 +71,13 @@ const params = new URLSearchParams(window.location.search);
 const settings = loadSettings();
 // Stage 2 setting `quality` (default MEDIUM). storage.js is engine code and keeps only Stage 1 fields, so the stored
 // value is read here (Stage 2 prompt section 5.6). `?quality=` applies to this page only and is never stored.
-{ const raw = storage.get(STORAGE_KEYS.settings, null); settings.quality = resolveQuality(raw && raw.quality); }
+// A phone that has never chosen starts on LOW, which is sharp there (quality.js PHONE_LOW); a stored choice always wins.
+const phone = startsAsTouch(params.get('touch'));
+{ const raw = storage.get(STORAGE_KEYS.settings, null); settings.quality = raw && raw.quality ? resolveQuality(raw.quality) : phone ? 'LOW' : resolveQuality(null); }
 // Renderer, MSAA target, composer with bloom (render/pipeline.js).
-const pipeline = createPipeline({ canvas, quality: resolveQuality(params.get('quality') ?? settings.quality) });
+const pipeline = createPipeline({ canvas, quality: resolveQuality(params.get('quality') ?? settings.quality), phone });
+// a phone drops the picture when the game waits in the background: the race stops, and a tap loads the page again
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); pause(); device.showReload(); });
 const renderer = pipeline.renderer;
 const camera = new PerspectiveCamera(68, 1, 0.3, 6000);
 
@@ -135,7 +140,9 @@ const tilt = createTilt({ onFail: (why) => {
   setControls({ controlMode: 'touch' }); studio.refresh();
   if (state.app === 'paused') hud.show('pause', { index: loop.menuIndex, jet: isJetRace(), settings });
 } });
-const touchControls = createTouchControls(ui, { input, tilt, settings });
+const haptics = createHaptics(settings);
+const touchControls = createTouchControls(ui, { input, tilt, settings, onPress: () => haptics.pulse(HAPTIC.tap) });
+const autoRes = { state: createResolutionState(), fps: 60 };   // a phone's automatic resolution, per race
 /** A change of the phone's controls, from the Studio or the pause menu (inside the tap, where iOS may ask). */
 function setControls(change) {
   Object.assign(settings, change); saveSettings(settings);
@@ -236,6 +243,8 @@ const studio = createTrackStudio(ui, {
   onJetOptions: (key) => applyJetOption(key),
   setControls: (change) => setControls(change), controlNote: () => controlNote,
   quality: () => pipeline.quality, nextQuality: () => input.press('qualityCycle'),
+  canVibrate: haptics.can,
+  homeHint: phone && !window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches && !navigator.standalone ? 'For a full screen without the browser\'s bars, add this page to your Home Screen from the browser\'s menu.' : '',
   meta: {                                             // Stage 5: credits, medals, the jet tiers, Reset progress
     credits: () => meta.getState().credits,
     medalOf: (key) => meta.medalOf(key),
@@ -633,6 +642,7 @@ function startRace(kind = state.raceKind) {
   view.ghost = null; view.ghostWas = false;
   scene.setObstacles(race.obstacles);
   device.goFullscreen();
+  autoRes.state = createResolutionState(); pipeline.setScale(1);
   scene.setJetRace?.(race.jetRace ? { elements: race.jetElements, corridor: race.tk.jet } : null);
   scene.setFogScale?.(1);
   view.track = track;
@@ -663,6 +673,7 @@ function toStudio() {
   state.race = null;
   audio.endRace();
   hud.hide('race'); hud.hide('pause'); hud.hide('results'); controlsCard.close();
+  pipeline.setScale(1);
   infoLine.classList.remove('hidden');
   scene.setJetRace?.(null);
   view.corridor = null;
@@ -810,6 +821,7 @@ function onEvent(e) {
   if ((e.type === 'respawn' || e.type === 'wreck') && view.prev[e.racerId]) poseOf(state.race.racers[e.racerId], view.prev[e.racerId]);   // no slide across the map
 }
 function fanOut(e) {
+  if (input.lastDevice === 'touch') haptics.pulse(hapticFor(e));
   hud.onEvent(e);
   cameraRig.onEvent(e);
   audio.onEvent(e);
@@ -963,6 +975,9 @@ renderer.setAnimationLoop((now) => {
   input.pollGamepad();
   watchPad();
   device.setActive(input.lastDevice);
+  device.setAwake(state.app === 'race' || state.app === 'resuming');
+  if (loop.dtHold > 0) autoRes.fps += (1 / Math.max(loop.dtHold, 1e-3) - autoRes.fps) * 0.05;      // wall clock, whatever the time scale
+  if (phone && state.app === 'race') pipeline.setScale(resolutionStep(autoRes.state, autoRes.fps, loop.dtHold));
   touchControls.frame({ visible: input.lastDevice === 'touch' && !!state.race && (state.app === 'race' || state.app === 'resuming'), race: state.race, dt: loop.dtHold });
   uiActions();
   if (state.app === 'garage') {

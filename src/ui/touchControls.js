@@ -1,6 +1,6 @@
 // src/ui/touchControls.js — the on-screen controls: the DOM half of touchCore.js (mobile plan section 6).
 //
-// createTouchControls(root, { input, tilt, settings }) -> { frame(s), dispose() }
+// createTouchControls(root, { input, tilt, settings, onPress }) -> { frame(s), dispose() }
 //   frame({ visible, race, dt })   once per drawn frame, before the UI actions are read. While visible it writes the
 //                                  fingers into input.touch and their presses through input.press; hidden, it lets go of
 //                                  everything. The race is only read.
@@ -20,7 +20,7 @@ const LABELS = Object.freeze({
 });
 const SPOKEN = Object.freeze({ level: 'This is level', reset: 'Reset the car (hold)', camera: 'Change the camera', pause: 'Pause' });
 
-export function createTouchControls(root, { input, tilt = null, settings = {} }) {
+export function createTouchControls(root, { input, tilt = null, settings = {}, onPress = () => {} }) {
   const el = (cls, parent, text = '') => { const e = document.createElement('div'); e.className = cls; e.textContent = text; parent.appendChild(e); return e; };
   const layer = el('touch-layer hidden', root);
   const base = el('tc-stick', layer), knob = el('tc-knob', layer), probe = el('tc-insets', layer);
@@ -54,7 +54,9 @@ export function createTouchControls(root, { input, tilt = null, settings = {} })
   const onDown = (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
-    if (core.down(e.pointerId, e.clientX, e.clientY)) { try { layer.setPointerCapture(e.pointerId); } catch { /* the finger is already up */ } }
+    const id = core.down(e.pointerId, e.clientX, e.clientY);
+    if (id && id !== 'stick') onPress(id);                     // a buzz where a key would have clicked (main.js)
+    if (id) { try { layer.setPointerCapture(e.pointerId); } catch { /* the finger is already up */ } }
   };
   const onMove = (e) => core.move(e.pointerId, e.clientX, e.clientY);
   const onUp = (e) => core.up(e.pointerId);

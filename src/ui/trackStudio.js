@@ -115,6 +115,10 @@ export function createTrackStudio(root, deps) {
   const sizeBtn = btn(buttonRow, '', () => setControls({ touchScale: TOUCH_SCALES[(TOUCH_SCALES.indexOf(settings.touchScale) + 1) % TOUCH_SCALES.length] }), 'small');
   const swapBtn = btn(buttonRow, '', () => setControls({ touchSwap: settings.touchSwap !== true }), 'small');
   const qualityBtn = btn(buttonRow, '', () => { if (deps.nextQuality) deps.nextQuality(); }, 'small');
+  const buzzBtn = btn(buttonRow, '', () => setControls({ haptics: settings.haptics === false }), 'small');
+  buzzBtn.classList.toggle('hidden', !deps.canVibrate);
+  // a page on the Home Screen opens without the browser's bars; a page that already runs that way needs no hint
+  if (deps.homeHint) on(el('div', 'st-note st-phone st-homehint', panel, deps.homeHint), 'settings');
   const themeRow = on(el('div', 'st-row st-tabs', panel), 'track');
   const GROUPS = [...THEME_IDS, JET_GROUP];
   const themeBtns = GROUPS.map((id) => btn(themeRow, id === JET_GROUP ? 'Jet-Extreme' : themeName(id), () => {
@@ -509,6 +513,7 @@ export function createTrackStudio(root, deps) {
     gasBtn.textContent = `Gas: ${settings.touchThrottle === 'auto' ? 'by itself' : 'held'}`; gasBtn.classList.toggle('hidden', vehicle() === 'jet' || (tilt && settings.tiltGas === true));
     sizeBtn.textContent = `Size: ${Math.round(100 * settings.touchScale)} %`;
     swapBtn.textContent = `Sides: ${settings.touchSwap === true ? 'swapped' : 'normal'}`;
+    buzzBtn.textContent = `Vibration: ${settings.haptics === false ? 'off' : 'on'}`;
     if (deps.quality) qualityBtn.textContent = `Quality: ${deps.quality().toLowerCase()}`;
     phoneNote.textContent = deps.controlNote ? deps.controlNote() : '';
     modeBtns.forEach((b, k) => b.classList.toggle('on', ['speed', 'combat'][k] === settings.mode));

@@ -105,6 +105,7 @@
 
 /* ---- Track Studio ---- */
 :is(.touch, .compact) .studio .st-phone { display: flex; }
+:is(.touch, .compact) .studio .st-homehint { display: block; }
 .compact .studio { width: 50%; padding: 0 10px calc(10px + var(--sb)) calc(10px + var(--sl)); gap: 8px; overscroll-behavior: contain; }
 .compact .studio .st-phonetabs { position: sticky; top: 0; z-index: 2; flex: none; display: flex; margin: 0 -10px; padding-top: var(--st); background: rgb(6, 10, 20); border-bottom: 1px solid rgba(127, 216, 255, 0.25); }
 .compact .studio .st-phonetabs .st-btn { flex: 1 1 auto; padding: 0 4px; background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; font-size: 14px; font-weight: 600; }

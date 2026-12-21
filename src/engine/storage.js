@@ -59,7 +59,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   vehicle: 'car', flightAssist: true, invertPitch: false, doubleTapRoll: true, rollCamera: 'steady',
   // the phone: what steers, and whether leaning it is a car's gas and brake; gas held or by itself from GO, arrows for the
   // stick, mirrored sides, the buttons' size, and whether the card that names the controls was shown for each vehicle
-  controlMode: 'touch', tiltGas: false, touchThrottle: 'hold', touchSteer: 'stick', touchSwap: false, touchScale: 1, seenCarCard: false, seenJetCard: false,
+  controlMode: 'touch', tiltGas: false, touchThrottle: 'hold', touchSteer: 'stick', touchSwap: false, touchScale: 1, seenCarCard: false, seenJetCard: false, haptics: true,
 });
 /** Settings whose value is one of a few words: anything else is the default. */
 const SETTING_WORDS = Object.freeze({ vehicle: Object.freeze(['car', 'jet']), rollCamera: Object.freeze(['steady', 'spin']), controlMode: Object.freeze(['touch', 'tilt']), touchSteer: Object.freeze(['stick', 'arrows']), touchThrottle: Object.freeze(['hold', 'auto']) });
