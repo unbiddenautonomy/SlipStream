@@ -93,6 +93,12 @@ export function createTrackStudio(root, deps) {
   el('span', 'st-label', vehRow, 'Vehicle');
   const vehBtns = [['car', 'Car'], ['jet', 'Jet']].map(([v, label]) => btn(vehRow, label, () => setVehicle(v), 'small'));
   const jetCardEl = el('div', 'st-jetcard hidden', panel, jetCard());
+  // the phone: Touch or Tilt, and Tilt's gas switch (shown on a touch device only, mobile.css)
+  const phoneRow = el('div', 'st-row st-phone', panel);
+  el('span', 'st-label', phoneRow, 'Controls');
+  const controlBtns = [['touch', 'Touch'], ['tilt', 'Tilt']].map(([v, label]) => btn(phoneRow, label, () => { if (deps.setControls) deps.setControls({ controlMode: v }); renderOptions(); }, 'small'));
+  const tiltGasBtn = btn(phoneRow, '', () => { if (deps.setControls) deps.setControls({ tiltGas: settings.tiltGas !== true }); renderOptions(); }, 'small');
+  const phoneNote = el('span', 'st-note', phoneRow, '');
   const themeRow = el('div', 'st-row st-tabs', panel);
   const GROUPS = [...THEME_IDS, JET_GROUP];
   const themeBtns = GROUPS.map((id) => btn(themeRow, id === JET_GROUP ? 'Jet-Extreme' : themeName(id), () => {
@@ -478,6 +484,11 @@ export function createTrackStudio(root, deps) {
 
   // ---------------------------------------------------------------------------------------------- render
   function renderOptions() {
+    const tilt = settings.controlMode === 'tilt';
+    controlBtns.forEach((b, i) => b.classList.toggle('on', (i === 1) === tilt));
+    tiltGasBtn.textContent = `Tilt gas: ${settings.tiltGas === true ? 'on' : 'off'}`;
+    tiltGasBtn.classList.toggle('on', settings.tiltGas === true); tiltGasBtn.classList.toggle('hidden', !tilt || vehicle() === 'jet');
+    phoneNote.textContent = deps.controlNote ? deps.controlNote() : '';
     modeBtns.forEach((b, k) => b.classList.toggle('on', ['speed', 'combat'][k] === settings.mode));
     lapsSel.sync(); rivalsSel.sync(); skillSel.sync(); volumeRange.sync(); musicRange.sync();
     const jet = vehicle() === 'jet';

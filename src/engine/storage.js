@@ -57,9 +57,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
   mode: 'speed', laps: 3, aiCount: 7, aiSkill: 0.6, lastRecipeId: 'cyber_grid-novice-01', raceCounter: 0,
   // Stage 4: the vehicle class and the four jet settings (prompt 8.9)
   vehicle: 'car', flightAssist: true, invertPitch: false, doubleTapRoll: true, rollCamera: 'steady',
+  // the phone: what steers, and whether leaning it is a car's gas and brake
+  controlMode: 'touch', tiltGas: false,
 });
 /** Settings whose value is one of a few words: anything else is the default. */
-const SETTING_WORDS = Object.freeze({ vehicle: Object.freeze(['car', 'jet']), rollCamera: Object.freeze(['steady', 'spin']) });
+const SETTING_WORDS = Object.freeze({ vehicle: Object.freeze(['car', 'jet']), rollCamera: Object.freeze(['steady', 'spin']), controlMode: Object.freeze(['touch', 'tilt']) });
 
 /** Settings with every missing or mistyped field at its default. */
 export function loadSettings(st = storage) {

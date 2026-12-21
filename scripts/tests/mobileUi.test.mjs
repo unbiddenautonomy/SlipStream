@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { isCompact, needsTurn } from '../../src/ui/device.js';
-import { RESULT_ITEMS, resultItems, touchLabel, JET_KEYS, JET_TOUCH } from '../../src/ui/hud.js';
+import { createStorage, loadSettings, saveSettings } from '../../src/engine/storage.js';
+import { RESULT_ITEMS, resultItems, touchLabel, pauseItems, JET_KEYS, JET_TILT, JET_TOUCH } from '../../src/ui/hud.js';
 
 test('the phone layout: small touch screens only; a computer window of any size keeps the desktop layout', () => {
   for (const [w, h] of [[640, 312], [844, 390], [932, 430], [390, 844], [744, 1133]]) assert.equal(isCompact({ touch: true, w, h }), true, `${w} x ${h}`);
@@ -21,7 +22,22 @@ test('menu labels name no key on touch, and the jet card names the on-screen con
   assert.deepEqual(all, ['Restart', 'Studio', 'Share', 'Cups', 'Studio', 'Share', 'Next race', 'Cups', 'Share']);
   assert.equal(touchLabel('Flight assist: ON (next race)'), 'Flight assist: ON (next race)');
   const says = (card) => card.map((r) => r.join(' ')).join(' ').toLowerCase();
-  for (const word of ['bank', 'climb', 'roll', 'overdrive', 'fire', 'absorb', 'brake']) for (const card of [JET_KEYS, JET_TOUCH]) assert.ok(says(card).includes(word), word);
+  for (const word of ['bank', 'climb', 'roll', 'overdrive', 'fire', 'absorb', 'brake']) for (const card of [JET_KEYS, JET_TOUCH, JET_TILT]) assert.ok(says(card).includes(word), word);
+});
+
+test('pause menu on touch: the controls and, in Tilt, the gas switch; a computer never sees them', () => {
+  const keys = (jet, s, touch) => pauseItems(jet, s, touch).slice(3).map((x) => x[1]).join(' '), tilt = { controlMode: 'tilt' };
+  assert.equal(keys(false, tilt, false), '');
+  assert.equal(keys(false, {}, true), 'controlMode'); assert.equal(keys(false, tilt, true), 'controlMode tiltGas');
+  assert.equal(keys(true, tilt, true), 'controlMode flightAssist invertPitch rollCamera');
+  assert.deepEqual(pauseItems(false, { controlMode: 'tilt', tiltGas: true }, true).slice(3).map((x) => x[0]), ['Controls: TILT', 'Tilt gas: ON']);
+});
+
+test('settings: old saves get Touch, a bad value falls back, a choice is kept', () => {
+  const st = createStorage(null), read = () => { const s = loadSettings(st); return [s.controlMode, s.tiltGas]; };
+  assert.deepEqual(read(), ['touch', false]);
+  saveSettings({ ...loadSettings(st), controlMode: 'tilt', tiltGas: true }, st); assert.deepEqual(read(), ['tilt', true]);
+  saveSettings({ ...loadSettings(st), controlMode: 'mind', tiltGas: 'yes' }, st); assert.deepEqual(read(), ['touch', false]);
 });
 
 test('mobile.css: every rule is scoped to .touch or .compact, or styles a node only the phone shows', () => {

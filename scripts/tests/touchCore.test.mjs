@@ -17,6 +17,7 @@ const SCREENS = [
 function* variants() {
   for (const jet of [false, true]) for (const combat of [false, true]) for (const auto of [false, true]) for (const rev of [false, true]) {
     for (const swap of [false, true]) for (const arrows of [false, true]) for (const scale of [0.85, 1, 1.15, 1.3]) yield { jet, combat, auto, rev, swap, arrows, scale };
+    for (const swap of [false, true]) for (const tiltGas of [false, true]) for (const scale of [0.85, 1, 1.15, 1.3]) yield { jet, combat, auto, rev, swap, tilt: true, tiltGas, scale };
   }
 }
 const at = (plan, id) => plan.buttons.find((b) => b.id === id);
@@ -36,7 +37,7 @@ test('layout: every variant fits every screen, clear of the readouts, and its sm
     }
     n++;
   }
-  assert.equal(n, SCREENS.length * 256);
+  assert.equal(n, SCREENS.length * 512);
 });
 
 test('layout: the buttons of a car, a jet, a combat race and auto-accelerate', () => {
@@ -51,6 +52,27 @@ test('layout: the buttons of a car, a jet, a combat race and auto-accelerate', (
   for (const id of ['gas', 'brake', 'drift', 'overdrive']) assert.ok(Math.abs(at(a, id).x + at(b, id).x - s.w) < 1e-9, `${id} is mirrored`);
   const l = layout({ ...s, arrows: true }), m = layout({ ...s, arrows: true, swap: true });
   for (const p of [l, m]) assert.ok(at(p, 'steerLeft').x < at(p, 'steerRight').x, 'left is left on either side');
+});
+
+test('layout in Tilt mode: no stick, the brake under the other thumb, LEVEL beside it', () => {
+  const s = { ...SCREENS[2], tilt: true }, top = ['camera', 'pause', 'reset'], set = (...x) => [...x, ...top].sort().join(' ');
+  assert.equal(ids(layout(s)), set('gas', 'drift', 'overdrive', 'brake', 'level'));
+  assert.equal(ids(layout({ ...s, combat: true })), set('gas', 'drift', 'overdrive', 'brake', 'level', 'fire', 'absorb'));
+  assert.equal(ids(layout({ ...s, tiltGas: true })), set('drift', 'overdrive', 'brake', 'level'), 'leaning is the gas, and revs the start');
+  assert.equal(ids(layout({ ...s, jet: true })), set('roll', 'overdrive', 'drift', 'level'));
+  assert.equal(ids(layout({ ...s, jet: true, rev: true })), set('gas', 'overdrive', 'drift', 'level'));
+  const p = layout(s); assert.equal(p.zone, null); assert.ok(at(p, 'brake').x < 100 && at(p, 'gas').x > 650);
+});
+
+test('Tilt mode merges the lean with the buttons: BRAKE cuts any gas, ROLL follows the tilt', () => {
+  const { core, out, tick, down } = rig({ tilt: true }), tilt = { steer: -0.6, pitch: 0.2, throttle: 0, brake: 0 };
+  down(1, 'gas'); tick({ tilt }); assert.deepEqual([out.steer, out.pitch, out.throttle], [-0.6, 0.2, 1]);
+  down(2, 'brake'); tick({ tilt }); assert.deepEqual([out.throttle, out.brake], [0, 1]);
+  core.up(1); core.up(2); tick({ tilt: { ...tilt, throttle: 0.7 } }); assert.deepEqual([out.throttle, out.brake], [0.7, 0]);
+  tick({ tilt: { ...tilt, brake: 0.4 } }); assert.deepEqual([out.throttle, out.brake], [0, 0.4]);
+  down(2, 'brake'); tick({ tilt: { ...tilt, throttle: 0.7 } }); assert.deepEqual([out.throttle, out.brake], [0, 1]);
+  const j = rig({ tilt: true, jet: true }); j.down(1, 'roll'); assert.deepEqual(j.tick({ tilt }), ['rollLeft']);
+  j.down(2, 'level'); assert.deepEqual(j.tick({ tilt }), ['level']);
 });
 
 test('hit test: the nearest button wins, a rim counts, the rest of the left side steers', () => {

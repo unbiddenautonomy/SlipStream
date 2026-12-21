@@ -78,6 +78,8 @@
 .compact .menu.results > .menu-items { position: sticky; bottom: -12px; padding: 6px 0 12px; margin-bottom: -12px; background: rgb(8, 12, 24); }
 .compact .award { max-width: none; margin: 0 0 6px; font-size: 12px; }
 
+:is(.touch, .compact) .studio .st-phone { display: flex; }
+
 /* ---- turn the phone ---- */
 .rotate-card { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #05070d; pointer-events: auto; text-align: center; }
 .rotate-title { font-size: 20px; font-weight: 700; }

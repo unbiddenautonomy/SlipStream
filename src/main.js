@@ -52,6 +52,7 @@ import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
 import { createDevice } from './ui/device.js';
 import { createTouchControls } from './ui/touchControls.js';
+import { createTilt } from './ui/tilt.js';
 import { createHud, pauseItems, resultItems, formatTime } from './ui/hud.js';
 import { needsHold, holdCount, holdStep } from './ui/resumeHold.js';
 import { createCupsScreen, createDailyCard, createChallengeBanner } from './ui/metaScreens.js';
@@ -123,7 +124,20 @@ const input = createInput(window, navigator);
 // before the HUD, so the menus lie on top of the controls.
 const device = createDevice({ root: ui, force: params.get('touch'), onFinger: () => input.useDevice('touch'), onPortrait: () => pause() });
 if (device.isTouchDevice) input.useDevice('touch');
-const touchControls = createTouchControls(ui, { input });
+// Tilt mode: the phone steers. Without a sensor, or when the player says no to it, the stick comes back.
+let controlNote = '';
+const tilt = createTilt({ onFail: (why) => {
+  controlNote = why === 'refused' ? 'Tilt needs access to motion. To be asked again, close the browser, open the game and choose Tilt.' : 'Tilt needs a motion sensor and an HTTPS address.';
+  hud.toast(why === 'refused' ? 'NO MOTION ACCESS: TOUCH' : 'NO MOTION SENSOR: TOUCH');
+  setControls({ controlMode: 'touch' }); studio.refresh();
+  if (state.app === 'paused') hud.show('pause', { index: loop.menuIndex, jet: isJetRace(), settings });
+} });
+const touchControls = createTouchControls(ui, { input, tilt, settings });
+/** A change of the phone's controls, from the Studio or the pause menu (inside the tap, where iOS may ask). */
+function setControls(change) {
+  Object.assign(settings, change); saveSettings(settings);
+  if (settings.controlMode === 'tilt') { controlNote = ''; tilt.start(); } else tilt.stop();
+}
 const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item), isTouch: () => input.lastDevice === 'touch' });
 const audio = createAudio();
 // Stage 5 (prompt 7.2): Photo Mode, a freeze-frame of the race with a camera of its own. The simulation is not stepped
@@ -166,6 +180,9 @@ window.addEventListener('keydown', unlockAudio, true);
 window.addEventListener('pointerdown', unlockAudio, true);
 // a finger is a user gesture for the browser only when it lifts, not when it lands
 for (const type of ['pointerup', 'touchend', 'click']) window.addEventListener(type, unlockAudio, true);
+// so is motion access on iOS: with Tilt chosen on an earlier visit, the first tap asks for it
+const startTilt = () => { if (settings.controlMode === 'tilt' && device.isTouchDevice) tilt.start(); };
+for (const type of ['touchend', 'click']) window.addEventListener(type, startTilt, true);
 if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, scene, themes, renderer, pipeline, input, hud, audio, garage, meta, photo, timeScale: 1 });
 
 /** A recipe by id: the 120 circuits, then the 30 Jet-Extreme courses (Stage 4). */
@@ -213,6 +230,7 @@ const studio = createTrackStudio(ui, {
   onSound: () => applySound(),
   garage: () => openGarage(),
   onJetOptions: (key) => applyJetOption(key),
+  setControls: (change) => setControls(change), controlNote: () => controlNote,
   meta: {                                             // Stage 5: credits, medals, the jet tiers, Reset progress
     credits: () => meta.getState().credits,
     medalOf: (key) => meta.medalOf(key),
@@ -223,6 +241,7 @@ const studio = createTrackStudio(ui, {
   },
 });
 metaViews.add(() => studio.refresh());
+startTilt();                                           // here, because without a sensor it reports to the Studio
 
 // ---------------------------------------------------------------------------------------------------------------
 // Cups (Stage 5 prompt 8.1, 8.4): the cups screen over the Studio, and a cup race from meta.nextCupRace()
@@ -608,6 +627,7 @@ function startRace(kind = state.raceKind) {
   view.storedBestLap = best ? best.lapTime : null;
   view.ghost = null; view.ghostWas = false;
   scene.setObstacles(race.obstacles);
+  device.goFullscreen();
   scene.setJetRace?.(race.jetRace ? { elements: race.jetElements, corridor: race.tk.jet } : null);
   scene.setFogScale?.(1);
   view.track = track;
@@ -734,9 +754,14 @@ function menuPick(menu, item) {
     settings[item] = item === 'rollCamera' ? (settings.rollCamera === 'spin' ? 'steady' : 'spin')
       : item === 'invertPitch' ? settings.invertPitch !== true : settings[item] === false;
     saveSettings(settings); applyJetOption(item);
-    const items = pauseItems(true, settings);
+    const items = pauseItems(true, settings, input.lastDevice === 'touch');
     loop.menuIndex = Math.max(0, items.findIndex((x) => x[1] === item));
     hud.show('pause', { index: loop.menuIndex, jet: true, settings });
+    return;
+  }
+  if (menu === 'pause' && (item === 'controlMode' || item === 'tiltGas')) {        // the phone's controls, changed in place
+    setControls(item === 'tiltGas' ? { tiltGas: settings.tiltGas !== true } : { controlMode: settings.controlMode === 'tilt' ? 'touch' : 'tilt' });
+    hud.show('pause', { index: loop.menuIndex, jet: isJetRace(), settings });
     return;
   }
   if (menu === 'pause') {
@@ -853,7 +878,7 @@ function uiActions() {
     return;
   }
   a('camera'); a('ghostToggle');
-  const items = state.app === 'paused' ? pauseItems(isJetRace(), settings).map((x) => x[1]) : resultItems(state.resultsData && state.resultsData.summary).map((x) => x[1]);
+  const items = state.app === 'paused' ? pauseItems(isJetRace(), settings, input.lastDevice === 'touch').map((x) => x[1]) : resultItems(state.resultsData && state.resultsData.summary).map((x) => x[1]);
   const menu = state.app === 'paused' ? 'pause' : 'results';
   let moved = false;
   if (a('menuUp')) { loop.menuIndex = (loop.menuIndex + items.length - 1) % items.length; moved = true; }

@@ -37,14 +37,18 @@ const J = TUNING.jet;
 const BOUNDARY_SHOW = 0.15;                    // s outside the corridor before the warning shows (a brush does not flicker)
 /** The pause menu's items: Resume, Restart, Quit, and in a jet race the four jet settings (prompt 8.9) with their state. */
 export const PAUSE_ITEMS = Object.freeze([['Resume', 'resume'], ['Restart', 'restart'], ['Quit to Studio', 'quit']]);
-export function pauseItems(jet, settings = {}) {
-  if (!jet) return PAUSE_ITEMS;
+export function pauseItems(jet, settings = {}, touch = false) {
   const on = (v) => (v ? 'ON' : 'OFF');
-  return [...PAUSE_ITEMS,
+  // on a phone: how it steers (Touch or Tilt), and what no finger can do (the double tap of a key) is left out
+  const phone = !touch ? [] : [[`Controls: ${settings.controlMode === 'tilt' ? 'TILT' : 'TOUCH'}`, 'controlMode'],
+    ...(settings.controlMode === 'tilt' && !jet ? [[`Tilt gas: ${on(settings.tiltGas === true)}`, 'tiltGas']] : [])];
+  if (!jet) return touch ? [...PAUSE_ITEMS, ...phone] : PAUSE_ITEMS;
+  const items = [...PAUSE_ITEMS, ...phone,
     [`Flight assist: ${on(settings.flightAssist !== false)} (next race)`, 'flightAssist'],
     [`Invert pitch: ${on(settings.invertPitch === true)}`, 'invertPitch'],
     [`Double-tap roll: ${on(settings.doubleTapRoll !== false)}`, 'doubleTapRoll'],
     [`Roll camera: ${settings.rollCamera === 'spin' ? 'SPIN' : 'STEADY'}`, 'rollCamera']];
+  return touch ? items.filter((x) => x[1] !== 'doubleTapRoll') : items;
 }
 
 /** The results screen's items. A cup race goes on to the next race, never restarts a booked race (Stage 5). */
@@ -65,6 +69,9 @@ export const JET_KEYS = Object.freeze([
 export const JET_TOUCH = Object.freeze([
   ['Stick left / right', 'bank and turn'], ['Stick down / up', 'climb / dive'], ['AIR BRAKE', 'hold'], ['ROLL', 'barrel roll, the way you steer'],
   ['OVERDRIVE', 'tap on, tap off'], ['FIRE / ABSORB', 'Combat'],
+]);
+export const JET_TILT = Object.freeze([
+  ['Turn the phone', 'bank and turn'], ['Lean back / forward', 'climb / dive'], ['LEVEL', 'the way you hold it now is level'], ...JET_TOUCH.slice(2),
 ]);
 /** A menu label without its key: 'Restart (R)' -> 'Restart'. */
 export const touchLabel = (label) => label.replace(/ \((R|Enter)\)$/, '');
@@ -457,10 +464,10 @@ export function createHud(root, handlers = {}) {
     shown.add(name);
     if (name === 'race') { hud.classList.remove('hidden'); raceMedal = -1; lastLap = -1; raceBestLap = Infinity; curRace = null; ringsLapOf = -1; vortexUntil = 0; outsideSince = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
     else if (name === 'pause') {
-      menu(pauseEl, 'PAUSED', pauseItems(!!data.jet, data.settings), data.index || 0, 'pause');
+      menu(pauseEl, 'PAUSED', pauseItems(!!data.jet, data.settings, isTouch()), data.index || 0, 'pause');
       if (data.jet) {                                   // Stage 4: the jet's keys (or its on-screen controls)
         const card = el('div', 'menu-keys', pauseEl);
-        for (const [k, what] of isTouch() ? JET_TOUCH : JET_KEYS) { const r = el('div', 'key-row', card); el('span', 'key', r, k); el('span', 'what', r, what); }
+        for (const [k, what] of !isTouch() ? JET_KEYS : (data.settings || {}).controlMode === 'tilt' ? JET_TILT : JET_TOUCH) { const r = el('div', 'key-row', card); el('span', 'key', r, k); el('span', 'what', r, what); }
       }
       pauseEl.classList.remove('hidden');
     }

@@ -38,8 +38,14 @@ const RIGHT = Object.freeze({
 });
 /** With no throttle to hold (a jet, or auto-accelerate) DRIFT takes the big place, and the weapons move one place in. */
 const NO_GAS = Object.freeze({ drift: RIGHT.gas, brake: RIGHT.brake, overdrive: RIGHT.overdrive, fire: RIGHT.drift, absorb: RIGHT.fire });
+/** Tilt mode (the phone steers): the left thumb has a big BRAKE, or a jet's AIR BRAKE, and LEVEL beside it. */
+const LEFT = Object.freeze({ main: [64, 62, 92], level: [153, 47, 52] });
 /** The buttons of a race: a jet rolls where a car brakes, and without GAS the big place revs the start until GO. */
-function rightSet({ jet = false, auto = false, rev = false }) {
+function rightSet({ jet = false, auto = false, rev = false, tilt = false, tiltGas = false }) {
+  if (tilt) {
+    const big = jet ? (rev ? 'gas' : 'roll') : tiltGas ? 'drift' : 'gas', arc = { overdrive: RIGHT.overdrive, absorb: RIGHT.brake };
+    return big === 'gas' && !jet ? { gas: RIGHT.gas, drift: RIGHT.drift, fire: RIGHT.fire, ...arc } : { [big]: RIGHT.gas, fire: RIGHT.drift, ...arc };
+  }
   if (!jet && !auto) return RIGHT;
   const { drift, brake, ...rest } = NO_GAS;
   return { [rev ? 'gas' : 'drift']: drift, [jet ? 'roll' : 'brake']: brake, ...rest };
@@ -47,13 +53,15 @@ function rightSet({ jet = false, auto = false, rev = false }) {
 
 /** Buttons that act while a finger is on them; the others act once when a finger lands on or slides onto them. */
 const HOLD = new Set(['gas', 'brake', 'drift', 'steerLeft', 'steerRight', 'reset']);
+const NO_TILT = Object.freeze({ steer: 0, pitch: 0, throttle: 0, brake: 0 });
 const TOP_IDS = ['reset', 'camera', 'pause'];
 
 /**
  * @param {{ w: number, h: number, insets?: {left?: number, right?: number, top?: number, bottom?: number}, scale?: number,
- *   swap?: boolean, combat?: boolean, jet?: boolean, auto?: boolean, rev?: boolean, arrows?: boolean }} o
+ *   swap?: boolean, combat?: boolean, jet?: boolean, auto?: boolean, rev?: boolean, arrows?: boolean, tilt?: boolean, tiltGas?: boolean }} o
  *   scale: the player's button size; swap: mirrored; auto: the car accelerates by itself; rev: the race has not begun;
- *   arrows: two buttons instead of the stick (cars only: a jet needs the stick's second axis)
+ *   arrows: two buttons instead of the stick (cars only: a jet needs the stick's second axis); tilt: the phone steers, no
+ *   stick; tiltGas: and leaning it is a car's gas and brake
  * @returns {{ k: number, radius: number, zone: object|null, rest: {x: number, y: number}|null, buttons: {id: string, x: number, y: number, d: number}[] }}
  */
 export function layout(o) {
@@ -78,6 +86,10 @@ function place(o, k) {
   const step = TOUCH.TOP_D + TOUCH.TOP_GAP;
   TOP_IDS.forEach((id, n) => buttons.push({ id, x: w / 2 + (n - 1) * step, y: i.top + TOUCH.TOP + TOUCH.TOP_D / 2, d: TOUCH.TOP_D }));
   const top = i.top + TOUCH.TOP + TOUCH.TOP_D + TOUCH.SLOP, x0 = Math.max(TOUCH.EDGE, steerInset), x1 = w * TOUCH.ZONE;
+  if (o.tilt) {
+    for (const [id, [l, b, d]] of [[jet ? 'drift' : 'brake', LEFT.main], ['level', LEFT.level]]) buttons.push({ id, x: mx(steerInset + l * k), y: h - i.bottom - b * k, d: d * k });
+    return { k, radius: TOUCH.RADIUS * k, zone: null, rest: null, buttons };
+  }
   if (arrows && !jet) {
     const d = 84 * k, y = h - i.bottom - 62 * k;
     buttons.push({ id: swap ? 'steerRight' : 'steerLeft', x: mx(steerInset + 64 * k), y, d }, { id: swap ? 'steerLeft' : 'steerRight', x: mx(steerInset + 168 * k), y, d });
@@ -186,14 +198,17 @@ export function createTouchCore() {
 
   /**
    * Once per drawn frame: writes the held values into `out` and returns the presses since the last call.
-   * @param {{ phase: string, isOverdrive: boolean, auto?: boolean, dt: number }} s
+   * @param {{ phase: string, isOverdrive: boolean, auto?: boolean, dt: number, tilt?: object|null }} s   tilt: what the
+   *   phone's own movement says (tiltCore.read), or null
    */
   function tick(out, s) {
-    out.steer = clamp(stick.steer + (isOn('steerRight') ? 1 : 0) - (isOn('steerLeft') ? 1 : 0), -1, 1);
-    out.pitch = stick.pitch;
+    const lean = s.tilt || NO_TILT;
+    out.steer = clamp(lean.steer + stick.steer + (isOn('steerRight') ? 1 : 0) - (isOn('steerLeft') ? 1 : 0), -1, 1);
+    out.pitch = clamp(stick.pitch + lean.pitch, -1, 1);
     if (Math.abs(out.steer) > 0.05) lastSide = out.steer > 0 ? 1 : -1;
     out.brake = isOn('brake') ? 1 : 0;
-    out.throttle = throttleOf({ gas: gasOn(), brake: out.brake > 0, auto: s.auto, phase: s.phase });
+    out.throttle = out.brake ? 0 : Math.max(throttleOf({ gas: gasOn(), brake: false, auto: s.auto, phase: s.phase }), lean.throttle);
+    out.brake = Math.max(out.brake, lean.brake);
     out.airBrake = isOn('drift');
     // the Overdrive switch falls back when the engine ended Overdrive, or did not take it in time
     if (od) {

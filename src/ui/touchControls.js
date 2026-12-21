@@ -1,9 +1,11 @@
 // src/ui/touchControls.js — the on-screen controls: the DOM half of touchCore.js (mobile plan section 6).
 //
-// createTouchControls(root, { input }) -> { frame(s), dispose() }
+// createTouchControls(root, { input, tilt, settings }) -> { frame(s), dispose() }
 //   frame({ visible, race, dt })   once per drawn frame, before the UI actions are read. While visible it writes the
 //                                  fingers into input.touch and their presses through input.press; hidden, it lets go of
 //                                  everything. The race is only read.
+//   With settings.controlMode 'tilt' and a sensor that reads (tilt.js), the phone steers and the buttons change places. The
+//   way it is held becomes level when the controls appear (a start, a resume), as the countdown begins, and on LEVEL.
 //
 // One layer takes every finger and touchCore's circles decide what it hit, so a thumb can slide from button to button and
 // a gap between two buttons is never dead. The circles are drawn where the layout says and carry no listeners.
@@ -14,16 +16,16 @@ import { createTouchCore, layout } from './touchCore.js';
 const DRIFT_FULL = TUNING.car.DRIFT_T2;
 const LABELS = Object.freeze({
   gas: 'GAS', brake: 'BRAKE', drift: 'DRIFT', overdrive: 'OVER\nDRIVE', fire: 'FIRE', absorb: 'ABSORB', roll: 'ROLL',
-  steerLeft: '◀', steerRight: '▶', reset: '↺', camera: 'CAM', pause: 'II',
+  level: 'LEVEL', steerLeft: '◀', steerRight: '▶', reset: '↺', camera: 'CAM', pause: 'II',
 });
-const SPOKEN = Object.freeze({ reset: 'Reset the car (hold)', camera: 'Change the camera', pause: 'Pause' });
+const SPOKEN = Object.freeze({ level: 'This is level', reset: 'Reset the car (hold)', camera: 'Change the camera', pause: 'Pause' });
 
-export function createTouchControls(root, { input }) {
+export function createTouchControls(root, { input, tilt = null, settings = {} }) {
   const el = (cls, parent, text = '') => { const e = document.createElement('div'); e.className = cls; e.textContent = text; parent.appendChild(e); return e; };
   const layer = el('touch-layer hidden', root);
   const base = el('tc-stick', layer), knob = el('tc-knob', layer), probe = el('tc-insets', layer);
   const core = createTouchCore(), nodes = new Map(), shown = new Map();
-  let visible = false, key = '';
+  let visible = false, key = '', kindWas = '', phaseWas = '';
 
   const write = (id, name, value, apply) => { const k = `${id}.${name}`; if (shown.get(k) !== value) { shown.set(k, value); apply(value); } };
 
@@ -84,14 +86,21 @@ export function createTouchControls(root, { input }) {
   }
 
   function frame({ visible: want, race, dt }) {
-    if (want !== visible) { visible = want; layer.classList.toggle('hidden', !want); core.release(); input.releaseTouch(); key = ''; }
+    if (want !== visible) { visible = want; layer.classList.toggle('hidden', !want); core.release(); input.releaseTouch(); key = kindWas = ''; if (want && tilt) tilt.setLevel(); }
     if (!want) return;
     const jet = !!race.jetRace, combat = race.config.mode === 'combat', rev = race.phase === 'grid' || race.phase === 'countdown';
-    // the layout follows the race; at GO only a jet's differs, and the fingers on the rest stay down
-    const kind = `${jet}|${combat}`, now = `${kind}|${jet && rev}`;
-    if (now !== key) { arrange({ jet, combat, rev }, key.startsWith(kind)); key = now; }
+    const tilted = !!tilt && settings.controlMode === 'tilt' && tilt.ready, tiltGas = tilted && settings.tiltGas === true && !jet;
+    if (tilted && race.phase !== phaseWas && race.phase === 'countdown') tilt.setLevel();
+    phaseWas = race.phase;
+    // the layout follows the race; at GO only a jet's differs, and the fingers on the rest stay down, as they do when only
+    // the size changes (a browser bar that comes or goes in mid-race)
+    const kind = `${jet}|${combat}|${tilted}|${tiltGas}`, now = `${kind}|${jet && rev}`;
+    if (now !== key) { arrange({ jet, combat, rev, tilt: tilted, tiltGas }, kind === kindWas); key = now; kindWas = kind; }
     const me = race.racers[0];
-    for (const name of core.tick(input.touch, { phase: race.phase, isOverdrive: !!me.isOverdrive, dt })) input.press(name);
+    const lean = tilted ? tilt.read({ jet, gas: tiltGas }) : null;
+    for (const name of core.tick(input.touch, { phase: race.phase, isOverdrive: !!me.isOverdrive, dt, tilt: lean })) {
+      if (name === 'level') tilt.setLevel(true); else input.press(name);
+    }
     draw(me, race.phase, jet);
   }
 

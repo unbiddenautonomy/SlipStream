@@ -1,6 +1,6 @@
 // src/ui/device.js — is this a phone, and is it held the right way? (mobile plan sections 4, 5 and 8.2)
 //
-// createDevice({ root, force, onFinger, onPortrait }) -> { isTouchDevice, portrait, setActive(name), refresh(), dispose() }
+// createDevice({ root, force, onFinger, onPortrait }) -> { isTouchDevice, portrait, setActive(name), goFullscreen(), refresh(), dispose() }
 //   <html class="touch">    the on-screen controls are in use: the device used last is a finger
 //   <html class="compact">  a small screen of a touch device: the phone layout. It stays when a pad is connected.
 // A computer without a touch screen never gets either class, so it looks exactly as before. `force`: '1' or '0' from
@@ -45,6 +45,11 @@ export function createDevice({ root, force = null, onFinger = () => {}, onPortra
 
   return {
     refresh,
+    /** A phone's race fills the screen and stays in landscape, however far it is turned (Tilt mode), where the browser can. */
+    goFullscreen() {
+      if (!html.classList.contains('compact') || document.fullscreenElement || !html.requestFullscreen) return;
+      Promise.resolve(html.requestFullscreen({ navigationUI: 'hide' })).then(() => (window.screen.orientation && screen.orientation.lock ? screen.orientation.lock('landscape') : null)).catch(() => {});
+    },
     /** The device used last, once per frame (input.lastDevice). */
     setActive(name) { if (name !== active) { active = name; refresh(); } },
     get isTouchDevice() { return touch; },
