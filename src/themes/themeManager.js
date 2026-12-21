@@ -10,6 +10,8 @@ import { RENDER_ORDER } from '../render/glow.js';
 import { deckLayers, trimLayers, bake, toMaps } from '../render/proceduralTextures.js';
 import { createSkyMaterial } from './skyShader.js';
 import { createScenery } from '../render/scenery.js';
+import { createGround } from '../render/ground.js';
+import { skinDef, resolveRoadSkin, DEFAULT_ROAD_SKIN } from '../render/roadSkins.js';
 import { carEnvPanels } from '../render/carEnv.js';
 import cyber_grid from './cyberGrid.js';
 import astral_vortex from './astralVortex.js';
@@ -27,21 +29,25 @@ const HEMI_FOLLOW = Object.freeze({ up: 0.25, normal: 0.75, rate: 4 });   // the
  * @param {{pipeline: Object}} opts  src/render/pipeline.js (renderer, profile, makeEnvironment).
  */
 export function createThemeManager({ pipeline }) {
-  const cache = new Map();                            // id -> { deck, trim, env, carEnv, sky }
+  const cache = new Map();                            // id|skin -> { deck, trim, env, carEnv, sky } (env, carEnv and sky shared per id)
+  const envCache = new Map();                         // id -> { env, carEnv, sky }
+  let roadSkin = DEFAULT_ROAD_SKIN;
   const live = new Map();                             // hooks object -> its built state, while its environment stands (setQuality reaches its scenery)
   let domeGeometry = null;
 
-  const get = (id) => THEME_DEFS[id] || THEME_DEFS.cyber_grid;
+  const get = (id) => skinDef(THEME_DEFS[id] || THEME_DEFS.cyber_grid, roadSkin);
   const anisotropy = (profile) => Math.min(profile.anisotropy, pipeline.renderer.capabilities.getMaxAnisotropy());
   const mapsOf = (a) => [a.deck.map, a.deck.normalMap, a.deck.orm, a.deck.emissiveMap, a.trim.map, a.trim.normalMap, a.trim.orm, a.trim.emissiveMap];
 
   function assets(id) {
     const def = get(id);
-    let a = cache.get(def.id);
+    let a = cache.get(def.id + '|' + def.roadSkin);
     if (a) return a;
     const aniso = anisotropy(pipeline.profile);
-    const deck = toMaps(bake(deckLayers(MAP_SIZE, def.deck), NORMAL_STRENGTH.deck), aniso);
-    const trim = toMaps(bake(trimLayers(MAP_SIZE, def.trim), NORMAL_STRENGTH.trim), aniso);
+    const deck = toMaps(bake((def.deckPainter || deckLayers)(MAP_SIZE, def.deck), NORMAL_STRENGTH.deck), aniso);
+    const trim = toMaps(bake((def.trimPainter || trimLayers)(MAP_SIZE, def.trim), NORMAL_STRENGTH.trim), aniso);
+    const shared = envCache.get(def.id);
+    if (shared) { a = { deck, trim, ...shared }; cache.set(def.id + '|' + def.roadSkin, a); return a; }
     // the reflection capture: a throwaway scene with its own sky and the theme's light panels
     const envScene = new Scene(), throwaway = [];
     const envSkyGeo = new SphereGeometry(CAPTURE_RADIUS, 32, 16), envSkyMat = createSkyMaterial(def);
@@ -63,15 +69,17 @@ export function createThemeManager({ pipeline }) {
     }
     const carEnv = pipeline.makeEnvironment(envScene, CAPTURE_SIGMA);
     for (const o of throwaway) o.dispose();
-    a = { deck, trim, env, carEnv, sky: createSkyMaterial(def) };
-    cache.set(def.id, a);
+    const env3 = { env, carEnv, sky: createSkyMaterial(def) };
+    envCache.set(def.id, env3);
+    a = { deck, trim, ...env3 };
+    cache.set(def.id + '|' + def.roadSkin, a);
     return a;
   }
 
   function hooksFor(id) {
     const def = get(id);
     const UP = new Vector3(0, 1, 0), dir = new Vector3(0, 1, 0), target = new Vector3(), frame = createTrackFrame();
-    const built = { scenery: null };                  // what buildEnvironment made that setQuality reaches
+    const built = { scenery: null, ground: null };                  // what buildEnvironment made that setQuality reaches
     let a = null, dome = null, scene = null, lights = null, track = null;
     const hooks = createThemeHooks(def.id, {
       label: def.label,
@@ -88,7 +96,10 @@ export function createThemeManager({ pipeline }) {
         dome.renderOrder = RENDER_ORDER.sky; dome.frustumCulled = false;
         scene.add(dome);
         if (built.scenery) built.scenery.dispose();
-        built.scenery = track ? createScenery({ track, kit: def.scenery, density: ctx.density ?? 1 }) : null;
+        if (built.ground) built.ground.dispose();
+        built.ground = track ? createGround({ track, def }) : null;
+        if (built.ground) scene.add(built.ground.group);
+        built.scenery = track ? createScenery({ track, kit: def.scenery, density: ctx.density ?? 1, groundY: built.ground ? built.ground.y : null }) : null;
         if (built.scenery) scene.add(built.scenery.group);
         dir.set(0, 1, 0);
         live.set(hooks, built);
@@ -96,6 +107,7 @@ export function createThemeManager({ pipeline }) {
       update(dt, ctx) {
         if (!a) return;
         a.sky.uniforms.uTime.value += dt;
+        if (built.ground) built.ground.update(dt);
         if (!lights) return;
         target.copy(UP);
         const player = ctx && ctx.player;
@@ -109,6 +121,7 @@ export function createThemeManager({ pipeline }) {
       dispose() {
         if (dome) { dome.removeFromParent(); dome = null; }
         if (built.scenery) { built.scenery.dispose(); built.scenery = null; }
+        if (built.ground) { built.ground.dispose(); built.ground = null; }
         live.delete(hooks);
         a = null; scene = null; lights = null; track = null;
       },
@@ -121,6 +134,9 @@ export function createThemeManager({ pipeline }) {
     get,
     assets,
     hooksFor,
+    /** The road skin every look uses from now on ('asphalt' or 'neon'). The caller re-applies the look. */
+    get roadSkin() { return roadSkin; },
+    setRoadSkin(skin) { roadSkin = resolveRoadSkin(skin); },
     setQuality(profile) {
       const aniso = anisotropy(profile);
       for (const a of cache.values()) for (const t of mapsOf(a)) { t.anisotropy = aniso; t.needsUpdate = true; }
@@ -128,8 +144,9 @@ export function createThemeManager({ pipeline }) {
     },
     dispose() {
       for (const h of [...live.keys()]) h.dispose();
-      for (const a of cache.values()) { for (const t of mapsOf(a)) t.dispose(); a.env.dispose(); a.carEnv.dispose(); a.sky.dispose(); }
-      cache.clear();
+      for (const a of cache.values()) for (const t of mapsOf(a)) t.dispose();
+      for (const e of envCache.values()) { e.env.dispose(); e.carEnv.dispose(); e.sky.dispose(); }
+      cache.clear(); envCache.clear();
       if (domeGeometry) { domeGeometry.dispose(); domeGeometry = null; }
     },
   };

@@ -9,6 +9,7 @@
 //         speedScale=0.8..1.5 hops=0 reducedMotion=1   (mode, laps, rivals and skill apply to a race from the URL;
 //         the Studio's own choices apply to its races)
 //   quality=low|medium|high                                      render quality for this page (V cycles and stores it)
+//   road=asphalt|neon                                            road skin for this page (the Studio's Road switch stores it)
 //   debug=1                                                      Stage 1's flat debug scene, bloom off (the Stage 2 world
 //                                                                scene is the default)
 //   artcheck=1                                                   the in-browser art check (src/dev/artCheck.js); it stops
@@ -47,6 +48,7 @@ import { createWorldScene } from './render/worldScene.js';
 import { createPipeline } from './render/pipeline.js';
 import { createThemeManager } from './themes/themeManager.js';
 import { resolveQuality, nextQuality } from './render/quality.js';
+import { resolveRoadSkin } from './render/roadSkins.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
 import { createHud, pauseItems, resultItems, formatTime } from './ui/hud.js';
@@ -65,7 +67,7 @@ const params = new URLSearchParams(window.location.search);
 const settings = loadSettings();
 // Stage 2 setting `quality` (default MEDIUM). storage.js is engine code and keeps only Stage 1 fields, so the stored
 // value is read here (Stage 2 prompt section 5.6). `?quality=` applies to this page only and is never stored.
-{ const raw = storage.get(STORAGE_KEYS.settings, null); settings.quality = resolveQuality(raw && raw.quality); }
+{ const raw = storage.get(STORAGE_KEYS.settings, null); settings.quality = resolveQuality(raw && raw.quality); settings.roadSkin = resolveRoadSkin(raw && raw.roadSkin); }
 // Renderer, MSAA target, composer with bloom (render/pipeline.js).
 const pipeline = createPipeline({ canvas, quality: resolveQuality(params.get('quality') ?? settings.quality) });
 const renderer = pipeline.renderer;
@@ -75,6 +77,7 @@ const camera = new PerspectiveCamera(68, 1, 0.3, 6000);
 // contract's no-op theme hooks. The debug scene's flat colours are not set by luminance, so bloom is off while it draws.
 const useWorld = params.get('debug') !== '1';
 const themes = useWorld ? createThemeManager({ pipeline }) : null;
+if (themes) themes.setRoadSkin(params.get('road') ?? settings.roadSkin);
 const scene = useWorld ? createWorldScene({ pipeline, themes, camera }) : createDebugScene();
 if (!useWorld) { pipeline.setBloomStrength(0); scene.scene.background = new Color(0x05070d); }
 const cameraRig = createCameraRig(camera);
@@ -203,6 +206,7 @@ const studio = createTrackStudio(ui, {
   onSound: () => applySound(),
   garage: () => openGarage(),
   onJetOptions: (key) => applyJetOption(key),
+  onRoadSkin: (skin) => setRoadSkin(skin),
   meta: {                                             // Stage 5: credits, medals, the jet tiers, Reset progress
     credits: () => meta.getState().credits,
     medalOf: (key) => meta.medalOf(key),
@@ -780,6 +784,14 @@ function setLook(id) {
   if (next === state.look || !state.hooks.progression.isUnlocked('theme', next)) return;      // always unlocked today; Stage 5 answers here
   state.look = next; state.hooks.theme = themes.hooksFor(next); scene.setLook?.(state.hooks);
   hud.toast('THEME: ' + themes.get(next).label);
+}
+
+/** The road skin (Studio's Road switch, ?road=asphalt|neon for this page): every look is rebuilt in it. Not a race input. */
+function setRoadSkin(skin) {
+  if (!themes) return;
+  themes.setRoadSkin(skin);
+  if (!state.track || !state.hooks) return;
+  state.hooks.theme = themes.hooksFor(state.look); scene.setLook?.(state.hooks);
 }
 
 /** UI actions, polled once per rendered frame. Menus own their presses: no camera or ghost toggles while one is open. */

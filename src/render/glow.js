@@ -13,12 +13,12 @@ export const BLOOM_GUARD_CAP = 0.8;
 
 /** The one table of emitter levels (linear luminance). Above 0.85 a surface blooms, below it never does. */
 export const GLOW = Object.freeze({
-  rail: 1.4, deckLine: 0.30,                                   // curb light strips and keel ribs; lane and edge lines of the deck
+  rail: 1.1, deckLine: 0.30,                                   // curb light strips and keel ribs; lane and edge lines of the deck
   padFar: 1.25, padNear: 0.63, gapCap: 1.3, startLine: 0.8, gridBox: 0.5,
   obstaclePaint: 0.22, obstaclePaintWarn: 0.5, laserLine: 0.3,
   signLit: 1.25, signDim: 0.25,
   danger: 1.5, marker: 1.1, telegraph: 0.5, field: 0.35,       // obstacle roles DANGER, MARK, WARN, FIELD
-  landmarkFar: 1.2, landmarkNear: 0.6, sceneryLight: 0.6,
+  landmarkFar: 0.7, landmarkNear: 0.3, sceneryLight: 0.45,
   shipLight: 1.6, flameIdle: 1.3, flameBoost: 2.2, ghost: 0.45,
   bolt: 2.0, seeker: 1.8, mine: 1.6, aegisRim: 1.2, aegisBody: 0.35, spark: 1.6, shockRing: 1.2,
   speedLine: 0.5, visorHud: 0.8, lockMark: 1.0,

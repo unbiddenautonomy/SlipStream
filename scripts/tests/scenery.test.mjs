@@ -37,5 +37,5 @@ test('scenery: every kit radius covers its unit shape by at most 2 cm', () => {
     n++;
   }
   assert.equal(n, 12);
-  assert.deepEqual(Object.keys(PROP_SHAPES).sort(), ['antenna', 'arch', 'column', 'crystal', 'iceberg', 'mast', 'monolith', 'obelisk', 'orb', 'slab', 'spire', 'tower']);
+  assert.deepEqual(Object.keys(PROP_SHAPES).sort(), ['antenna', 'arch', 'column', 'crystal', 'iceberg', 'mast', 'mesa', 'monolith', 'orb', 'slab', 'spire', 'tower']);
 });

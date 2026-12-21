@@ -92,6 +92,13 @@ export function createTrackStudio(root, deps) {
   const vehRow = el('div', 'st-row st-vehicle', panel);
   el('span', 'st-label', vehRow, 'Vehicle');
   const vehBtns = [['car', 'Car'], ['jet', 'Jet']].map(([v, label]) => btn(vehRow, label, () => setVehicle(v), 'small'));
+  // road skin (presentation only): realistic asphalt or the sci-fi neon deck, stored with the settings
+  el('span', 'st-label st-label-gap', vehRow, 'Road');
+  const SKINS = [['asphalt', 'Asphalt'], ['neon', 'Neon']];
+  const skinBtns = SKINS.map(([v, label]) => btn(vehRow, label, () => {
+    if (settings.roadSkin === v) return;
+    settings.roadSkin = v; deps.saveSettings(); if (deps.onRoadSkin) deps.onRoadSkin(v); renderOptions();
+  }, 'small'));
   const jetCardEl = el('div', 'st-jetcard hidden', panel, jetCard());
   const themeRow = el('div', 'st-row st-tabs', panel);
   const GROUPS = [...THEME_IDS, JET_GROUP];
@@ -482,6 +489,7 @@ export function createTrackStudio(root, deps) {
     lapsSel.sync(); rivalsSel.sync(); skillSel.sync(); volumeRange.sync(); musicRange.sync();
     const jet = vehicle() === 'jet';
     vehBtns.forEach((b, k) => b.classList.toggle('on', ['car', 'jet'][k] === vehicle()));
+    skinBtns.forEach((b, k) => b.classList.toggle('on', SKINS[k][0] === (settings.roadSkin === 'neon' ? 'neon' : 'asphalt')));
     themeBtns[GROUPS.length - 1].classList.toggle('locked', !jet);
     themeBtns[GROUPS.length - 1].title = jet ? '' : 'jets only';
     jetCardEl.classList.toggle('hidden', !jet); jetRow.classList.toggle('hidden', !jet); partsEl.classList.toggle('hidden', !jet);

@@ -140,13 +140,16 @@ export function planLandmarks(track) {
   return { parts, ...stat };
 }
 
+/** The road skin's landmark level (roadSkins.js): 1 for neon, lower for asphalt. */
+const landmarkGain = (def) => (def.roadGlow && def.roadGlow.landmark !== undefined ? def.roadGlow.landmark : 1);
+
 /** The landmark light (port of the harness landmark shader, text for text): dim near the eye, bright from afar, a pulse. */
 function landmarkGlowMaterial(def) {
   // uColor has unit luminance. A ring that is level with the eye and 40 m away is a bar across the whole picture: at full
   // level it floods the frame with bloom (11 percent of the pixels in one measured view). So, like the pad paint, a landmark
   // light is under the bloom threshold near the eye and above it from afar.
   const m = new ShaderMaterial({
-    uniforms: { uColor: { value: glowColor(def.landmarkGlow, 1.0) }, uTime: { value: 0 }, uNear: { value: GLOW.landmarkNear }, uFar: { value: GLOW.landmarkFar } }, fog: false,
+    uniforms: { uColor: { value: glowColor(def.landmarkGlow, 1.0) }, uTime: { value: 0 }, uNear: { value: GLOW.landmarkNear * landmarkGain(def) }, uFar: { value: GLOW.landmarkFar * landmarkGain(def) } }, fog: false,
     vertexShader: /* glsl */`attribute float aPhase; varying float vPhase; varying float vDepth;
       void main() { vPhase = aPhase; vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: /* glsl */`uniform vec3 uColor; uniform float uTime; uniform float uNear; uniform float uFar; varying float vPhase; varying float vDepth;
@@ -202,6 +205,7 @@ export function createLandmarks({ track, def, skip }) {
     setLook(nextDef) {
       body.color.set(nextDef.trim.metal);
       glowColor(nextDef.landmarkGlow, 1.0, glow.uniforms.uColor.value);
+      glow.uniforms.uNear.value = GLOW.landmarkNear * landmarkGain(nextDef); glow.uniforms.uFar.value = GLOW.landmarkFar * landmarkGain(nextDef);
     },
     /** clock: the render clock (the pulse). */
     update(clock) { glow.uniforms.uTime.value = clock; },

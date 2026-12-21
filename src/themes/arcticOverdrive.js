@@ -21,10 +21,17 @@ export default Object.freeze({
     panel({ pos: [34, 6, 12], size: [1, 8, 24], color: 0x9be7ff, power: 4 }),
   ]),
   signColor: 0xffc857, landmarkGlow: 0x5cffc9,
+  // the ground far below the road (src/render/ground.js): a dark sea with pack ice
+  ground: Object.freeze({ kind: 'sea', drop: 240, base: 0x0a1a24, light: 0xe8f4fa, light2: 0x5a8aa0 }),
   // macro scenery (6.9): planScenery's kit. radius covers propBound(PROP_SHAPES[id]()) by at most 0.02
-  scenery: Object.freeze({ seed: 404, fill: 0.60, body: Object.freeze({ color: 0x9fc4d6, metalness: 0.1, roughness: 0.35 }), props: Object.freeze([
+  scenery: Object.freeze({ seed: 404, fill: 0.60, body: Object.freeze({ color: 0x9fc4d6, metalness: 0.1, roughness: 0.35 }),
+    surfaces: Object.freeze({
+      ice: Object.freeze({ kind: 'ice', style: Object.freeze({ ice: 0x8fbcd0, snow: 0xeef6fa, seed: 15 }) }),
+      steel: Object.freeze({ kind: 'steel', style: Object.freeze({ a: 0xc8482a, b: 0xe8e8e4, bands: 10, seed: 16 }) }),
+    }),
+    props: Object.freeze([
     Object.freeze({ id: 'iceberg', weight: 3, radius: 1.01, sMin: 40, sMax: 140, yMin: -260, yMax: -70, tilt: 0.25 }),
-    Object.freeze({ id: 'spire', weight: 2, radius: 2.59, sMin: 20, sMax: 60, yMin: -200, yMax: 0, glow: 0x9be7ff }),
-    Object.freeze({ id: 'mast', weight: 1, radius: 3.16, sMin: 20, sMax: 50, yMin: -160, yMax: 30, glow: 0xff4d6a }),
+    Object.freeze({ id: 'spire', weight: 2, radius: 2.59, sMin: 20, sMax: 60, yMin: -200, yMax: 0 }),
+    Object.freeze({ id: 'mast', weight: 1, radius: 3.16, sMin: 20, sMax: 50, yMin: -160, yMax: 30, glow: 0xff2a1a }),
   ]) }),
 });

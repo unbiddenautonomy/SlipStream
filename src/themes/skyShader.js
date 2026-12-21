@@ -38,15 +38,10 @@ export const SKY_FRAG = /* glsl */`
     }
   #endif
   #if MODE == 0
-    // cyber grid: stars, a cyan/magenta city glow on the horizon and a ground grid below it
-    col += vec3(0.8, 0.9, 1.0) * stars(d, 0.012) * smoothstep(0.02, 0.25, up);
-    float glow = pow(hz, 14.0) * (0.6 + 0.4 * vnoise(vec3(atan(d.z, d.x) * 9.0, 0.0, 3.0)));
-    col += mix(uAccent, uAccent2, 0.5 + 0.5 * sin(atan(d.z, d.x) * 2.0)) * glow * 0.55;
-    if (up < -0.015) {
-      vec2 g = d.xz / -up * 3.0; vec2 a = abs(fract(g) - 0.5); float w = fwidth(g.x) + fwidth(g.y);
-      float line = 1.0 - smoothstep(0.0, 0.03 + w * 1.5, min(a.x, a.y));
-      col += uAccent * line * 0.55 * smoothstep(0.0, 0.2, -up) * exp(-length(g) * 0.012);
-    }
+    // cyber grid (a night city): a few stars, the warm glow of the city lights on the haze, a dim city floor below
+    col += vec3(0.8, 0.9, 1.0) * stars(d, 0.006) * smoothstep(0.08, 0.35, up) * 0.6;
+    float glow = pow(hz, 10.0) * (0.75 + 0.25 * vnoise(vec3(atan(d.z, d.x) * 6.0, 0.0, 3.0)));
+    col += mix(uAccent2, uAccent, smoothstep(0.0, 0.12, up)) * glow * 0.35 * smoothstep(-0.03, 0.0, up);   // the ground draws below
   #elif MODE == 1
     // astral vortex: a spiral nebula around the feature direction, with a bright core
     vec3 ax = uFeature, e1 = normalize(cross(ax, vec3(0.0, 1.0, 0.0))), e2 = cross(ax, e1);
@@ -60,8 +55,9 @@ export const SKY_FRAG = /* glsl */`
   #elif MODE == 2
     // solar ruins: a huge banded sun low on the horizon, dust haze, sparse stars
     float r = acos(clamp(fd, -1.0, 1.0));
-    float disc = (1.0 - smoothstep(0.285, 0.30, r)), bands = step(0.35, fract((d.y - uFeature.y) * 22.0 + 0.5)) + smoothstep(0.02, 0.10, d.y - uFeature.y + 0.02);
-    col += mix(uAccent2, uAccent, clamp((d.y - uFeature.y + 0.3) / 0.6, 0.0, 1.0)) * disc * clamp(bands, 0.0, 1.0) * 1.15;
+    // a low sun through dust: a soft disc, redder toward the horizon (no retro stripes)
+    float disc = (1.0 - smoothstep(0.27, 0.30, r)) * (0.8 + 0.2 * fbm(d * 18.0));
+    col += mix(uAccent2, uAccent, clamp((d.y - uFeature.y + 0.3) / 0.6, 0.0, 1.0)) * disc * 1.0;
     col += uAccent * 0.30 * (1.0 - smoothstep(0.28, 0.95, r)) * (0.6 + 0.4 * fbm(d * 5.0));
     col += uAccent2 * 0.22 * pow(hz, 5.0) * fbm(d * vec3(6.0, 22.0, 6.0));
     col += vec3(1.0, 0.9, 0.8) * stars(d, 0.006) * smoothstep(0.25, 0.6, up);

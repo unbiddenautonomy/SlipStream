@@ -21,10 +21,17 @@ export default Object.freeze({
     panel({ pos: [-34, 6, 8], size: [1, 10, 24], color: 0xff5e3a, power: 3 }),
   ]),
   signColor: 0x7de3ff, landmarkGlow: 0xff5e3a,
+  // the ground far below the road (src/render/ground.js): a red-rock desert floor
+  ground: Object.freeze({ kind: 'desert', drop: 280, base: 0xa85a34, light: 0xd89a68, light2: 0x6e3820 }),
   // macro scenery (6.9): planScenery's kit. radius covers propBound(PROP_SHAPES[id]()) by at most 0.02
-  scenery: Object.freeze({ seed: 303, fill: 0.60, body: Object.freeze({ color: 0x6b5238, metalness: 0.0, roughness: 0.9 }), props: Object.freeze([
-    Object.freeze({ id: 'column', weight: 3, radius: 2.98, sMin: 14, sMax: 40, yMin: -200, yMax: -20, glow: 0xffb347 }),
-    Object.freeze({ id: 'arch', weight: 2, radius: 3.07, sMin: 12, sMax: 35, yMin: -160, yMax: -10, glow: 0xff5e3a }),
-    Object.freeze({ id: 'obelisk', weight: 1, radius: 3.41, sMin: 12, sMax: 40, yMin: -150, yMax: 20, glow: 0xffb347 }),
+  scenery: Object.freeze({ seed: 303, fill: 0.60, body: Object.freeze({ color: 0x6b5238, metalness: 0.0, roughness: 0.9 }),
+    surfaces: Object.freeze({
+      stone: Object.freeze({ kind: 'stone', style: Object.freeze({ color: 0xc89a6e, seed: 12 }) }),
+      strata: Object.freeze({ kind: 'strata', style: Object.freeze({ color: 0xa4502e, band: 0xd09468, seed: 14 }) }),
+    }),
+    props: Object.freeze([
+    Object.freeze({ id: 'column', weight: 3, radius: 2.98, sMin: 14, sMax: 40, yMin: -200, yMax: -20 }),
+    Object.freeze({ id: 'arch', weight: 2, radius: 3.07, sMin: 12, sMax: 35, yMin: -160, yMax: -10 }),
+    Object.freeze({ id: 'mesa', weight: 2, radius: 1.84, sMin: 60, sMax: 170, yMin: -300, yMax: -150 }),
   ]) }),
 });
