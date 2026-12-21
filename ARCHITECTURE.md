@@ -26,7 +26,7 @@ Cross-thread source of truth together with `src/contracts.js`. Update this file 
   3. **Frame lookups.** A lookup at an exact frame position snaps to that frame (`i = floor(wrap01(t) · N + 1e−9)`).
 
   The reference generator gave byte-identical output for 2,120 tracks on Node 22, 24 and 26 and in Chromium 158. Any browser can repeat the check with `?verify=1`. Run-time code (solver, rivals, cameras) uses `Math` freely: a race repeats exactly on one engine, not across engines.
-- **Zero external media:** every mesh, colour, sound and texture is generated in code. No asset files, ever.
+- **Media:** 3D model files (`.glb`, `.gltf`, `.obj`, `.fbx`) may be committed and loaded, with any textures they embed. Standalone textures, the sky and all sound stay generated in code: no image or audio files.
 
 ## 2. Conventions (full text in the `contracts.js` header)
 

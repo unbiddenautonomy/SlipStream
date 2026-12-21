@@ -2,7 +2,7 @@
 
 ## Core Stack & Rendering Standards
 - **Stack:** Vite + Vanilla ES6 JS + Three.js (`r187`, `WebGLRenderer` + `EffectComposer` + `UnrealBloomPass` + `PMREMGenerator` + `ACESFilmicToneMapping`).
-- **Zero External Media Assets:** Never reference or require `.glb`, `.gltf`, `.obj`, `.fbx`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.hdr`, `.exr`, `.mp3`, or `.wav` files. Every texture (offscreen HTML5 `<canvas>` PBR maps), skybox (GLSL `ShaderMaterial`), chunk-bound & macro landmarks (`THREE.InstancedMesh`), and audio (`WebAudio API` synthesizer) is 100% procedural.
+- **3D Model Files Allowed; Other Media Procedural:** Saved model files (`.glb`, `.gltf`, `.obj`, `.fbx`, e.g. Blender exports for scenery, props and vehicles) may be committed and loaded. Do not reference image or audio files (`.png`, `.jpg`, `.jpeg`, `.webp`, `.hdr`, `.exr`, `.mp3`, `.wav`) on their own: standalone textures (offscreen HTML5 `<canvas>` PBR maps), the skybox (GLSL `ShaderMaterial`) and audio (`WebAudio API` synthesizer) stay procedural. Textures embedded inside a model file are fine.
 - **Space Cars Primary, Tactile Grip + Mag-Lock, Jets Prepared Cleanly:** Primary target is space cars with magnetic traction (`mag-lock`), wheel suspension, rear-wheel drift, jump-ramp suspension compression, and **no barrel rolls**. Support both mag-lock/hover and tactile surface grip/asphalt feel cleanly, and keep `vehicleType: 'jet'` represented in `src/contracts.js` for Stage 4 without leaking jet mechanics into car physics.
 - **Strict Modularity & Contracts:** Never put an entire stage or game into a single monolithic file. `src/contracts.js` and `ARCHITECTURE.md` are the cross-thread source of truth; keep interfaces stable across stages so `src/engine/` does not require rewrites later.
 

@@ -133,8 +133,8 @@ test('dispose: a model hands its materials back once, the kit frees every geomet
   assert.equal(freedMats.size, mats.size);
 });
 
-test('no file or URL is referenced by the jet model', () => {
+test('no image, audio or URL is referenced by the jet model', () => {
   const src = fs.readFileSync(new URL('../../src/render/jetRig.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(src, /\.(glb|gltf|obj|fbx|png|jpe?g|webp|hdr|exr|mp3|wav)\b/i);
-  assert.doesNotMatch(src, /https?:|url\(|Loader\b|fetch\(/);
+  assert.doesNotMatch(src, /\.(png|jpe?g|webp|hdr|exr|mp3|wav)\b/i);
+  assert.doesNotMatch(src, /https?:|url\(/);
 });
