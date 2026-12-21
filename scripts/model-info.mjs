@@ -1,0 +1,58 @@
+// Regenerates the MODEL_INFO table of src/render/modelKit.js from the files in public/models/.
+// node scripts/model-info.mjs          prints the table
+// node scripts/model-info.mjs --write  rewrites the block between the @model-info markers
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { shapeFromObject } from '../src/render/modelKit.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), DIR = path.join(ROOT, 'public/models');
+/** kind and anchor per piece name (prefix match); everything in roadkit.glb is a road piece. */
+const RULES = [['mesa', 'landform', 'ground'], ['butte', 'landform', 'ground'], ['iceberg', 'landform', 'waterline'], ['tower', 'building', 'ground'],
+  ['quartz', 'rock', 'ground'], ['asteroid', 'rock', 'centre'], ['boulder', 'rock', 'centre']];
+const DECK = new Set(['pier_cap', 'pier_shaft', 'pier_footing', 'pylon_cap', 'pylon_shaft']);
+const LIGHT = new Set(['warn', 'glow', 'glow2']);
+
+export async function readModels(dir = DIR) {
+  const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+  const out = [];
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.glb')).sort()) {
+    const buf = fs.readFileSync(path.join(dir, file));
+    const scene = (await loader.parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '')).scene;
+    const isKit = file === 'roadkit.glb', nodes = isKit ? scene.children.map((c) => c.name).sort() : [null];
+    for (const node of nodes) {
+      const id = node || file.replace(/\.glb$/, ''), rule = RULES.find((r) => id.startsWith(r[0]));
+      const kind = isKit ? 'road' : rule[1], anchor = isKit ? (DECK.has(id) ? 'deck' : 'road') : rule[2], lights = kind === 'building';
+      const obj = node ? scene.getObjectByName(node) : scene;
+      const shape = shapeFromObject(obj, { anchor, surfaces: [], accent: lights ? ['warn'] : [], rim: lights ? ['glow', 'glow2'] : [] }, id);
+      const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]; let tris = 0;
+      for (const g of [shape.body, shape.accent, shape.rim]) {
+        if (!g) continue;
+        const p = g.attributes.position; tris += g.index.count / 3;
+        for (let i = 0; i < p.count; i++) for (let k = 0; k < 3; k++) { const v = p.getComponent(i, k); min[k] = Math.min(min[k], v); max[k] = Math.max(max[k], v); }
+      }
+      out.push({ id, file, node, kind, anchor, bound: shape.bound, size: max.map((v, k) => v - min[k]), tris, surfaces: shape.surfaces, lights, shape });
+    }
+  }
+  return out;
+}
+
+const r = (v) => (v >= 20 ? Math.round(v * 10) / 10 : Math.round(v * 1000) / 1000);
+export function tableOf(list) {
+  return list.map((m) => {
+    const s = `[${m.size.map(r).join(', ')}]`, surf = `[${m.surfaces.map((x) => `'${x}'`).join(', ')}]`;
+    return m.kind === 'road' ? `  ${m.id}: road('${m.node}', '${m.anchor}', ${r(m.bound)}, ${s}, ${m.tris}, ${surf}),`
+      : `  ${m.id}: info('${m.file}', '${m.kind}', '${m.anchor}', ${r(m.bound)}, ${s}, ${m.tris}, ${surf}${m.lights ? ', LIGHTS' : ''}),`;
+  }).join('\n');
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const table = tableOf(await readModels());
+  if (process.argv.includes('--write')) {
+    const f = path.join(ROOT, 'src/render/modelKit.js'), src = fs.readFileSync(f, 'utf8');
+    fs.writeFileSync(f, src.replace(/(\/\/ @model-info-begin\n)[\s\S]*?(  \/\/ @model-info-end)/, `$1${table}\n$2`));
+    console.log('modelKit.js updated');
+  } else console.log(table);
+}

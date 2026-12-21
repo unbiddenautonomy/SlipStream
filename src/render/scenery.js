@@ -25,6 +25,7 @@ import { FRAME_COUNT } from '../contracts.js';
 import { mulberry32, hash32 } from '../engine/prng.js';
 import { GLOW, glowColor, bloomGuard } from './glow.js';
 import { SURFACE, sceneryMaps } from './sceneryTextures.js';
+import { modelShape, MODEL_SURFACES } from './modelKit.js';
 const N = FRAME_COUNT;
 export const SCATTER = Object.freeze({ cell: 180, margin: 900, reach: 1100, clearance: 45, frameStride: 4 });
 
@@ -271,12 +272,12 @@ const ROAD_GAP = 20;                                  // metres kept between a s
  * One material per surface: the surface's maps laid out in metres. The scenery shader multiplies every map's UV by the
  * instance's scale over the tile size, and the bloom guard keeps lit (non-emissive) light under the bloom threshold.
  */
-function surfaceMaterial(spec) {
+function surfaceMaterial(spec, vertexColors = false) {
   const maps = sceneryMaps(spec.kind, spec.style), lit = (spec.emissive || 0) > 0;
   const m = new MeshStandardMaterial({
     color: 0xffffff, map: maps.map, normalMap: maps.normalMap, roughnessMap: maps.orm, metalnessMap: maps.orm, roughness: 1, metalness: 1,
     emissive: lit ? 0xffffff : 0x000000, emissiveMap: lit ? maps.emissiveMap : null, emissiveIntensity: spec.emissive || 0,
-    envMapIntensity: spec.env ?? 1,
+    envMapIntensity: spec.env ?? 1, vertexColors,
   });
   bloomGuard(m);
   const guard = m.onBeforeCompile, tile = SURFACE[spec.kind].tile;
@@ -330,9 +331,10 @@ export function createScenery({ track, kit, density, groundY = null }) {
   let minY = Infinity;
   for (const f of F) minY = Math.min(minY, f.position.y);
   const mats = new Map(), owned = [], sets = [];      // sets: { ranks, meshes, tris } per prop
-  const matOf = (key) => {
-    if (!mats.has(key)) { const spec = kit.surfaces[key]; const m = surfaceMaterial(spec); mats.set(key, m); owned.push(m); }
-    return mats.get(key);
+  const matOf = (key, vc = false) => {                // vc: the geometry carries baked colour (a modelled piece)
+    const id = vc ? key + '|vc' : key;
+    if (!mats.has(id)) { const spec = kit.surfaces[key] ?? MODEL_SURFACES[key] ?? MODEL_SURFACES.concrete; const m = surfaceMaterial(spec, vc); mats.set(id, m); owned.push(m); }
+    return mats.get(id);
   };
   const e = new Euler(), qn = new Quaternion(), pv = new Vector3(), sv = new Vector3(), m = new Matrix4(), zero = new Matrix4().makeScale(0, 0, 0), tint = new Color();
 
@@ -348,9 +350,12 @@ export function createScenery({ track, kit, density, groundY = null }) {
   for (const prop of kit.props) {
     const mine = list.filter((p) => p.prop === prop.id);
     if (!mine.length) continue;
-    const shape = PROP_SHAPES[prop.id](), meshes = [];
+    const model = modelShape(prop.id);                 // a modelled piece (modelKit.js) wins over the built-in shape of that id
+    if (!model && !PROP_SHAPES[prop.id]) continue;     // a piece whose file has not loaded: left out
+    const shape = model || PROP_SHAPES[prop.id](), meshes = [], fitR = PROP_FIT[prop.id] ?? shape.bound;
     const mk = (g, mat) => { const im = new InstancedMesh(g, mat, mine.length); im.frustumCulled = false; group.add(im); meshes.push(im); owned.push(g); return im; };
-    const b = mk(shape.body, shape.surfaces.map(matOf));
+    const bodyMats = shape.surfaces.map((k) => matOf(k, !!shape.body.attributes.color));
+    const b = mk(shape.body, bodyMats.length === 1 ? bodyMats[0] : bodyMats);   // a one-surface body has no groups, and a material array draws nothing without them
     let a = null, sh = null;
     if (shape.accent) {
       const mat = new MeshBasicMaterial({ color: glowColor(prop.glow ?? 0xff3030, GLOW.sceneryLight) });
@@ -362,7 +367,7 @@ export function createScenery({ track, kit, density, groundY = null }) {
       let y = p.y;
       if (shape.sea && groundY !== null) {                 // floats at sea level, if it stays clear of the lowest road
         const sy = groundY + shape.sea.sink * p.scale;
-        if (sy + PROP_FIT[prop.id] * p.scale < minY - 40) y = sy;
+        if (sy + fitR * p.scale < minY - 40) y = sy;
       }
       m.compose(pv.set(p.x, y, p.z), qn.setFromEuler(e.set(p.tiltX, p.yaw, p.tiltZ, 'YXZ')), sv.setScalar(p.scale));
       b.setMatrixAt(i, m); if (a) a.setMatrixAt(i, m);
