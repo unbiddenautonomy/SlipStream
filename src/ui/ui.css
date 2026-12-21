@@ -104,6 +104,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; col
 .studio .st-jetcard { font-size: 11px; color: #cfe3ff; padding: 4px 6px; border: 1px solid rgba(127, 216, 255, 0.15); border-radius: 4px; background: rgba(0, 0, 0, 0.25); }
 .st-seed { flex: 1; min-width: 0; font: inherit; font-size: 12px; color: #e8f0ff; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(127, 216, 255, 0.3); border-radius: 4px; padding: 4px 6px; }
 .studio .st-opts { gap: 6px; }
+/* the reload card (device.js) reuses the phone's "turn" card on any device */
+.reload-card { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; border: 0; font: inherit; color: #e8f0ff; background: #05070d; pointer-events: auto; cursor: pointer; text-align: center; }
+.reload-card .rotate-title { font-size: 20px; font-weight: 700; }
+.reload-card .rotate-note { font-size: 13px; opacity: 0.7; }
+.studio .st-phone, .studio .st-phonetabs, .photo-panel .photo-hide, .photo-panel .photo-touch { display: none; }
 .studio .st-sel { font-size: 11px; opacity: 0.9; }
 .studio .st-range { width: 96px; vertical-align: middle; accent-color: #7fd8ff; }
 .studio .st-sel select { font: inherit; color: #e8f0ff; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(127, 216, 255, 0.3); border-radius: 3px; }

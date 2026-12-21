@@ -11,16 +11,17 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { QUALITY_PROFILES, resolveQuality, effectivePixelRatio, effectiveSamples } from './quality.js';
+import { profileFor, resolveQuality, effectivePixelRatio, effectiveSamples } from './quality.js';
 
 export const BLOOM = Object.freeze({ threshold: 0.85, strength: 0.65, radius: 0.4 });
 
 /**
- * @param {{canvas?: HTMLCanvasElement, parent?: HTMLElement, quality?: string}} [opts]  With `canvas` the renderer
- *   draws into it; otherwise it makes one and appends it to `parent`.
+ * @param {{canvas?: HTMLCanvasElement, parent?: HTMLElement, quality?: string, phone?: boolean}} [opts]  With `canvas` the
+ *   renderer draws into it; otherwise it makes one and appends it to `parent`. `phone`: a touch device's profiles (quality.js).
+ *   setScale(k) draws at k times the level's pixel ratio (a phone's automatic resolution).
  */
-export function createPipeline({ canvas = undefined, parent = document.body, quality = 'MEDIUM' } = {}) {
-  let level = resolveQuality(quality), profile = QUALITY_PROFILES[level];
+export function createPipeline({ canvas = undefined, parent = document.body, quality = 'MEDIUM', phone = false } = {}) {
+  let level = resolveQuality(quality), profile = profileFor(level, phone), scale = 1;
   let cssW = Math.max(1, window.innerWidth), cssH = Math.max(1, window.innerHeight);
 
   const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -44,7 +45,7 @@ export function createPipeline({ canvas = undefined, parent = document.body, qua
 
   /** Recompute the pixel ratio and the samples; replace the target when the sample count changes. */
   function apply() {
-    pr = effectivePixelRatio(profile, window.devicePixelRatio || 1, cssW, cssH);
+    pr = effectivePixelRatio(profile, window.devicePixelRatio || 1, cssW, cssH, scale);
     w = Math.floor(cssW * pr); h = Math.floor(cssH * pr);
     const want = Math.min(effectiveSamples(profile, w * h), renderer.capabilities.maxSamples);
     if (want !== samples) {                            // a render target does not pick up a new sample count from setSize
@@ -60,7 +61,8 @@ export function createPipeline({ canvas = undefined, parent = document.body, qua
     renderer,
     get quality() { return level; },
     get profile() { return profile; },
-    setQuality(next) { level = resolveQuality(next); profile = QUALITY_PROFILES[level]; apply(); },
+    setQuality(next) { level = resolveQuality(next); profile = profileFor(level, phone); apply(); },
+    setScale(k) { if (k !== scale) { scale = k; apply(); } },
     setSize(width, height) { cssW = Math.max(1, width); cssH = Math.max(1, height); apply(); },
     /** One frame through the composer. */
     render(scene, camera, dt) {
@@ -87,7 +89,7 @@ export function createPipeline({ canvas = undefined, parent = document.body, qua
     /** For the debug overlay: the whole frame's draw calls and triangles (scene and passes). */
     info() {
       const r = renderer.info.render;
-      return { quality: level, pixelRatio: pr, samples, width: w, height: h, calls: r.calls, triangles: r.triangles };
+      return { quality: level, pixelRatio: pr, scale, samples, width: w, height: h, calls: r.calls, triangles: r.triangles };
     },
     dispose() {
       bloom.dispose(); output.dispose(); composer.dispose();

@@ -1,9 +1,14 @@
-// src/ui/input.js — keyboard and gamepad (plan 06 section 6.2; 01 item F4).
+// src/ui/input.js — keyboard, gamepad and touch (plan 06 section 6.2; 01 item F4; mobile plan section 5.1).
 //
 // createInput(target = window, nav = globalThis.navigator)
-//   -> { sample(out), consumeAction(name), pollGamepad(), padId, dispose(), setDoubleTap(on) }
+//   -> { sample(out), consumeAction(name), pollGamepad(), padId, dispose(), setDoubleTap(on),
+//        touch, press(name), releaseTouch(), lastDevice, useDevice(name) }
 //
-// Both devices feed one held state and one set of edge flags, so nothing downstream knows which device was used.
+// touch holds the on-screen controls' values (touchControls.js writes them once per frame) and press() sets one edge.
+// lastDevice is the device used last ('keys' | 'pad' | 'touch'): a bound key or any pad input takes over by itself, a
+// finger through useDevice('touch'). The touch values are let go when another device takes over.
+//
+// All devices feed one held state and one set of edge flags, so nothing downstream knows which device was used.
 // Poll the pad once per rendered frame; sample once per fixed step. An edge set by a key press or a poll stays set
 // until the next `sample` (step actions) or `consumeAction` (UI actions) takes it: a press is never lost in a frame
 // that runs no step, and never delivered twice in a frame that runs several.
@@ -70,6 +75,10 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
   const tap = { code: '', down: 0, released: false };
   let doubleTap = true;
   let lastSteer = 0;                        // -1 or 1: the steer key pressed last, which wins while both are held
+  const touch = { steer: 0, pitch: 0, throttle: 0, brake: 0, airBrake: false, overdrive: false };
+  let device = 'keys';
+  function releaseTouch() { touch.steer = 0; touch.pitch = 0; touch.throttle = 0; touch.brake = 0; touch.airBrake = false; touch.overdrive = false; }
+  function useDevice(name) { if (name !== device) { device = name; if (name !== 'touch') releaseTouch(); } }
   const stamp = (e) => (Number.isFinite(e.timeStamp) && e.timeStamp > 0 ? e.timeStamp : Date.now());
 
   const held = (action) => { for (const c of KEYMAP[action]) if (keysDown.has(c)) return true; return false; };
@@ -79,6 +88,7 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
     if (!BOUND.has(e.code) || ownsKeys(e.target)) return;
     e.preventDefault();
     if (e.repeat) return;
+    useDevice('keys');
     keysDown.add(e.code);
     for (const a of CODE_ACTIONS.get(e.code) || []) if (!HELD.includes(a)) edges.add(a);
     const side = KEYMAP.steerLeft.includes(e.code) ? 'rollLeft' : KEYMAP.steerRight.includes(e.code) ? 'rollRight' : null;
@@ -125,6 +135,7 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
     pad.brake = trigger(b[M.brake]);
     pad.airBrake = any(M.airBrake);
     pad.overdrive = any(M.overdrive);
+    if (pad.steer || pad.pitch || pad.throttle || pad.brake || b.some((x) => x && x.pressed)) useDevice('pad');
     const edge = (name, list2) => {
       const h = any(list2), was = padPrev.get(name) === true;
       if (h && !was) edges.add(name);
@@ -141,12 +152,12 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
     // both steer keys held: the one pressed last wins (a quick change of direction never passes through a dead stick)
     const kL = held('steerLeft'), kR = held('steerRight'), keySteer = kL && kR ? lastSteer : (kR ? 1 : 0) - (kL ? 1 : 0);
     const kT = held('throttle') ? 1 : 0, kB = held('brake') ? 1 : 0;
-    out.steer = clamp(keySteer + pad.steer, -1, 1);
-    out.pitch = clamp(kB - kT + pad.pitch, -1, 1);
-    out.throttle = Math.max(kT, pad.throttle);
-    out.brake = Math.max(kB, pad.brake);
-    out.airBrake = held('airBrake') || pad.airBrake;
-    out.overdrive = held('overdrive') || pad.overdrive;
+    out.steer = clamp(keySteer + pad.steer + touch.steer, -1, 1);
+    out.pitch = clamp(kB - kT + pad.pitch + touch.pitch, -1, 1);
+    out.throttle = Math.max(kT, pad.throttle, touch.throttle);
+    out.brake = Math.max(kB, pad.brake, touch.brake);
+    out.airBrake = held('airBrake') || pad.airBrake || touch.airBrake;
+    out.overdrive = held('overdrive') || pad.overdrive || touch.overdrive;
     out.fire = take('fire');
     out.absorb = take('absorb');
     out.respawn = take('respawn');
@@ -161,6 +172,12 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
     return take(name);
   }
 
+  /** One press of an edge action, from the on-screen controls. */
+  function press(name) {
+    if (!STEP_EDGES.includes(name) && !UI_EDGES.includes(name)) throw new Error(`input: unknown action ${name}`);
+    edges.add(name);
+  }
+
   /** Drop every pending edge (used when a menu opens or closes, so a press does not leak across). */
   function clearEdges() { edges.clear(); }
 
@@ -170,11 +187,12 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
       target.removeEventListener('keyup', onKeyUp);
       target.removeEventListener('blur', onBlur);
     }
-    keysDown.clear(); edges.clear(); clearPad();
+    keysDown.clear(); edges.clear(); clearPad(); releaseTouch();
   }
 
   /** Stage 4: turn the double tap of a steer key on or off (settings.doubleTapRoll). The roll keys always work. */
   function setDoubleTap(on) { doubleTap = !!on; tap.code = ''; }
 
-  return { sample, consumeAction, pollGamepad, clearEdges, dispose, setDoubleTap, get padId() { return padId; } };
+  return { sample, consumeAction, pollGamepad, clearEdges, dispose, setDoubleTap, touch, press, releaseTouch, useDevice,
+    get padId() { return padId; }, get lastDevice() { return device; } };
 }

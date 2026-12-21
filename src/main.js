@@ -9,6 +9,7 @@
 //         speedScale=0.8..1.5 hops=0 reducedMotion=1   (mode, laps, rivals and skill apply to a race from the URL;
 //         the Studio's own choices apply to its races)
 //   quality=low|medium|high                                      render quality for this page (V cycles and stores it)
+//   touch=1 | touch=0                                            show the phone controls and layout on a computer, or never
 //   debug=1                                                      Stage 1's flat debug scene, bloom off (the Stage 2 world
 //                                                                scene is the default)
 //   artcheck=1                                                   the in-browser art check (src/dev/artCheck.js); it stops
@@ -46,9 +47,14 @@ import { createDebugScene } from './render/debugScene.js';
 import { createWorldScene } from './render/worldScene.js';
 import { createPipeline } from './render/pipeline.js';
 import { createThemeManager } from './themes/themeManager.js';
-import { resolveQuality, nextQuality } from './render/quality.js';
+import { resolveQuality, nextQuality, createResolutionState, resolutionStep } from './render/quality.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
+import { createDevice, startsAsTouch } from './ui/device.js';
+import { createHaptics, hapticFor, HAPTIC } from './ui/haptics.js';
+import { createTouchControls } from './ui/touchControls.js';
+import { createTilt } from './ui/tilt.js';
+import { createControlsCard } from './ui/controlsCard.js';
 import { createHud, pauseItems, resultItems, formatTime } from './ui/hud.js';
 import { needsHold, holdCount, holdStep } from './ui/resumeHold.js';
 import { createCupsScreen, createDailyCard, createChallengeBanner } from './ui/metaScreens.js';
@@ -65,9 +71,13 @@ const params = new URLSearchParams(window.location.search);
 const settings = loadSettings();
 // Stage 2 setting `quality` (default MEDIUM). storage.js is engine code and keeps only Stage 1 fields, so the stored
 // value is read here (Stage 2 prompt section 5.6). `?quality=` applies to this page only and is never stored.
-{ const raw = storage.get(STORAGE_KEYS.settings, null); settings.quality = resolveQuality(raw && raw.quality); }
+// A phone that has never chosen starts on LOW, which is sharp there (quality.js PHONE_LOW); a stored choice always wins.
+const phone = startsAsTouch(params.get('touch'));
+{ const raw = storage.get(STORAGE_KEYS.settings, null); settings.quality = raw && raw.quality ? resolveQuality(raw.quality) : phone ? 'LOW' : resolveQuality(null); }
 // Renderer, MSAA target, composer with bloom (render/pipeline.js).
-const pipeline = createPipeline({ canvas, quality: resolveQuality(params.get('quality') ?? settings.quality) });
+const pipeline = createPipeline({ canvas, quality: resolveQuality(params.get('quality') ?? settings.quality), phone });
+// a phone drops the picture when the game waits in the background: the race stops, and a tap loads the page again
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); pause(); device.showReload(); });
 const renderer = pipeline.renderer;
 const camera = new PerspectiveCamera(68, 1, 0.3, 6000);
 
@@ -87,18 +97,20 @@ const applyFirstPerson = () => {
   for (const name of FP_READOUTS) { if (fp && useWorld) hud.hide(name); else hud.show(name); }
 };
 
-// In the Studio the preview is centred in the space right of the 340 px panel and above the stats strip.
-const STUDIO_PANEL = 340, STUDIO_STRIP = 90;
+// In the Studio the preview is centred in the space right of the 340 px panel and above the stats strip. On a phone the
+// panel is the left half, and the strip and RACE are the lower part of the right one (mobile.css).
+const STUDIO = { panel: 340, strip: 90 }, STUDIO_PHONE = { panel: 0.5, strip: 156 };
 let offsetOn = null;
 function previewOffset(on) {
   if (on === offsetOn) return;
   offsetOn = on;
-  const w = window.innerWidth, h = window.innerHeight;
-  if (on && w > 2 * STUDIO_PANEL && h > 2 * STUDIO_STRIP) {
+  const w = window.innerWidth, h = window.innerHeight, phone = document.documentElement.classList.contains('compact');
+  const panel = phone ? STUDIO_PHONE.panel * w : STUDIO.panel, strip = phone ? STUDIO_PHONE.strip : STUDIO.strip;
+  if (on && (phone || w > 2 * panel) && h > (phone ? 1.5 : 2) * strip) {
     // the camera's image, at the window's aspect, scaled down to fit the free area and centred on it: what the whole
     // window showed now shows there (the window shows virtual pixels offset..offset + size)
-    const k = Math.min((w - STUDIO_PANEL) / w, (h - STUDIO_STRIP) / h), vw = k * w, vh = k * h;
-    camera.setViewOffset(vw, vh, vw / 2 - (w + STUDIO_PANEL) / 2, vh / 2 - (h - STUDIO_STRIP) / 2, w, h);
+    const k = Math.min((w - panel) / w, (h - strip) / h), vw = k * w, vh = k * h;
+    camera.setViewOffset(vw, vh, vw / 2 - (w + panel) / 2, vh / 2 - (h - strip) / 2, w, h);
   } else camera.clearViewOffset();
 }
 function resize() {
@@ -116,7 +128,28 @@ ui.appendChild(infoLine);
 
 const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false, raceKind: 'studio', look: null, garageView: null, raceMeta: null, raceSpec: null, resultsData: null };
 const input = createInput(window, navigator);
-const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item) });
+// The phone (mobile plan): device.js decides which layout shows, touchControls.js feeds the same input as the keys. Made
+// before the HUD, so the menus lie on top of the controls.
+const device = createDevice({ root: ui, force: params.get('touch'), onFinger: () => input.useDevice('touch'), onPortrait: () => pause() });
+if (device.isTouchDevice) input.useDevice('touch');
+// Tilt mode: the phone steers. Without a sensor, or when the player says no to it, the stick comes back.
+let controlNote = '';
+const tilt = createTilt({ onFail: (why) => {
+  controlNote = why === 'refused' ? 'Tilt needs access to motion. To be asked again, close the browser, open the game and choose Tilt.' : 'Tilt needs a motion sensor and an HTTPS address.';
+  hud.toast(why === 'refused' ? 'NO MOTION ACCESS: TOUCH' : 'NO MOTION SENSOR: TOUCH');
+  setControls({ controlMode: 'touch' }); studio.refresh();
+  if (state.app === 'paused') hud.show('pause', { index: loop.menuIndex, jet: isJetRace(), settings });
+} });
+const haptics = createHaptics(settings);
+const touchControls = createTouchControls(ui, { input, tilt, settings, onPress: () => haptics.pulse(HAPTIC.tap) });
+const autoRes = { state: createResolutionState(), fps: 60 };   // a phone's automatic resolution, per race
+/** A change of the phone's controls, from the Studio or the pause menu (inside the tap, where iOS may ask). */
+function setControls(change) {
+  Object.assign(settings, change); saveSettings(settings);
+  if (settings.controlMode === 'tilt') { controlNote = ''; tilt.start(); } else tilt.stop();
+}
+const controlsCard = createControlsCard(ui);
+const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item), isTouch: () => input.lastDevice === 'touch' });
 const audio = createAudio();
 // Stage 5 (prompt 7.2): Photo Mode, a freeze-frame of the race with a camera of its own. The simulation is not stepped
 // while it is open, the scene and the theme run at dt 0 and the race camera is left where it was.
@@ -156,6 +189,11 @@ function applyJetOption(key) {
 const unlockAudio = () => audio.unlock();
 window.addEventListener('keydown', unlockAudio, true);
 window.addEventListener('pointerdown', unlockAudio, true);
+// a finger is a user gesture for the browser only when it lifts, not when it lands
+for (const type of ['pointerup', 'touchend', 'click']) window.addEventListener(type, unlockAudio, true);
+// so is motion access on iOS: with Tilt chosen on an earlier visit, the first tap asks for it
+const startTilt = () => { if (settings.controlMode === 'tilt' && device.isTouchDevice) tilt.start(); };
+for (const type of ['touchend', 'click']) window.addEventListener(type, startTilt, true);
 if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, scene, themes, renderer, pipeline, input, hud, audio, garage, meta, photo, timeScale: 1 });
 
 /** A recipe by id: the 120 circuits, then the 30 Jet-Extreme courses (Stage 4). */
@@ -203,6 +241,10 @@ const studio = createTrackStudio(ui, {
   onSound: () => applySound(),
   garage: () => openGarage(),
   onJetOptions: (key) => applyJetOption(key),
+  setControls: (change) => setControls(change), controlNote: () => controlNote,
+  quality: () => pipeline.quality, nextQuality: () => input.press('qualityCycle'),
+  canVibrate: haptics.can,
+  homeHint: phone && !window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches && !navigator.standalone ? 'For a full screen without the browser\'s bars, add this page to your Home Screen from the browser\'s menu.' : '',
   meta: {                                             // Stage 5: credits, medals, the jet tiers, Reset progress
     credits: () => meta.getState().credits,
     medalOf: (key) => meta.medalOf(key),
@@ -213,6 +255,7 @@ const studio = createTrackStudio(ui, {
   },
 });
 metaViews.add(() => studio.refresh());
+startTilt();                                           // here, because without a sensor it reports to the Studio
 
 // ---------------------------------------------------------------------------------------------------------------
 // Cups (Stage 5 prompt 8.1, 8.4): the cups screen over the Studio, and a cup race from meta.nextCupRace()
@@ -598,6 +641,8 @@ function startRace(kind = state.raceKind) {
   view.storedBestLap = best ? best.lapTime : null;
   view.ghost = null; view.ghostWas = false;
   scene.setObstacles(race.obstacles);
+  device.goFullscreen();
+  autoRes.state = createResolutionState(); pipeline.setScale(1);
   scene.setJetRace?.(race.jetRace ? { elements: race.jetElements, corridor: race.tk.jet } : null);
   scene.setFogScale?.(1);
   view.track = track;
@@ -615,13 +660,20 @@ function startRace(kind = state.raceKind) {
   input.clearEdges();
   state.app = 'race';
   applyFirstPerson();
+  controlsCard.close();
+  const seen = race.jetRace ? 'seenJetCard' : 'seenCarCard';
+  if (input.lastDevice === 'touch' && !settings[seen]) {      // once per vehicle: what the on-screen controls do, before the grid moves
+    state.app = 'paused'; loop.menuIndex = 0;
+    controlsCard.open(!!race.jetRace, settings, () => { settings[seen] = true; saveSettings(settings); resume(); });
+  }
 }
 
 /** Back to the Studio with the same recipe and refreshed best-lap text (04 section 4.4, "Return from a race"). */
 function toStudio() {
   state.race = null;
   audio.endRace();
-  hud.hide('race'); hud.hide('pause'); hud.hide('results');
+  hud.hide('race'); hud.hide('pause'); hud.hide('results'); controlsCard.close();
+  pipeline.setScale(1);
   infoLine.classList.remove('hidden');
   scene.setJetRace?.(null);
   view.corridor = null;
@@ -641,7 +693,7 @@ function pause() {
 }
 function resume() {
   if (state.app !== 'paused') return;
-  hud.hide('pause');
+  hud.hide('pause'); controlsCard.close();
   input.clearEdges();
   // hardening (prompt 9.2 a): a pause taken while racing resumes through 3, 2, 1 of real time; the grid, the race's own
   // countdown and after the finish resume at once
@@ -724,20 +776,27 @@ function menuPick(menu, item) {
     settings[item] = item === 'rollCamera' ? (settings.rollCamera === 'spin' ? 'steady' : 'spin')
       : item === 'invertPitch' ? settings.invertPitch !== true : settings[item] === false;
     saveSettings(settings); applyJetOption(item);
-    const items = pauseItems(true, settings);
+    const items = pauseItems(true, settings, input.lastDevice === 'touch');
     loop.menuIndex = Math.max(0, items.findIndex((x) => x[1] === item));
     hud.show('pause', { index: loop.menuIndex, jet: true, settings });
+    return;
+  }
+  if (menu === 'pause' && (item === 'controlMode' || item === 'tiltGas')) {        // the phone's controls, changed in place
+    setControls(item === 'tiltGas' ? { tiltGas: settings.tiltGas !== true } : { controlMode: settings.controlMode === 'tilt' ? 'touch' : 'tilt' });
+    hud.show('pause', { index: loop.menuIndex, jet: isJetRace(), settings });
     return;
   }
   if (menu === 'pause') {
     if (item === 'resume') resume();
     else if (item === 'restart') startRace();
     else if (item === 'quit') toStudio();
+    else if (item === 'photo') openPhoto();
   } else if (menu === 'results') {
     if (item === 'restart') startRace();
     else if (item === 'studio') toStudio();
     else if (item === 'next') runCupRace();
     else if (item === 'cups') { toStudio(); cupsScreen.open(); }
+    else if (item === 'photo') openPhoto();
     else if (item === 'share') openShare(state.recipe, state.raceMeta ? state.raceMeta.vehicle : vehicleFor(state.recipe));
   }
 }
@@ -762,6 +821,7 @@ function onEvent(e) {
   if ((e.type === 'respawn' || e.type === 'wreck') && view.prev[e.racerId]) poseOf(state.race.racers[e.racerId], view.prev[e.racerId]);   // no slide across the map
 }
 function fanOut(e) {
+  if (input.lastDevice === 'touch') haptics.pulse(hapticFor(e));
   hud.onEvent(e);
   cameraRig.onEvent(e);
   audio.onEvent(e);
@@ -803,6 +863,7 @@ function uiActions() {
     scene.setQuality?.(pipeline.profile);
     hud.toast('QUALITY: ' + level);
     if (!params.has('quality')) { settings.quality = level; saveSettings(settings); }
+    studio.refresh();                                // the phone's Quality button names it
     disposeGarageView();                             // the next open builds the view with or without the floor mirror
   }
   const garageKey = a('garage'), photoKey = a('photoMode');
@@ -843,7 +904,7 @@ function uiActions() {
     return;
   }
   a('camera'); a('ghostToggle');
-  const items = state.app === 'paused' ? pauseItems(isJetRace(), settings).map((x) => x[1]) : resultItems(state.resultsData && state.resultsData.summary).map((x) => x[1]);
+  const items = state.app === 'paused' ? pauseItems(isJetRace(), settings, input.lastDevice === 'touch').map((x) => x[1]) : resultItems(state.resultsData && state.resultsData.summary, input.lastDevice === 'touch').map((x) => x[1]);
   const menu = state.app === 'paused' ? 'pause' : 'results';
   let moved = false;
   if (a('menuUp')) { loop.menuIndex = (loop.menuIndex + items.length - 1) % items.length; moved = true; }
@@ -913,6 +974,11 @@ renderer.setAnimationLoop((now) => {
   if (dtReal > 0) loop.fps += (1 / Math.max(dtReal, 1e-3) - loop.fps) * 0.05;
   input.pollGamepad();
   watchPad();
+  device.setActive(input.lastDevice);
+  device.setAwake(state.app === 'race' || state.app === 'resuming');
+  if (loop.dtHold > 0) autoRes.fps += (1 / Math.max(loop.dtHold, 1e-3) - autoRes.fps) * 0.05;      // wall clock, whatever the time scale
+  if (phone && state.app === 'race') pipeline.setScale(resolutionStep(autoRes.state, autoRes.fps, loop.dtHold));
+  touchControls.frame({ visible: input.lastDevice === 'touch' && !!state.race && (state.app === 'race' || state.app === 'resuming'), race: state.race, dt: loop.dtHold });
   uiActions();
   if (state.app === 'garage') {
     const v = state.garageView;
