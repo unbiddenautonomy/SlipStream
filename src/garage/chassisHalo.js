@@ -1,105 +1,100 @@
 // Halo GT: an enveloping mid-engined hypercar body (closed wheels), drawn as ONE skin from character lines (carSkin.js).
-// The lines are the data of the design; everything else (glass, vents, the tail panel) is placed on them.
+// The lines are the data of the design. They were fitted to the side and top outlines of the reference body sheet:
+// 3.88 m long, 1.91 m wide, axles at 22% and 82.5% of the length, heights scaled by 0.86 to stay under the envelope's top.
+// The chassis carries its own axles and half width (hard.axle, hard.halfWidth); every bolt-on part fits to its hardpoints.
 import { skinDef, skin, skinCap, skinPath } from './carSkin.js';
-import { loft, rbox, box, tube, plateYZ, plateXZ, plateXY, sweepX, merge, mirrorX, both, xform } from './carGeo.js';
+import { box, rbox, tube, plateYZ, plateXZ, plateXY, sweepX, merge, both, xform } from './carGeo.js';
 import { tag } from './carMaterial.js';
 
-// The lines below were drawn on the standard 4.2 x 1.8 m plan. The reference car is shorter and wider than that, so the plan
-// is scaled: KZ along the car, KX across it. The axles and the half width follow (hard.axle, hard.halfWidth).
-const KZ = 0.92, KX = 1.055, zz = (z) => z * KZ, xx = (x) => x * KX;
-const D = Math.PI / 180, Z0 = zz(-2.08), Z1 = zz(1.95), FLOOR = -0.20, AXLE = { f: zz(-1.30), r: zz(1.25) }, HALF = xx(0.9);
-const ARCH = [{ z: AXLE.f, y: 0.0, r: 0.385 }, { z: AXLE.r, y: 0.03, r: 0.415 }];
-const ENGINE = { color: 0x1f242b, metal: 0.15, rough: 0.28 };   // the engine cover: lighter smoked glass
-const CANOPY = { color: 0x10141a, metal: 0.7, rough: 0.10 };   // tinted glass that still shows the room
+const D = Math.PI / 180, Z0 = -1.94, Z1 = 1.90, FLOOR = -0.22, AXLE = { f: -1.09, r: 1.26 }, HALF = 0.955;
+const ARCH = [{ z: AXLE.f, y: 0.0, r: 0.385 }, { z: AXLE.r, y: 0.02, r: 0.405 }];
+const ENGINE = { color: 0x1f242b, metal: 0.15, rough: 0.28 };   // the engine cover: smoked glass
+const CANOPY = { color: 0x10141a, metal: 0.7, rough: 0.10 };    // tinted glass that still shows the room
 // Character lines, centre outward. Keys are [z, value]; x is the half width before the plan taper, y the height.
 export const HALO_LINES = [
   { name: 'centre', x: 0,
-    y: [[-2.08, -0.04], [-1.95, 0.04], [-1.6, 0.12], [-1.3, 0.16], [-0.95, 0.24], [-0.55, 0.53], [-0.2, 0.715], [0.15, 0.72], [0.5, 0.66], [0.85, 0.53], [1.25, 0.43], [1.65, 0.38], [1.95, 0.375]] },
-  { name: 'roof edge', s: 0.8,       // edge of the roof band, then of the engine glass
-    x: [[-2.08, 0.22], [-1.3, 0.26], [-0.95, 0.30], [-0.55, 0.36], [-0.2, 0.37], [0.3, 0.31], [0.55, 0.24], [0.70, 0.19], [1.26, 0.27], [1.6, 0.34], [2.03, 0.42]],
-    y: [[-2.08, -0.045], [-1.95, 0.035], [-1.6, 0.11], [-1.3, 0.15], [-0.95, 0.23], [-0.55, 0.50], [-0.2, 0.68], [0.15, 0.685], [0.5, 0.635], [0.85, 0.52], [1.25, 0.425], [1.65, 0.38], [1.95, 0.375]] },
+    y: [[-1.94, 0.10], [-1.75, 0.22], [-1.55, 0.30], [-1.36, 0.36], [-1.09, 0.41], [-0.78, 0.44], [-0.62, 0.51], [-0.43, 0.63], [-0.33, 0.695], [-0.14, 0.725], [-0.04, 0.74], [0.30, 0.74], [0.62, 0.71], [0.80, 0.65], [0.97, 0.57], [1.26, 0.50], [1.55, 0.47], [1.90, 0.47]] },
+  { name: 'roof edge', s: 0.8,       // edge of the windscreen top, of the white roof spine, then of the engine cover
+    x: [[-1.94, 0.22], [-1.09, 0.24], [-0.78, 0.24], [-0.45, 0.20], [-0.12, 0.13], [0.60, 0.13], [0.80, 0.24], [1.30, 0.24], [1.60, 0.20], [1.90, 0.30]],
+    y: [[-1.94, 0.10], [-1.75, 0.215], [-1.55, 0.295], [-1.36, 0.355], [-1.09, 0.405], [-0.78, 0.435], [-0.62, 0.50], [-0.43, 0.615], [-0.33, 0.68], [-0.14, 0.715], [-0.04, 0.73], [0.30, 0.73], [0.62, 0.70], [0.80, 0.64], [0.97, 0.565], [1.26, 0.50], [1.55, 0.47], [1.90, 0.47]] },
   { name: 'belt', s: 0.5,            // foot of the side glass, then the outer edge of the engine bay
-    x: [[-2.08, 0.42], [-1.3, 0.46], [-0.95, 0.50], [-0.55, 0.56], [-0.1, 0.57], [0.35, 0.52], [0.62, 0.40], [0.78, 0.29], [1.30, 0.37], [1.6, 0.44], [2.03, 0.50]],
-    y: [[-2.08, -0.05], [-1.95, 0.025], [-1.6, 0.10], [-1.3, 0.135], [-0.95, 0.21], [-0.55, 0.36], [-0.1, 0.44], [0.35, 0.47], [0.62, 0.50], [0.85, 0.505], [1.25, 0.42], [1.65, 0.38], [1.95, 0.375]] },
+    x: [[-1.94, 0.42], [-1.09, 0.44], [-0.78, 0.40], [-0.45, 0.56], [0.0, 0.62], [0.35, 0.58], [0.62, 0.44], [0.85, 0.36], [1.30, 0.34], [1.60, 0.30], [1.90, 0.45]],
+    y: [[-1.94, 0.10], [-1.75, 0.21], [-1.55, 0.29], [-1.36, 0.35], [-1.09, 0.40], [-0.78, 0.43], [-0.40, 0.50], [0.0, 0.54], [0.40, 0.56], [0.62, 0.60], [0.97, 0.575], [1.26, 0.51], [1.55, 0.48], [1.90, 0.475]] },
   { name: 'valley',                  // between cabin and fender; the inner flank of the rear haunch
-    x: [[-2.08, 0.55], [-1.3, 0.56], [-0.95, 0.62], [-0.3, 0.68], [0.4, 0.66], [0.8, 0.54], [1.25, 0.52], [2.03, 0.58]],
-    y: [[-2.08, -0.055], [-1.95, 0.03], [-1.6, 0.33], [-1.3, 0.41], [-0.95, 0.29], [-0.55, 0.29], [-0.1, 0.32], [0.35, 0.38], [0.7, 0.47], [1.0, 0.52], [1.3, 0.52], [1.7, 0.43], [1.95, 0.38]] },
+    x: [[-1.94, 0.55], [-1.09, 0.58], [-0.78, 0.64], [-0.20, 0.70], [0.40, 0.68], [0.80, 0.58], [1.26, 0.55], [1.90, 0.60]],
+    y: [[-1.94, 0.10], [-1.75, 0.22], [-1.55, 0.31], [-1.36, 0.40], [-1.09, 0.46], [-0.78, 0.44], [-0.40, 0.40], [0.0, 0.40], [0.40, 0.44], [0.70, 0.52], [0.97, 0.57], [1.26, 0.57], [1.55, 0.53], [1.90, 0.49]] },
   { name: 'crest',                   // top of the fenders
-    x: [[-2.08, 0.70], [-1.3, 0.76], [-0.6, 0.72], [0.2, 0.72], [0.9, 0.77], [1.25, 0.78], [2.03, 0.77]],
-    y: [[-2.08, -0.06], [-1.95, 0.06], [-1.65, 0.38], [-1.3, 0.475], [-0.95, 0.40], [-0.5, 0.30], [-0.1, 0.29], [0.35, 0.37], [0.75, 0.53], [1.25, 0.60], [1.7, 0.50], [1.95, 0.40]] },
+    x: [[-1.94, 0.72], [-1.09, 0.79], [-0.50, 0.75], [0.20, 0.75], [0.90, 0.80], [1.26, 0.81], [1.90, 0.80]],
+    y: [[-1.94, 0.10], [-1.75, 0.25], [-1.55, 0.34], [-1.36, 0.44], [-1.09, 0.53], [-0.89, 0.53], [-0.60, 0.47], [-0.20, 0.42], [0.30, 0.44], [0.70, 0.54], [0.97, 0.595], [1.26, 0.61], [1.55, 0.57], [1.75, 0.545], [1.90, 0.52]] },
   { name: 'shoulder', arch: true, s: 0.6,   // where the top turns into the side
-    x: [[-2.08, 0.84], [-1.3, 0.885], [-0.6, 0.82], [0.2, 0.82], [0.9, 0.885], [1.25, 0.895], [2.03, 0.88]],
-    y: [[-2.08, -0.07], [-1.95, 0.02], [-1.65, 0.33], [-1.3, 0.415], [-0.95, 0.34], [-0.5, 0.22], [-0.1, 0.21], [0.35, 0.28], [0.75, 0.43], [1.25, 0.50], [1.7, 0.43], [1.95, 0.33]] },
+    x: [[-1.94, 0.88], [-1.09, 0.925], [-0.50, 0.85], [0.20, 0.855], [0.90, 0.93], [1.26, 0.945], [1.90, 0.93]],
+    y: [[-1.94, 0.08], [-1.75, 0.20], [-1.55, 0.28], [-1.36, 0.37], [-1.09, 0.45], [-0.89, 0.45], [-0.60, 0.38], [-0.20, 0.33], [0.30, 0.35], [0.70, 0.45], [0.97, 0.51], [1.26, 0.53], [1.55, 0.49], [1.75, 0.46], [1.90, 0.43]] },
   { name: 'side', arch: true,        // the widest line; scooped in between the wheels
-    x: [[-2.08, 0.87], [-1.3, 0.90], [-0.95, 0.88], [-0.7, 0.68], [-0.2, 0.70], [0.5, 0.82], [0.9, 0.89], [1.25, 0.90], [2.03, 0.895]],
-    y: [[-2.08, -0.10], [-1.3, 0.10], [-0.9, 0.12], [-0.3, 0.10], [0.3, 0.10], [1.25, 0.16], [2.03, 0.12]] },
+    x: [[-1.94, 0.94], [-1.09, 0.94], [-0.60, 0.875], [-0.10, 0.86], [0.50, 0.92], [1.10, 0.955], [1.90, 0.955]],
+    y: [[-1.94, 0.02], [-1.09, 0.18], [-0.70, 0.20], [-0.10, 0.16], [0.40, 0.18], [1.26, 0.24], [1.90, 0.20]] },
   { name: 'wedge', arch: true, s: 0.4,   // lower edge of the dark wedge behind the front wheel; it closes on the side line at mid door
-    x: [[-2.08, 0.865], [-1.3, 0.90], [-0.95, 0.875], [-0.7, 0.66], [-0.2, 0.69], [0.3, 0.775], [0.5, 0.82], [0.9, 0.89], [1.25, 0.90], [2.03, 0.895]],
-    y: [[-2.08, -0.12], [-1.3, 0.0], [-0.9, -0.05], [-0.3, 0.02], [0.3, 0.10], [1.25, 0.16], [2.03, 0.12]] },
+    x: [[-1.94, 0.93], [-1.09, 0.94], [-0.75, 0.90], [-0.55, 0.72], [-0.10, 0.74], [0.40, 0.905], [1.00, 0.95], [1.26, 0.955], [1.90, 0.955]],
+    y: [[-1.94, -0.02], [-1.09, 0.04], [-0.70, -0.02], [-0.20, 0.06], [0.40, 0.18], [1.26, 0.24], [1.90, 0.20]] },
   { name: 'rocker', arch: true, s: 0.7,
-    x: [[-2.08, 0.86], [-1.3, 0.895], [-0.95, 0.87], [-0.7, 0.72], [-0.2, 0.75], [0.5, 0.84], [0.9, 0.885], [1.25, 0.895], [2.03, 0.89]],
-    y: [[-2.08, -0.15], [-1.3, -0.10], [0.0, -0.11], [1.5, -0.10], [2.03, -0.06]] },
+    x: [[-1.94, 0.92], [-1.09, 0.935], [-0.75, 0.90], [-0.55, 0.76], [-0.10, 0.79], [0.60, 0.88], [1.00, 0.935], [1.90, 0.945]],
+    y: [[-1.94, -0.12], [-1.09, -0.10], [0.0, -0.11], [1.40, -0.10], [1.90, -0.04]] },
   { name: 'sill', arch: true,
-    x: [[-2.08, 0.84], [-1.3, 0.88], [-0.95, 0.86], [-0.7, 0.74], [-0.2, 0.78], [0.5, 0.85], [0.9, 0.875], [1.25, 0.88], [2.03, 0.87]],
-    y: [[-2.08, -0.19], [-1.8, FLOOR], [1.6, FLOOR], [1.95, -0.14]] },
+    x: [[-1.94, 0.90], [-1.09, 0.92], [-0.75, 0.89], [-0.55, 0.80], [-0.10, 0.83], [0.60, 0.89], [1.00, 0.925], [1.90, 0.93]],
+    y: [[-1.94, -0.20], [-1.70, FLOOR], [1.50, FLOOR], [1.90, -0.14]] },
 ];
-const TAPER = [[-2.08, 0.62], [-1.98, 0.82], [-1.8, 0.94], [-1.55, 1], [1.6, 1], [1.85, 0.975], [1.95, 0.94]];
+// The plan taper, from the top view's outline: a rounded nose and rounded tail corners.
+const TAPER = [[-1.94, 0.40], [-1.85, 0.55], [-1.75, 0.70], [-1.66, 0.81], [-1.55, 0.885], [-1.36, 0.965], [-1.10, 1], [1.40, 1], [1.55, 0.95], [1.75, 0.86], [1.90, 0.76]];
 // The paint map: [strip (the band outside line k), z from, z to, surface]. The first match wins; the rest is paint.
 const PAINT = [
-  [0, -0.92, -0.25, CANOPY],        // windscreen
-  [1, -0.92, 0.62, CANOPY],         // side glass
-  [0, 0.62, 1.26, ENGINE],          // engine cover
-  [0, 1.26, 1.34, 'steel'], [1, 0.62, 1.34, 'steel'],     // its frame
-  [2, 1.50, 1.80, 'black'],          // deck vents inboard of the haunches
-  [6, -0.93, 0.30, 'black'],         // the wedge behind the front wheel
-  [8, -0.93, 0.90, 'carbon'],        // rocker
-  [5, 0.56, 0.82, 'black'],          // side intake under the haunch
+  [0, -0.78, -0.10, CANOPY],         // windscreen
+  [1, -0.78, 0.62, CANOPY],          // side glass and the glass roof beside the white spine
+  [0, 0.74, 1.50, ENGINE],           // engine cover
+  [0, 1.50, 1.58, 'steel'], [1, 0.74, 1.58, 'steel'],       // its frame
+  [2, -1.52, -1.28, 'black'],        // bonnet vents
+  [6, -0.72, 0.40, 'black'],         // the wedge behind the front wheel
+  [8, -0.75, 0.95, 'carbon'],        // rocker
+  [5, 0.58, 0.76, 'black'],          // side intake under the haunch
 ];
 
 export function haloGt(q) {
   const list = [], add = (surf, g) => { if (g) list.push(tag(g, surf)); return add; };
-  const k = q.sides / 32, sk = skinDef({ lines: HALO_LINES.map((l) => ({ ...l, x: l.x === 0 ? 0 : l.x.map(([z, v]) => [zz(z), xx(v)]), y: l.y.map(([z, v]) => [zz(z), v]) })), n: [4, 4, 3, 3, 3, 3, 2, 2, 2].map((n) => Math.max(1, Math.round(n * k))), taper: TAPER.map(([z, v]) => [zz(z), v]), arches: ARCH, z0: Z0, z1: Z1 });
-  const surfs = ['paint', ...new Set(PAINT.map((p) => p[3]))], surf = (strip, z) => { for (const [s, a, b, what] of PAINT) if (s === strip && z > zz(a) && z < zz(b)) return surfs.indexOf(what); return 0; };
-  const parts = skin(sk, surf, { ds: q.ds * 0.7, dsArch: q.fine ? 0.022 : 0.05, cuts: PAINT.flatMap((p) => [zz(p[1]), zz(p[2])]) });
+  const k = q.sides / 32, sk = skinDef({ lines: HALO_LINES, n: [4, 4, 3, 3, 3, 3, 2, 2, 2].map((n) => Math.max(1, Math.round(n * k))), taper: TAPER, arches: ARCH, z0: Z0, z1: Z1 });
+  const surfs = ['paint', ...new Set(PAINT.map((p) => p[3]))], surf = (strip, z) => { for (const [s, a, b, what] of PAINT) if (s === strip && z > a && z < b) return surfs.indexOf(what); return 0; };
+  const parts = skin(sk, surf, { ds: q.ds * 0.7, dsArch: q.fine ? 0.022 : 0.05, cuts: PAINT.flatMap((p) => [p[1], p[2]]) });
   for (const i of Object.keys(parts)) add(surfs[i], parts[i]);
   add('paint', skinCap(sk, Z0, -1, FLOOR))('paint', skinCap(sk, Z1, 1, FLOOR));
 
-  // the roof band runs on as a tongue over the engine glass
-  const top = (z) => sk.section(z)[0][1];
-  add('paint', loft([[0.35, 0.28], [0.60, 0.235], [0.82, 0.17], [0.93, 0.08]].map(([z, w]) => ({ z: zz(z), w: xx(w), y0: top(zz(z)) - 0.045, y1: top(zz(z)) + 0.012, pt: 2.4, pb: 2, f: 0.3 })), { ds: q.ds, sides: Math.round(q.sides * 0.6) }));
-
   // louvres across the engine cover
-  { const bars = []; for (const z of [1.00, 1.08, 1.16, 1.24]) { const S = sk.section(zz(z)); bars.push(xform(box(2 * S[1][0] - 0.03, 0.008, 0.035), { rot: [0.18, 0, 0], pos: [0, S[0][1] + 0.008, zz(z)] })); } add('carbon', merge(bars)); }
+  { const bars = []; for (const z of [0.92, 1.04, 1.16, 1.28, 1.40]) { const S = sk.section(z); bars.push(xform(box(2 * S[1][0] - 0.03, 0.008, 0.04), { rot: [0.18, 0, 0], pos: [0, S[0][1] + 0.008, z] })); } add('carbon', merge(bars)); }
+  // light strips: along the wedge and along the sill
+  for (const side of [1, -1]) {
+    const a = [], b = []; for (let i = 0; i <= 10; i++) { a.push([-0.66 + 0.9 * i / 10, 7, 0.0]); b.push([-0.60 + 1.4 * i / 10, 8, 0.05]); }
+    add('accent', merge([tube(skinPath(sk, a, 0.004, side), 0.006, 5), tube(skinPath(sk, b, 0.004, side), 0.005, 5)]));
+  }
   // under the skin: floor, wheel wells, a dark core so that no opening shows daylight
-  const edge = [[0.50, -2.06], [0.76, -1.90], [0.84, -1.60], [0.84, -0.95], [0.72, -0.70], [0.78, 0.0], [0.84, 0.70], [0.84, 1.90], [0.78, 2.02]];
-  { const e = edge.map(([x, z]) => [xx(x), zz(z)]); add('carbon', plateXZ(e.concat(e.slice().reverse().map(([x, z]) => [-x, z])), 0.03, FLOOR - 0.03, 0.006)); }
+  const edge = [[0.36, -1.92], [0.72, -1.72], [0.86, -1.45], [0.88, -0.80], [0.78, -0.55], [0.82, -0.10], [0.88, 0.60], [0.90, 1.50], [0.72, 1.88]];
+  add('carbon', plateXZ(edge.concat(edge.slice().reverse().map(([x, z]) => [-x, z])), 0.03, FLOOR - 0.03, 0.006));
   for (const a of ARCH) {
-    add('black', both(sweepX([[xx(0.57), a.r + 0.004], [xx(0.845), a.r + 0.004], [xx(0.845), a.r - 0.004], [xx(0.57), a.r - 0.004]], -92 * D, 92 * D, q.fine ? 20 : 10, false).translate(0, a.y, a.z)));
-    add('black', both(xform(box(0.02, 0.30, 0.80), { pos: [xx(0.56), a.y - 0.08, a.z] })));
+    add('black', both(sweepX([[0.60, a.r + 0.004], [0.89, a.r + 0.004], [0.89, a.r - 0.004], [0.60, a.r - 0.004]], -92 * D, 92 * D, q.fine ? 20 : 10, false).translate(0, a.y, a.z)));
+    add('black', both(xform(box(0.02, 0.30, 0.80), { pos: [0.59, a.y - 0.08, a.z] })));
   }
   add('black', xform(box(1.30, 0.24, 3.30), { pos: [0, -0.06, 0] }));
 
-  // ---- the tail lip: a wedge over the tail panel, from haunch to haunch
-  add('paint', plateYZ([[Z1 - 0.26, 0.36], [Z1 + 0.10, 0.445], [Z1 + 0.105, 0.42], [Z1, 0.365]], xx(1.44), 0, 0.006));
-  // ---- tail panel (z = Z1, facing rearward)
-  const zt = Z1, vent = [[0.75, 0.29], [0.46, 0.29], [0.37, 0.07], [0.52, -0.03], [0.75, -0.03]];
-  const X = (pts) => pts.map(([x, ...r]) => [xx(x), ...r]);
-  add('black', both(plateXY(X(vent), 0.012, zt - 0.004, 0.003)));
-  add('accent', both(tube(X([[0.58, 0.30, zt + 0.012], [0.762, 0.30, zt + 0.012], [0.762, -0.042, zt + 0.012], [0.515, -0.042, zt + 0.012], [0.36, 0.065, zt + 0.012]]), 0.011, 6)));
-  const louvres = []; for (let i = 0; i < 3; i++) louvres.push(xform(box(0.26, 0.008, 0.01), { pos: [xx(0.61), 0.22 - i * 0.075, zt + 0.011] }));
+  // ---- tail panel (z = Z1, facing rearward): a dark band with a lit vent at each corner and the bay of the drive module
+  const zt = Z1, vent = [[0.66, 0.38], [0.36, 0.38], [0.30, 0.16], [0.42, 0.06], [0.66, 0.06]];
+  add('black', xform(box(1.36, 0.035, 0.012), { pos: [0, 0.425, zt + 0.002] }))('tail', both(xform(rbox(0.24, 0.012, 0.012, 0.005, 1), { pos: [0.50, 0.425, zt + 0.006] })));
+  add('black', both(plateXY(vent, 0.012, zt - 0.004, 0.003)));
+  add('accent', both(tube([[0.37, 0.392, zt + 0.012], [0.672, 0.392, zt + 0.012], [0.672, 0.048, zt + 0.012], [0.415, 0.048, zt + 0.012], [0.288, 0.158, zt + 0.012], [0.35, 0.392, zt + 0.012]], 0.009, 6)));
+  const louvres = []; for (let i = 0; i < 3; i++) louvres.push(xform(box(0.22, 0.008, 0.01), { pos: [0.52, 0.31 - i * 0.075, zt + 0.011] }));
   add('carbon', both(merge(louvres)));
-  add('carbon', plateXY(X([[-0.47, -0.10], [-0.30, 0.01], [0.30, 0.01], [0.47, -0.10], [0.47, FLOOR - 0.01], [-0.47, FLOOR - 0.01]]), 0.014, zt - 0.004, 0.003));
-  add('accent', tube([[-0.20, -0.01, zt + 0.014], [-0.12, -0.11, zt + 0.014], [0.12, -0.11, zt + 0.014], [0.20, -0.01, zt + 0.014]], 0.009, 6));
-  const fins = []; for (const x of [-0.42, -0.28, -0.14, 0.14, 0.28, 0.42]) fins.push(plateYZ([[zt - 0.30, FLOOR - 0.03], [zt + 0.05, FLOOR + 0.0], [zt + 0.05, FLOOR + 0.11], [zt - 0.02, FLOOR + 0.13]], 0.012, x, 0.003));
+  add('black', plateXY([[-0.27, 0.30], [0.27, 0.30], [0.27, -0.06], [-0.27, -0.06]], 0.012, zt - 0.004, 0.003));          // the drive bay
+  add('carbon', plateXY([[-0.66, 0.02], [0.66, 0.02], [0.62, FLOOR - 0.01], [-0.62, FLOOR - 0.01]], 0.014, zt - 0.006, 0.003));
+  const fins = []; for (const x of [-0.50, -0.34, -0.18, 0.18, 0.34, 0.50]) fins.push(plateYZ([[zt - 0.30, FLOOR - 0.03], [zt + 0.05, FLOOR + 0.0], [zt + 0.05, FLOOR + 0.13], [zt - 0.02, FLOOR + 0.15]], 0.012, x, 0.003));
   add('carbon', merge(fins));
-  add('black', xform(box(xx(1.50), 0.03, 0.012), { pos: [0, 0.345, zt + 0.002] }))('tail', both(xform(rbox(0.28, 0.007, 0.012, 0.003, 1), { pos: [xx(0.58), 0.345, zt + 0.006] })));
-  // rear splitter under the panel
-  add('carbon', plateXZ([[-0.80, zt - 0.20], [-0.80, zt + 0.04], [0.80, zt + 0.04], [0.80, zt - 0.20]], 0.022, FLOOR - 0.03, 0.005));
 
   // ---- nose: a low intake and slim head lamps on the fender fronts
-  add('black', plateXY([[-0.36, -0.165], [-0.30, -0.075], [0.30, -0.075], [0.36, -0.165]], 0.01, Z0 - 0.008, 0.003));
-  for (const side of [1, -1]) add('head', tube(skinPath(sk, [[zz(-1.93), 3, 0.75], [zz(-1.86), 4, 0.25], [zz(-1.80), 4, 0.75]], 0.004, side), 0.011, 6));
-  add('carbon', plateXZ([[-0.50, Z0 + 0.30], [-0.44, Z0 - 0.02], [0.44, Z0 - 0.02], [0.50, Z0 + 0.30]], 0.018, FLOOR - 0.03, 0.004));
+  add('black', plateXY([[-0.30, -0.16], [-0.25, -0.04], [0.25, -0.04], [0.30, -0.16]], 0.01, Z0 - 0.008, 0.003));
+  for (const side of [1, -1]) add('head', tube(skinPath(sk, [[-1.80, 3, 0.6], [-1.72, 4, 0.2], [-1.62, 4, 0.8]], 0.004, side), 0.011, 6));
 
-  return { list, hard: { axle: AXLE, halfWidth: HALF, frontNose: [0, -0.10, Z0 + 0.03], wingMount: [0, 0.40, Z1 - 0.10], rearCore: [0, 0.0, Z1 - 0.30], noseHalf: 0.45, trail: [xx(0.78), -0.12, Z1 + 0.01], pivot: { f: [0.34, -0.10, 0.08], r: [0.42, -0.10, 0.10] } }, fender: { style: 'body', over: 0.04 } };
+  return { list, hard: { axle: AXLE, halfWidth: HALF, frontNose: [0, -0.10, Z0 + 0.04], wingMount: [0, 0.485, 1.62], rearCore: [0, 0.12, Z1 + 0.01], noseHalf: 0.40, trail: [0.70, -0.10, Z1 + 0.01], pivot: { f: [0.34, -0.10, 0.08], r: [0.42, -0.10, 0.10] } }, fender: { style: 'body', over: 0.04 } };
 }

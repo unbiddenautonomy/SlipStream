@@ -132,7 +132,7 @@ const WHEEL_DIMS = Object.freeze({
   drift_slicks: { f: { R: 0.33, W: 0.28 }, r: { R: 0.36, W: 0.34 }, side: 0.105 },
   hybrid_tread: { f: { R: 0.33, W: 0.26 }, r: { R: 0.36, W: 0.30 }, side: 0.110 },
   mag_claws: { f: { R: 0.34, W: 0.27 }, r: { R: 0.36, W: 0.31 }, side: 0.120 },
-  halo_blades: { f: { R: 0.35, W: 0.27 }, r: { R: 0.38, W: 0.32 }, side: 0.078 },
+  halo_blades: { f: { R: 0.35, W: 0.27 }, r: { R: 0.37, W: 0.31 }, side: 0.078 },
 });
 /** A right-hand wheel (outer face toward +X). Returns { R, W, spin: [...], fixed: [...] }; the assembler mirrors it for the left side. */
 function wheel(id, rear, q) {
@@ -149,8 +149,8 @@ function wheel(id, rear, q) {
   if (id === 'hybrid_tread') for (let k = 0; k < 10; k++) spokes.push(spoke(0.024, 0.022, k * 36 * D));
   if (id === 'mag_claws') { for (let k = 0; k < 12; k++) spokes.push(spoke(0.075, 0.008, k * 30 * D, 38 * D)); spokes.push(ringX(RIM - 0.065, RIM - 0.008, fx + 0.006, seg, 0.01)); }
   if (id === 'halo_blades') {   // five slim twin blades over a dark dish, and a light ring on the rim's outer lip
-    for (let k = 0; k < 5; k++) for (const o of [-0.5, 0.5]) spokes.push(spoke(0.022, 0.02, (k * 72 + o * 16) * D, 0, o * 0.05));
-    spin('steel', ringX(0.05, RIM - 0.01, fx - 0.03, seg, 0.008))('alloy', merge(spokes))('accent', torusX(RIM - 0.006, 0.0075, W / 2 - 0.022, seg * 2, q.fine ? 6 : 4));
+    for (let k = 0; k < 10; k++) spokes.push(spoke(0.02, 0.022, k * 36 * D));
+    spin('carbon', ringX(0.05, RIM - 0.01, fx - 0.035, seg, 0.008))('steel', merge(spokes))('accent', torusX(RIM - 0.006, 0.0075, W / 2 - 0.022, seg * 2, q.fine ? 6 : 4));
   } else {
     spin('alloy', merge(spokes));
     spin('accent', torusX(RIM - 0.045, 0.0055, fx - 0.03, seg, q.fine ? 5 : 4));
@@ -217,9 +217,22 @@ function siphon(q) {             // one wide slot nozzle with guide vanes and in
   add('black', merge(louvres));
   return { list: add.list, exit: 0.17, nodes: [], flames: [{ pos: [0, 0, 0.155], r: 0.075, sx: 4.2, sy: 0.6 }] };
 }
+/** A sealed thruster block: a rounded carbon box with a flat mounting face at the front and two round nozzles at the back. */
+function thruster(q) {
+  const add = bag(), nodes = [], flames = [], r = 0.105, x0 = 0.135;
+  add('carbon', xform(rbox(0.56, 0.30, 0.42, 0.07, 3), { pos: [0, 0, -0.215] }))('steel', xform(rbox(0.40, 0.20, 0.012, 0.004, 1), { pos: [0, 0, -0.43] }));
+  add('steel', xform(rbox(0.50, 0.012, 0.30, 0.004, 1), { pos: [0, 0.152, -0.215] }));
+  for (const sx of [-1, 1]) {
+    const nz = nozzle(r, 0.15, q);
+    for (const [surf, g] of [['steel', nz.shroud], ['alloy', nz.cone], ['steel', nz.vanes]]) add(surf, g.translate(sx * x0, 0, 0));
+    add('accent', ringZ(r * 1.05 + 0.004, 0.006, 0.05, q.fine ? 28 : 16).translate(sx * x0, 0, 0));
+    nodes.push({ kind: 'iris', pos: [sx * x0, 0, 0], list: [tag(nz.iris, 'steel')] }); flames.push({ pos: [sx * x0, 0, 0.13], r: 0.08, sx: 1, sy: 1 });
+  }
+  return { list: add.list, exit: 0.165, nodes, flames };
+}
 /** No visible reactor: the drive is sealed inside an enveloping body. */
 const sealed = () => ({ list: [], exit: 0, nodes: [], flames: [] });
-export const REACTORS = Object.freeze({ sealed, overdrive_turbine: turbine, capacitor_bank: bank, slipstream_siphon: siphon });
+export const REACTORS = Object.freeze({ sealed, halo_thruster: thruster, overdrive_turbine: turbine, capacitor_bank: bank, slipstream_siphon: siphon });
 
 // ---------------------------------------------------------------------------------------------- aero kits
 // A kit has a rear element (wing space: origin at the hardpoint `wingMount`) and a front element (car space, built from ctx).
@@ -266,9 +279,23 @@ function canards(q, ctx) {
   }
   return { rear: rear.list, front: front.list, nodes };
 }
+/** A bolt-on kit: a rear blade on two pylons that end in flat base plates, and a flat front splitter with a canard fence at each end. */
+function blade(q, ctx) {
+  const rear = bag(), front = bag(), h = Math.min(0.24, ctx.top - 0.02), span = 1.50, tz = Math.min(0.0, ctx.tailRoom - 0.36);
+  rear('paint', wingElement(span, 0.30, { thick: 0.10, camber: -0.06, aoa: 6 * D, y: h, z: tz }));
+  rear('paint', both(plateYZ([[tz - 0.03, h - 0.07], [tz + 0.33, h - 0.09], [tz + 0.34, h + 0.05], [tz + 0.02, h + 0.03]], 0.016, span / 2 + 0.008, 0.004)));
+  rear('carbon', both(plateYZ([[tz + 0.02, 0.012], [tz + 0.16, 0.012], [tz + 0.22, h - 0.035], [tz + 0.10, h - 0.02]], 0.022, 0.34, 0.005)));
+  rear('carbon', both(xform(rbox(0.12, 0.014, 0.22, 0.005, 1), { pos: [0.34, 0.007, tz + 0.09] })));
+  const [, , nz] = ctx.nose, fy = ENV.floor - 0.05, hw = ctx.noseHalf + 0.36, z0 = nz - 0.10;
+  front('carbon', plateXZ([[-hw, z0 + 0.42], [-hw, z0 + 0.14], [-hw * 0.55, z0], [hw * 0.55, z0], [hw, z0 + 0.14], [hw, z0 + 0.42]], 0.018, fy, 0.004));
+  front('carbon', both(plateYZ([[z0 + 0.14, fy + 0.016], [z0 + 0.42, fy + 0.016], [z0 + 0.42, fy + 0.13], [z0 + 0.30, fy + 0.11]], 0.012, hw - 0.006, 0.003)));
+  front('carbon', both(plateYZ([[z0 + 0.10, fy + 0.016], [z0 + 0.40, fy + 0.016], [z0 + 0.40, fy + 0.07]], 0.010, 0.26, 0.003)));
+  front('accent', both(xform(box(0.006, 0.006, 0.26), { pos: [hw + 0.002, fy + 0.02, z0 + 0.28] })));
+  return { rear: rear.list, front: front.list, nodes: [] };
+}
 /** No separate aero kit: the body carries its own tail lip. */
 const integral = () => ({ rear: [], front: [], nodes: [] });
-export const WINGS = Object.freeze({ integral, low_drag_fin: fin, tri_wing_downforce: tri, active_canards: canards });
+export const WINGS = Object.freeze({ integral, halo_blade: blade, low_drag_fin: fin, tri_wing_downforce: tri, active_canards: canards });
 
 /** Wishbones of one corner in arm space: origin on the inner hinge line at mid height, +X outward. len is hinge to upright. */
 export function wishbones(len, dyLo, dyHi) {
