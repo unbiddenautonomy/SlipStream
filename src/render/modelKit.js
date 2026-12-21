@@ -25,7 +25,8 @@
 // along the road, y = 0 at the road surface, 4 m long; turn it half a turn for the left edge), 'roadside' (one item at
 // the right edge, same axes), 'span' (crosses a 26 m road: origin on the centre line at road level), 'deck' (hangs from
 // the deck: origin at the top centre; pier_shaft and pylon_shaft are 1 m tall, scale y to the height needed; arch_span
-// runs 44 m along z), 'surface' (an obstacle: origin on the road surface under it, +z along the road).
+// runs 44 m along z), 'surface' (an obstacle: origin on the road surface under it, +z along the road), 'part' (a moving or
+// hanging part of an obstacle, placed by code: see OBSTACLE_PARTS below for where each origin is).
 // kind is 'landform', 'building', 'rock', 'plant', 'road' or 'obstacle'. Unit-size pieces (bound near 1 to 3 m: rocks,
 // boulders, ice blocks, quartz, ice spires) are meant to be scaled up; everything else is real size.
 import { BufferGeometry, Float32BufferAttribute, Matrix3, Vector3 } from 'three';
@@ -76,6 +77,33 @@ export const MODEL_INFO = Object.freeze({
   island_divider: kit('obstacles.glb', 'island_divider', 'obstacle', 'surface', 3.109, [1.4, 1.7, 6], 79, ['concrete', 'paint', 'galv']),
   ramp_steel: kit('obstacles.glb', 'ramp_steel', 'obstacle', 'surface', 4.575, [5.24, 1.575, 7.5], 570, ['plate', 'shadow', 'paint', 'galv', 'steel']),
   speed_bump: kit('obstacles.glb', 'speed_bump', 'obstacle', 'surface', 2.042, [3.984, 0.1, 0.9], 144, ['paint']),
+  arch_corner: kit('obstacles2.glb', 'arch_corner', 'obstacle', 'part', 2.398, [2.16, 1.81, 1.12], 184, ['metal', 'glow']),
+  barricade_slats: kit('obstacles2.glb', 'barricade_slats', 'obstacle', 'surface', 2.838, [3.6, 2.322, 2.07], 1124, ['paint', 'metal', 'concrete']),
+  beacon: kit('obstacles2.glb', 'beacon', 'obstacle', 'surface', 0.262, [0.162, 0.26, 0.17], 116, ['paint', 'lamp']),
+  cable_bump: kit('obstacles2.glb', 'cable_bump', 'obstacle', 'surface', 2.181, [4.18, 0.172, 1.24], 384, ['rubber', 'paint']),
+  camera_pod: kit('obstacles2.glb', 'camera_pod', 'obstacle', 'part', 0.639, [0.23, 0.56, 0.56], 152, ['metal', 'paint', 'glass']),
+  checker_band: kit('obstacles2.glb', 'checker_band', 'obstacle', 'part', 2.01, [4, 0.2, 0.016], 488, ['paint']),
+  crusher_head: kit('obstacles2.glb', 'crusher_head', 'obstacle', 'part', 1.35, [0.8, 2.03, 2.05], 472, ['metal', 'warn']),
+  crusher_housing: kit('obstacles2.glb', 'crusher_housing', 'obstacle', 'surface', 2.716, [2.75, 2.66, 2.24], 612, ['metal', 'paint', 'lamp']),
+  crusher_ram: kit('obstacles2.glb', 'crusher_ram', 'obstacle', 'part', 1.044, [1, 0.58, 0.58], 24, ['metal']),
+  gate_post: kit('obstacles2.glb', 'gate_post', 'obstacle', 'surface', 3.045, [1.219, 3.14, 1.219], 998, ['metal', 'warn']),
+  grate_trap: kit('obstacles2.glb', 'grate_trap', 'obstacle', 'surface', 2.065, [3.74, 0.24, 1.88], 742, ['metal', 'paint', 'shadow', 'glow2']),
+  hazard_board: kit('obstacles2.glb', 'hazard_board', 'obstacle', 'surface', 1.121, [2.2, 0.1, 0.42], 48, ['paint']),
+  jersey_block: kit('obstacles2.glb', 'jersey_block', 'obstacle', 'surface', 1.463, [0.632, 0.925, 2.406], 172, ['paint', 'shadow', 'metal', 'concrete']),
+  junction_box: kit('obstacles2.glb', 'junction_box', 'obstacle', 'surface', 1.914, [2.48, 1.45, 0.84], 580, ['metal', 'shadow', 'paint', 'rubber', 'concrete']),
+  pothole: kit('obstacles2.glb', 'pothole', 'obstacle', 'surface', 2.325, [4.271, 0.378, 3.454], 1304, ['paint', 'concrete']),
+  ramp_bridge: kit('obstacles2.glb', 'ramp_bridge', 'obstacle', 'surface', 7.332, [5.219, 3.135, 12.6], 1188, ['metal', 'paint', 'glow']),
+  ramp_flip: kit('obstacles2.glb', 'ramp_flip', 'obstacle', 'surface', 6.311, [5.201, 2.972, 6.6], 1604, ['metal', 'paint', 'lamp']),
+  ramp_neon: kit('obstacles2.glb', 'ramp_neon', 'obstacle', 'surface', 4.713, [5.64, 1.944, 6.85], 588, ['paint', 'metal', 'glow']),
+  scan_emitter: kit('obstacles2.glb', 'scan_emitter', 'obstacle', 'part', 0.599, [0.941, 0.35, 0.6], 68, ['glow', 'metal']),
+  signal_box: kit('obstacles2.glb', 'signal_box', 'obstacle', 'part', 1.328, [2.04, 0.84, 0.43], 370, ['metal', 'paint', 'lamp']),
+  spinner_base: kit('obstacles2.glb', 'spinner_base', 'obstacle', 'surface', 1.15, [1.796, 1.05, 1.796], 872, ['paint', 'metal', 'lamp']),
+  spinner_rotor: kit('obstacles2.glb', 'spinner_rotor', 'obstacle', 'part', 3.335, [5.95, 0.53, 5.178], 960, ['metal', 'lamp', 'paint']),
+  truss_beam: kit('obstacles2.glb', 'truss_beam', 'obstacle', 'part', 2.243, [4.06, 0.9, 0.9], 336, ['metal']),
+  truss_leg: kit('obstacles2.glb', 'truss_leg', 'obstacle', 'surface', 7.039, [1.6, 7.4, 1.6], 740, ['metal', 'paint', 'concrete']),
+  turret_base: kit('obstacles2.glb', 'turret_base', 'obstacle', 'surface', 1.991, [1.478, 2.05, 1.478], 696, ['paint', 'metal', 'lamp']),
+  turret_head: kit('obstacles2.glb', 'turret_head', 'obstacle', 'part', 1.234, [2.33, 0.71, 1.194], 676, ['metal', 'warn']),
+  turret_island: kit('obstacles2.glb', 'turret_island', 'obstacle', 'surface', 2.627, [3.208, 0.704, 5.008], 192, ['concrete', 'shadow']),
   peak_alpine_a: info('peak_alpine_a.glb', 'landform', 'ground', 616.3, [1090.1, 435.3, 1099.6], 12000, ['rock']),
   peak_polar_a: info('peak_polar_a.glb', 'landform', 'ground', 534.9, [967.3, 342.5, 956], 10999, ['rock']),
   pine_a: info('pine_a.glb', 'plant', 'ground', 15, [5.752, 15.6, 5.894], 328, ['bark', 'foliage']),
@@ -125,10 +153,31 @@ export const MODEL_SURFACES = Object.freeze({
   shadow: Object.freeze({ kind: 'concrete', style: Object.freeze({ color: 0x1c1c1c, seed: 52 }) }),
   reflector: steel(0xff7a1a, 0.0, 53),
   glass: steel(0x2a3a4c, 0.9, 54), sign: steel(0xffffff, 0.0, 55), plate: steel(0xaeb3b8, 0.8, 56),
+  metal: steel(0xffffff, 0.6, 63),                     // obstacles2.glb: bare and coated metal, the tone is per vertex
   paint: steel(0xffffff, 0.0, 57), plastic: steel(0xffffff, 0.0, 58), container: steel(0xffffff, 0.2, 59),   // white: the colour is per vertex, or the instance's
   rubber: Object.freeze({ kind: 'concrete', style: Object.freeze({ color: 0x1c1c1e, seed: 60 }) }),
   foliage: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0xd4d8d0, dust: 0xf0f2ec, seed: 61 }) }),
   bark: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0xd8d2cc, dust: 0xf0ece6, seed: 62 }) }),
+});
+
+/**
+ * The second obstacle set (obstacles2.glb), built from the obstacle samples. Metres; a driver meets the -z side first.
+ * How the 'part' pieces go together (y is up from the road, x across it):
+ *   crusher   crusher_housing stands at +x and pushes toward -x (turn it half a turn for the other side). crusher_ram starts
+ *             at (-1.45, 1.25, 0) from the housing origin and is 1 m long toward -x: scale its x to the stroke. crusher_head
+ *             goes at the far end of the ram and reaches 0.64 m further; it is 2 m square.
+ *   turret    turret_head sits at y = 1.95 on turret_base and turns about y; its barrels point along +x and -x.
+ *   spinner   spinner_rotor sits at y = 0.95 on spinner_base and turns about y; arms 3.3 m long.
+ *   gantry    truss_leg is 7 m tall (scale y). truss_beam is 4 m along x, origin at the middle of its underside: stand
+ *             modules on the leg tops and scale x a little to fit the span. checker_band goes on a beam face (z = -0.46).
+ *             signal_box, camera_pod and scan_emitter hang from the beam's underside (origin at their top).
+ *   scan arch arch_corner sits on a leg top (right leg as built, half a turn for the left); the beam then runs between
+ *             x = -1.6 of each corner with its underside 0.85 m above the leg tops.
+ */
+export const OBSTACLE_PARTS = Object.freeze({
+  crusher: Object.freeze({ ram: Object.freeze([-1.45, 1.25, 0]), headDepth: 0.64, headSize: 2 }),
+  turret: Object.freeze({ headY: 1.95 }), spinner: Object.freeze({ rotorY: 0.95, arm: 3.3 }),
+  gantry: Object.freeze({ legHeight: 7, beamLength: 4, beamDepth: 0.9, bandZ: 0.46 }), arch: Object.freeze({ beamFrom: -1.6, beamY: 0.85 }),
 });
 
 const cache = new Map();                              // id -> shape
