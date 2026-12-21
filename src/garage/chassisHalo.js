@@ -46,26 +46,28 @@ export const HALO_LINES = [
 const TAPER = [[-1.94, 0.40], [-1.85, 0.55], [-1.75, 0.70], [-1.66, 0.81], [-1.55, 0.885], [-1.36, 0.965], [-1.10, 1], [1.40, 1], [1.55, 0.95], [1.75, 0.86], [1.90, 0.76]];
 // The paint map: [strip (the band outside line k), z from, z to, surface]. The first match wins; the rest is paint.
 const PAINT = [
-  [0, -0.78, -0.10, CANOPY],         // windscreen
-  [1, -0.78, 0.62, CANOPY],          // side glass and the glass roof beside the white spine
-  [0, 0.74, 1.50, ENGINE],           // engine cover
-  [0, 1.50, 1.58, 'steel'], [1, 0.74, 1.58, 'steel'],       // its frame
-  [2, -1.52, -1.28, 'black'],        // bonnet vents
-  [6, -0.72, 0.40, 'black'],         // the wedge behind the front wheel
-  [8, -0.75, 0.95, 'carbon'],        // rocker
-  [5, 0.58, 0.76, 'black'],          // side intake under the haunch
+  [0, -0.78, -0.10, CANOPY, 0.008],  // windscreen
+  [1, -0.78, 0.62, CANOPY, 0.008],   // side glass and the glass roof beside the white spine
+  [0, 0.74, 1.50, ENGINE, 0.05],     // engine cover, sunk into the deck
+  [0, 1.50, 1.58, 'steel', 0.05], [1, 0.74, 1.58, 'steel', 0.05],       // its frame
+  [2, -1.52, -1.28, 'black', 0.04],  // bonnet vents
+  [6, -0.72, 0.40, 'black', 0.035],  // the wedge behind the front wheel
+  [8, -0.75, 0.95, 'carbon', 0],     // rocker
+  [5, 0.58, 0.76, 'black', 0.05],    // side intake under the haunch
+  [2, 1.34, 1.62, 'black', 0.04],    // deck vents inboard of the haunches
 ];
 
 export function haloGt(q) {
   const list = [], add = (surf, g) => { if (g) list.push(tag(g, surf)); return add; };
-  const k = q.sides / 32, sk = skinDef({ lines: HALO_LINES, n: [4, 4, 3, 3, 3, 3, 2, 2, 2].map((n) => Math.max(1, Math.round(n * k))), taper: TAPER, arches: ARCH, z0: Z0, z1: Z1 });
+  const k = q.sides / 32, sk = skinDef({ lines: HALO_LINES, n: [6, 6, 5, 5, 5, 5, 3, 3, 3].map((n) => Math.max(1, Math.round(n * k))), taper: TAPER, arches: ARCH, z0: Z0, z1: Z1 });
   const surfs = ['paint', ...new Set(PAINT.map((p) => p[3]))], surf = (strip, z) => { for (const [s, a, b, what] of PAINT) if (s === strip && z > a && z < b) return surfs.indexOf(what); return 0; };
-  const parts = skin(sk, surf, { ds: q.ds * 0.7, dsArch: q.fine ? 0.022 : 0.05, cuts: PAINT.flatMap((p) => [p[1], p[2]]) });
-  for (const i of Object.keys(parts)) add(surfs[i], parts[i]);
+  const depth = surfs.map((sf) => (sf === 'paint' ? 0 : Math.max(...PAINT.filter((p) => p[3] === sf).map((p) => p[4] || 0))));
+  const parts = skin(sk, surf, { ds: q.ds * 0.45, dsArch: q.fine ? 0.016 : 0.05, cuts: PAINT.flatMap((p) => [p[1], p[2]]), inset: (i) => depth[i], wall: 'wall' });
+  for (const i of Object.keys(parts)) add(i === 'wall' ? 'black' : surfs[i], parts[i]);
   add('paint', skinCap(sk, Z0, -1, FLOOR))('paint', skinCap(sk, Z1, 1, FLOOR));
 
   // louvres across the engine cover
-  { const bars = []; for (const z of [0.92, 1.04, 1.16, 1.28, 1.40]) { const S = sk.section(z); bars.push(xform(box(2 * S[1][0] - 0.03, 0.008, 0.04), { rot: [0.18, 0, 0], pos: [0, S[0][1] + 0.008, z] })); } add('carbon', merge(bars)); }
+  { const bars = []; for (const z of [0.92, 1.04, 1.16, 1.28, 1.40]) { const S = sk.section(z); bars.push(xform(box(2 * S[1][0] - 0.03, 0.008, 0.04), { rot: [0.18, 0, 0], pos: [0, S[0][1] - 0.03, z] })); } add('carbon', merge(bars)); }
   // light strips: along the wedge and along the sill
   for (const side of [1, -1]) {
     const a = [], b = []; for (let i = 0; i <= 10; i++) { a.push([-0.66 + 0.9 * i / 10, 7, 0.0]); b.push([-0.60 + 1.4 * i / 10, 8, 0.05]); }
@@ -80,21 +82,24 @@ export function haloGt(q) {
   }
   add('black', xform(box(1.30, 0.24, 3.30), { pos: [0, -0.06, 0] }));
 
-  // ---- tail panel (z = Z1, facing rearward): a dark band with a lit vent at each corner and the bay of the drive module
-  const zt = Z1, vent = [[0.66, 0.38], [0.36, 0.38], [0.30, 0.16], [0.42, 0.06], [0.66, 0.06]];
-  add('black', xform(box(1.36, 0.035, 0.012), { pos: [0, 0.425, zt + 0.002] }))('tail', both(xform(rbox(0.24, 0.012, 0.012, 0.005, 1), { pos: [0.50, 0.425, zt + 0.006] })));
-  add('black', both(plateXY(vent, 0.012, zt - 0.004, 0.003)));
-  add('accent', both(tube([[0.37, 0.392, zt + 0.012], [0.672, 0.392, zt + 0.012], [0.672, 0.048, zt + 0.012], [0.415, 0.048, zt + 0.012], [0.288, 0.158, zt + 0.012], [0.35, 0.392, zt + 0.012]], 0.009, 6)));
-  const louvres = []; for (let i = 0; i < 3; i++) louvres.push(xform(box(0.22, 0.008, 0.01), { pos: [0.52, 0.31 - i * 0.075, zt + 0.011] }));
+  // ---- tail panel (z = Z1, facing rearward): a dark back wall, and a body-colour frame standing 6 cm proud of it, so the two
+  // corner vents and the bay of the drive module are real openings
+  const zt = Z1, T = 0.035;
+  add('black', plateXY([[-0.70, 0.43], [0.70, 0.43], [0.71, 0.0], [0.64, FLOOR], [-0.64, FLOOR], [-0.71, 0.0]], 0.006, zt, 0.002));
+  const post = (x0, x1, y0, y1, slant = 0) => plateXY([[x0 + slant, y0], [x1 + slant, y0], [x1, y1], [x0, y1]], T, zt, 0.008);
+  add('paint', plateXY([[-0.70, 0.385], [0.70, 0.385], [0.66, 0.455], [-0.66, 0.455]], T, zt, 0.01));                 // top bar under the deck edge
+  add('paint', both(merge([post(0.665, 0.715, 0.03, 0.39), post(0.27, 0.33, 0.03, 0.39, -0.03), plateXY([[0.24, -0.02], [0.715, -0.02], [0.715, 0.05], [0.25, 0.05]], T, zt, 0.008)])));
+  add('tail', both(xform(rbox(0.26, 0.012, 0.012, 0.005, 1), { pos: [0.50, 0.42, zt + T + 0.002] })));
+  add('accent', both(tube([[0.345, 0.375, zt + T], [0.655, 0.375, zt + T], [0.655, 0.06, zt + T], [0.315, 0.06, zt + T], [0.345, 0.375, zt + T]], 0.008, 6)));
+  const louvres = []; for (let i = 0; i < 4; i++) louvres.push(xform(box(0.32, 0.01, 0.05), { rot: [0.5, 0, 0], pos: [0.50, 0.32 - i * 0.07, zt + 0.03] }));
   add('carbon', both(merge(louvres)));
-  add('black', plateXY([[-0.27, 0.30], [0.27, 0.30], [0.27, -0.06], [-0.27, -0.06]], 0.012, zt - 0.004, 0.003));          // the drive bay
-  add('carbon', plateXY([[-0.66, 0.02], [0.66, 0.02], [0.62, FLOOR - 0.01], [-0.62, FLOOR - 0.01]], 0.014, zt - 0.006, 0.003));
-  const fins = []; for (const x of [-0.50, -0.34, -0.18, 0.18, 0.34, 0.50]) fins.push(plateYZ([[zt - 0.30, FLOOR - 0.03], [zt + 0.05, FLOOR + 0.0], [zt + 0.05, FLOOR + 0.13], [zt - 0.02, FLOOR + 0.15]], 0.012, x, 0.003));
+  add('carbon', plateXY([[-0.66, -0.02], [0.66, -0.02], [0.62, FLOOR - 0.01], [-0.62, FLOOR - 0.01]], 0.02, zt, 0.003));
+  const fins = []; for (const x of [-0.50, -0.34, -0.18, 0.18, 0.34, 0.50]) fins.push(plateYZ([[zt - 0.30, FLOOR - 0.03], [zt + 0.09, FLOOR + 0.0], [zt + 0.09, FLOOR + 0.13], [zt - 0.02, FLOOR + 0.17]], 0.012, x, 0.003));
   add('carbon', merge(fins));
 
   // ---- nose: a low intake and slim head lamps on the fender fronts
   add('black', plateXY([[-0.30, -0.16], [-0.25, -0.04], [0.25, -0.04], [0.30, -0.16]], 0.01, Z0 - 0.008, 0.003));
   for (const side of [1, -1]) add('head', tube(skinPath(sk, [[-1.80, 3, 0.6], [-1.72, 4, 0.2], [-1.62, 4, 0.8]], 0.004, side), 0.011, 6));
 
-  return { list, hard: { axle: AXLE, halfWidth: HALF, frontNose: [0, -0.10, Z0 + 0.04], wingMount: [0, 0.485, 1.62], rearCore: [0, 0.12, Z1 + 0.01], noseHalf: 0.40, trail: [0.70, -0.10, Z1 + 0.01], pivot: { f: [0.34, -0.10, 0.08], r: [0.42, -0.10, 0.10] } }, fender: { style: 'body', over: 0.04 } };
+  return { list, hard: { axle: AXLE, halfWidth: HALF, frontNose: [0, -0.10, Z0 + 0.04], wingMount: [0, 0.485, 1.62], rearCore: [0, 0.17, Z1 + 0.03], noseHalf: 0.40, trail: [0.70, -0.10, Z1 + 0.01], pivot: { f: [0.34, -0.10, 0.08], r: [0.42, -0.10, 0.10] } }, fender: { style: 'body', over: 0.04 } };
 }

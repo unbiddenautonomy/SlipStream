@@ -81,15 +81,37 @@ export function skin(sk, surf, opts = {}) {
     N[q] = nn.x; N[q + 1] = nn.y; N[q + 2] = nn.z;
   }
   const bins = {}, A = new Vector3(), B = new Vector3(), Cc = new Vector3();
-  const tri = (bin, a, b, c) => {
+  const tri = (bin, a, b, c, dep = 0) => {
     A.fromArray(P, a * 3); B.fromArray(P, b * 3); Cc.fromArray(P, c * 3);
     if (B.sub(A).cross(Cc.sub(A)).lengthSq() < 1e-14) return;
-    for (const v of [a, b, c]) { bin.p.push(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]); bin.n.push(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]); }
+    for (const v of [a, b, c]) { bin.p.push(P[v * 3] - dep * N[v * 3], P[v * 3 + 1] - dep * N[v * 3 + 1], P[v * 3 + 2] - dep * N[v * 3 + 2]); bin.n.push(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]); }
+  };
+  // recesses: `opts.inset(name)` is how far a surface sits below the skin. The rim of every recess gets a wall (surface `opts.wall`).
+  const inset = opts.inset || (() => 0), edges = new Map(), key = (v) => `${Math.round(P[v * 3] * 1e4)},${Math.round(P[v * 3 + 1] * 1e4)},${Math.round(P[v * 3 + 2] * 1e4)}`;
+  const edge = (a, b, dep, q) => {
+    const ka = key(a), kb = key(b); if (ka === kb) return; const id = dep + '|' + (ka < kb ? ka + '|' + kb : kb + '|' + ka), e = edges.get(id);
+    if (e) e.n++; else edges.set(id, { a, b, dep, q, n: 1 });
   };
   for (let i = 0; i < R - 1; i++) for (let k = 0; k < sk.K - 1; k++) {
     const name = surf(k, (zs[i] + zs[i + 1]) / 2); if (name == null) continue;
     const bin = bins[name] || (bins[name] = { p: [], n: [] });
-    for (let j = 0; j < cols[k]; j++) { const a = i * C + start[k] + j, b = a + 1, c = a + C, d = c + 1; tri(bin, a, b, c); tri(bin, b, d, c); }
+    const dep = inset(name);
+    for (let j = 0; j < cols[k]; j++) {
+      const a = i * C + start[k] + j, b = a + 1, c = a + C, d = c + 1; tri(bin, a, b, c, dep); tri(bin, b, d, c, dep);
+      if (dep > 0) { const q = [a, b, c, d]; edge(a, b, dep, q); edge(b, d, dep, q); edge(d, c, dep, q); edge(c, a, dep, q); }
+    }
+  }
+  if (edges.size) {
+    const wall = bins[opts.wall ?? 'wall'] || (bins[opts.wall ?? 'wall'] = { p: [], n: [] }), M = new Vector3(), nn2 = new Vector3(), a2 = new Vector3(), b2 = new Vector3();
+    for (const e of edges.values()) {
+      if (e.n !== 1) continue;
+      A.fromArray(P, e.a * 3); B.fromArray(P, e.b * 3); if (Math.abs(A.x) < 1e-6 && Math.abs(B.x) < 1e-6) continue;      // the mirror plane is not a rim
+      a2.set(A.x - e.dep * N[e.a * 3], A.y - e.dep * N[e.a * 3 + 1], A.z - e.dep * N[e.a * 3 + 2]); b2.set(B.x - e.dep * N[e.b * 3], B.y - e.dep * N[e.b * 3 + 1], B.z - e.dep * N[e.b * 3 + 2]);
+      M.set(0, 0, 0); for (const v of e.q) { M.x += P[v * 3] / 4; M.y += P[v * 3 + 1] / 4; M.z += P[v * 3 + 2] / 4; }
+      nn2.copy(B).sub(A).cross(Cc.copy(a2).sub(A)); if (nn2.lengthSq() < 1e-16) continue; nn2.normalize();
+      if (nn2.dot(M.sub(A)) < 0) nn2.negate();                                                                              // the wall faces into its recess
+      for (const v of [A, B, a2, B, b2, a2]) { wall.p.push(v.x, v.y, v.z); wall.n.push(nn2.x, nn2.y, nn2.z); }
+    }
   }
   const out = {};
   for (const name of Object.keys(bins)) {

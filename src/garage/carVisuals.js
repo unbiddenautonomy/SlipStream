@@ -137,7 +137,7 @@ const WHEEL_DIMS = Object.freeze({
 /** A right-hand wheel (outer face toward +X). Returns { R, W, spin: [...], fixed: [...] }; the assembler mirrors it for the left side. */
 function wheel(id, rear, q) {
   const { R, W } = WHEEL_DIMS[id][rear ? 'r' : 'f'], RIM = R - WHEEL_DIMS[id].side, fx = W / 2 - 0.05, spin = bag(), fixed = bag(), seg = q.seg;
-  const grooves = id === 'hybrid_tread' && q.fine ? [-W / 5, 0, W / 5] : [];
+  const grooves = !q.fine ? [] : id === 'hybrid_tread' ? [-W / 5, 0, W / 5] : id === 'halo_blades' ? [-W * 0.27, -W * 0.09, W * 0.09, W * 0.27] : [];
   spin('rubber', lathe(tyreProfile(R, W, RIM, grooves), 'x', seg));
   // barrel (seen from outside through the spokes) and the outer lip
   spin('alloy', lathe([[RIM - 0.004, fx + 0.035], [RIM - 0.004, fx + 0.02], [RIM - 0.03, fx - 0.01], [RIM - 0.035, -W / 2 + 0.03], [RIM - 0.045, -W / 2 + 0.03], [RIM - 0.04, fx - 0.015], [RIM - 0.012, fx + 0.035]], 'x', seg));
@@ -149,8 +149,8 @@ function wheel(id, rear, q) {
   if (id === 'hybrid_tread') for (let k = 0; k < 10; k++) spokes.push(spoke(0.024, 0.022, k * 36 * D));
   if (id === 'mag_claws') { for (let k = 0; k < 12; k++) spokes.push(spoke(0.075, 0.008, k * 30 * D, 38 * D)); spokes.push(ringX(RIM - 0.065, RIM - 0.008, fx + 0.006, seg, 0.01)); }
   if (id === 'halo_blades') {   // five slim twin blades over a dark dish, and a light ring on the rim's outer lip
-    for (let k = 0; k < 10; k++) spokes.push(spoke(0.02, 0.022, k * 36 * D));
-    spin('carbon', ringX(0.05, RIM - 0.01, fx - 0.035, seg, 0.008))('steel', merge(spokes))('accent', torusX(RIM - 0.006, 0.0075, W / 2 - 0.022, seg * 2, q.fine ? 6 : 4));
+    for (let k = 0; k < 5; k++) for (const o of [-1, 1]) spokes.push(spoke(0.018, 0.024, (k * 72 + o * 13) * D, 0, o * 0.012));   // five forked pairs
+    spin('carbon', ringX(0.05, RIM - 0.01, fx - 0.035, seg, 0.008))('steel', merge(spokes))('steel', ringX(RIM - 0.03, RIM - 0.008, fx + 0.012, seg, 0.02))('accent', torusX(RIM - 0.006, 0.0075, W / 2 - 0.022, seg * 2, q.fine ? 6 : 4));
   } else {
     spin('alloy', merge(spokes));
     spin('accent', torusX(RIM - 0.045, 0.0055, fx - 0.03, seg, q.fine ? 5 : 4));
@@ -221,7 +221,8 @@ function siphon(q) {             // one wide slot nozzle with guide vanes and in
 function thruster(q) {
   const add = bag(), nodes = [], flames = [], r = 0.105, x0 = 0.135;
   add('carbon', xform(rbox(0.56, 0.30, 0.42, 0.07, 3), { pos: [0, 0, -0.215] }))('steel', xform(rbox(0.40, 0.20, 0.012, 0.004, 1), { pos: [0, 0, -0.43] }));
-  add('steel', xform(rbox(0.50, 0.012, 0.30, 0.004, 1), { pos: [0, 0.152, -0.215] }));
+  add('steel', xform(rbox(0.46, 0.012, 0.26, 0.004, 1), { pos: [0, 0.150, -0.215] }))('steel', both(xform(rbox(0.012, 0.18, 0.26, 0.004, 1), { pos: [0.28, 0, -0.215] })));
+  add('alloy', merge([-1, 1].flatMap((sx) => [-1, 1].map((sy) => xform(box(0.02, 0.02, 0.008), { pos: [sx * 0.17, sy * 0.08, -0.437] })))));
   for (const sx of [-1, 1]) {
     const nz = nozzle(r, 0.15, q);
     for (const [surf, g] of [['steel', nz.shroud], ['alloy', nz.cone], ['steel', nz.vanes]]) add(surf, g.translate(sx * x0, 0, 0));
@@ -282,8 +283,10 @@ function canards(q, ctx) {
 /** A bolt-on kit: a rear blade on two pylons that end in flat base plates, and a flat front splitter with a canard fence at each end. */
 function blade(q, ctx) {
   const rear = bag(), front = bag(), h = Math.min(0.24, ctx.top - 0.02), span = 1.50, tz = Math.min(0.0, ctx.tailRoom - 0.36);
-  rear('paint', wingElement(span, 0.30, { thick: 0.10, camber: -0.06, aoa: 6 * D, y: h, z: tz }));
-  rear('paint', both(plateYZ([[tz - 0.03, h - 0.07], [tz + 0.33, h - 0.09], [tz + 0.34, h + 0.05], [tz + 0.02, h + 0.03]], 0.016, span / 2 + 0.008, 0.004)));
+  const sw = 0, dr = 0;   // white on top, carbon underneath
+  rear('paint', wingElement(span, 0.30, { thick: 0.09, camber: -0.06, aoa: 6 * D, y: h, z: tz }));
+  rear('carbon', wingElement(span - 0.01, 0.285, { thick: 0.06, camber: -0.07, aoa: 6 * D, y: h - 0.012, z: tz + 0.008 }));
+  rear('paint', both(plateYZ([[tz + sw - 0.03, h - dr - 0.07], [tz + sw + 0.33, h - dr - 0.09], [tz + sw + 0.34, h - dr + 0.06], [tz + sw + 0.02, h - dr + 0.035]], 0.016, span / 2 + 0.008, 0.004)));
   rear('carbon', both(plateYZ([[tz + 0.02, 0.012], [tz + 0.16, 0.012], [tz + 0.22, h - 0.035], [tz + 0.10, h - 0.02]], 0.022, 0.34, 0.005)));
   rear('carbon', both(xform(rbox(0.12, 0.014, 0.22, 0.005, 1), { pos: [0.34, 0.007, tz + 0.09] })));
   const [, , nz] = ctx.nose, fy = ENV.floor - 0.05, hw = ctx.noseHalf + 0.36, z0 = nz - 0.10;
