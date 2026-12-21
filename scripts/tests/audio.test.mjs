@@ -204,3 +204,11 @@ test('audio: the jet events: a panned roll sweep, the Vortex a third higher, rin
   const sweep = ctx.log.filter((e) => e.kind === 'exp').slice(-2);
   assert.deepEqual(sweep.map((e) => e.v), [3000 * 1.25, 660 * 1.25]);
 });
+
+test('unlock resumes a context iOS interrupted (a call, another app), and leaves a running or closed one alone', () => {
+  const Ctor = fakeAudioContextClass({ state: 'suspended' }), audio = createAudio({ AudioContext: Ctor });
+  audio.unlock();
+  const ctx = Ctor.instances[0]; let n = 0;
+  ctx.resume = () => { n++; return Promise.resolve(); };
+  for (const [state, want] of [['interrupted', 1], ['suspended', 2], ['running', 2], ['closed', 2]]) { ctx.state = state; audio.unlock(); assert.equal(n, want, state); }
+});

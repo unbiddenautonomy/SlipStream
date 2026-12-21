@@ -1,6 +1,6 @@
 // src/ui/hud.js — the race HUD, pause menu and results (plan 06 section 6.5).
 //
-// createHud(root, { onMenu }) -> { update(race, view), onEvent(e), show(name, data), hide(name), toast(text),
+// createHud(root, { onMenu, isTouch }) -> { update(race, view), onEvent(e), show(name, data), hide(name), toast(text),
 //                                  setDebugInfo(info), dispose() }
 // show / hide names: race, pause, results, debug, and the four readouts the cockpit visor replaces in first person
 // (speed, flow, capacitor, weapon; Stage 2 6.12): hidden with visibility, so nothing else moves.
@@ -60,6 +60,14 @@ export const JET_KEYS = Object.freeze([
   ['A / D', 'bank and turn'], ['S / W', 'climb / dive'], ['Shift / Space', 'air-brake'], ['Z / X, double tap A / D', 'barrel roll'],
   ['E', 'Overdrive (wings sweep)'], ['F / R', 'fire / absorb'], ['C', 'camera'],
 ]);
+
+/** The same card for a finger (mobile plan): the stick's second axis climbs and dives, as on a pad. */
+export const JET_TOUCH = Object.freeze([
+  ['Stick left / right', 'bank and turn'], ['Stick down / up', 'climb / dive'], ['AIR BRAKE', 'hold'], ['ROLL', 'barrel roll, the way you steer'],
+  ['OVERDRIVE', 'tap on, tap off'], ['FIRE / ABSORB', 'Combat'],
+]);
+/** A menu label without its key: 'Restart (R)' -> 'Restart'. */
+export const touchLabel = (label) => label.replace(/ \((R|Enter)\)$/, '');
 
 /** m:ss.mmm */
 export function formatTime(s) {
@@ -406,6 +414,7 @@ export function createHud(root, handlers = {}) {
   }
 
   // ---------------------------------------------------------------------------------------------- menus
+  const isTouch = () => !!(handlers.isTouch && handlers.isTouch());
   function menu(node, title, items, index, menuName) {
     node.textContent = '';
     if (title) el('div', 'menu-title', node, title);
@@ -438,7 +447,7 @@ export function createHud(root, handlers = {}) {
     lastSummary = data.summary || null;
     const box = el('div', 'menu-items', resultsEl);
     resultItems(data.summary).forEach(([label, key], i) => {
-      const b = el('button', `menu-item${i === (data.index || 0) ? ' hi' : ''}`, box, label);
+      const b = el('button', `menu-item${i === (data.index || 0) ? ' hi' : ''}`, box, isTouch() ? touchLabel(label) : label);
       b.type = 'button';
       b.addEventListener('click', () => { if (handlers.onMenu) handlers.onMenu('results', key); });
     });
@@ -449,9 +458,9 @@ export function createHud(root, handlers = {}) {
     if (name === 'race') { hud.classList.remove('hidden'); raceMedal = -1; lastLap = -1; raceBestLap = Infinity; curRace = null; ringsLapOf = -1; vortexUntil = 0; outsideSince = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
     else if (name === 'pause') {
       menu(pauseEl, 'PAUSED', pauseItems(!!data.jet, data.settings), data.index || 0, 'pause');
-      if (data.jet) {                                   // Stage 4: the jet's keys
+      if (data.jet) {                                   // Stage 4: the jet's keys (or its on-screen controls)
         const card = el('div', 'menu-keys', pauseEl);
-        for (const [k, what] of JET_KEYS) { const r = el('div', 'key-row', card); el('span', 'key', r, k); el('span', 'what', r, what); }
+        for (const [k, what] of isTouch() ? JET_TOUCH : JET_KEYS) { const r = el('div', 'key-row', card); el('span', 'key', r, k); el('span', 'what', r, what); }
       }
       pauseEl.classList.remove('hidden');
     }

@@ -9,6 +9,7 @@
 //         speedScale=0.8..1.5 hops=0 reducedMotion=1   (mode, laps, rivals and skill apply to a race from the URL;
 //         the Studio's own choices apply to its races)
 //   quality=low|medium|high                                      render quality for this page (V cycles and stores it)
+//   touch=1 | touch=0                                            show the phone controls and layout on a computer, or never
 //   debug=1                                                      Stage 1's flat debug scene, bloom off (the Stage 2 world
 //                                                                scene is the default)
 //   artcheck=1                                                   the in-browser art check (src/dev/artCheck.js); it stops
@@ -49,6 +50,8 @@ import { createThemeManager } from './themes/themeManager.js';
 import { resolveQuality, nextQuality } from './render/quality.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
+import { createDevice } from './ui/device.js';
+import { createTouchControls } from './ui/touchControls.js';
 import { createHud, pauseItems, resultItems, formatTime } from './ui/hud.js';
 import { needsHold, holdCount, holdStep } from './ui/resumeHold.js';
 import { createCupsScreen, createDailyCard, createChallengeBanner } from './ui/metaScreens.js';
@@ -116,7 +119,12 @@ ui.appendChild(infoLine);
 
 const state = { track: null, race: null, hooks: null, recipe: null, previewTime: 0, app: 'studio', trackKey: '', standard: false, raceKind: 'studio', look: null, garageView: null, raceMeta: null, raceSpec: null, resultsData: null };
 const input = createInput(window, navigator);
-const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item) });
+// The phone (mobile plan): device.js decides which layout shows, touchControls.js feeds the same input as the keys. Made
+// before the HUD, so the menus lie on top of the controls.
+const device = createDevice({ root: ui, force: params.get('touch'), onFinger: () => input.useDevice('touch'), onPortrait: () => pause() });
+if (device.isTouchDevice) input.useDevice('touch');
+const touchControls = createTouchControls(ui, { input });
+const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item), isTouch: () => input.lastDevice === 'touch' });
 const audio = createAudio();
 // Stage 5 (prompt 7.2): Photo Mode, a freeze-frame of the race with a camera of its own. The simulation is not stepped
 // while it is open, the scene and the theme run at dt 0 and the race camera is left where it was.
@@ -156,6 +164,8 @@ function applyJetOption(key) {
 const unlockAudio = () => audio.unlock();
 window.addEventListener('keydown', unlockAudio, true);
 window.addEventListener('pointerdown', unlockAudio, true);
+// a finger is a user gesture for the browser only when it lifts, not when it lands
+for (const type of ['pointerup', 'touchend', 'click']) window.addEventListener(type, unlockAudio, true);
 if (import.meta.env.DEV) window.__slipstream = Object.assign(state, { camera, cameraRig, scene, themes, renderer, pipeline, input, hud, audio, garage, meta, photo, timeScale: 1 });
 
 /** A recipe by id: the 120 circuits, then the 30 Jet-Extreme courses (Stage 4). */
@@ -913,6 +923,8 @@ renderer.setAnimationLoop((now) => {
   if (dtReal > 0) loop.fps += (1 / Math.max(dtReal, 1e-3) - loop.fps) * 0.05;
   input.pollGamepad();
   watchPad();
+  device.setActive(input.lastDevice);
+  touchControls.frame({ visible: input.lastDevice === 'touch' && !!state.race && (state.app === 'race' || state.app === 'resuming'), race: state.race, dt: loop.dtHold });
   uiActions();
   if (state.app === 'garage') {
     const v = state.garageView;
