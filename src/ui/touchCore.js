@@ -43,8 +43,9 @@ const LEFT = Object.freeze({ main: [64, 62, 92], level: [153, 47, 52] });
 /** The buttons of a race: a jet rolls where a car brakes, and without GAS the big place revs the start until GO. */
 function rightSet({ jet = false, auto = false, rev = false, tilt = false, tiltGas = false }) {
   if (tilt) {
-    const big = jet ? (rev ? 'gas' : 'roll') : tiltGas ? 'drift' : 'gas', arc = { overdrive: RIGHT.overdrive, absorb: RIGHT.brake };
-    return big === 'gas' && !jet ? { gas: RIGHT.gas, drift: RIGHT.drift, fire: RIGHT.fire, ...arc } : { [big]: RIGHT.gas, fire: RIGHT.drift, ...arc };
+    const held = !jet && !tiltGas && !auto;                // a car whose gas is a button to hold: DRIFT sits beside it
+    const big = jet ? (rev ? 'gas' : 'roll') : held || (auto && !tiltGas && rev) ? 'gas' : 'drift', arc = { overdrive: RIGHT.overdrive, absorb: RIGHT.brake };
+    return held ? { gas: RIGHT.gas, drift: RIGHT.drift, fire: RIGHT.fire, ...arc } : { [big]: RIGHT.gas, fire: RIGHT.drift, ...arc };
   }
   if (!jet && !auto) return RIGHT;
   const { drift, brake, ...rest } = NO_GAS;

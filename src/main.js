@@ -53,6 +53,7 @@ import { createInput } from './ui/input.js';
 import { createDevice } from './ui/device.js';
 import { createTouchControls } from './ui/touchControls.js';
 import { createTilt } from './ui/tilt.js';
+import { createControlsCard } from './ui/controlsCard.js';
 import { createHud, pauseItems, resultItems, formatTime } from './ui/hud.js';
 import { needsHold, holdCount, holdStep } from './ui/resumeHold.js';
 import { createCupsScreen, createDailyCard, createChallengeBanner } from './ui/metaScreens.js';
@@ -91,18 +92,20 @@ const applyFirstPerson = () => {
   for (const name of FP_READOUTS) { if (fp && useWorld) hud.hide(name); else hud.show(name); }
 };
 
-// In the Studio the preview is centred in the space right of the 340 px panel and above the stats strip.
-const STUDIO_PANEL = 340, STUDIO_STRIP = 90;
+// In the Studio the preview is centred in the space right of the 340 px panel and above the stats strip. On a phone the
+// panel is the left half, and the strip and RACE are the lower part of the right one (mobile.css).
+const STUDIO = { panel: 340, strip: 90 }, STUDIO_PHONE = { panel: 0.5, strip: 156 };
 let offsetOn = null;
 function previewOffset(on) {
   if (on === offsetOn) return;
   offsetOn = on;
-  const w = window.innerWidth, h = window.innerHeight;
-  if (on && w > 2 * STUDIO_PANEL && h > 2 * STUDIO_STRIP) {
+  const w = window.innerWidth, h = window.innerHeight, phone = document.documentElement.classList.contains('compact');
+  const panel = phone ? STUDIO_PHONE.panel * w : STUDIO.panel, strip = phone ? STUDIO_PHONE.strip : STUDIO.strip;
+  if (on && (phone || w > 2 * panel) && h > (phone ? 1.5 : 2) * strip) {
     // the camera's image, at the window's aspect, scaled down to fit the free area and centred on it: what the whole
     // window showed now shows there (the window shows virtual pixels offset..offset + size)
-    const k = Math.min((w - STUDIO_PANEL) / w, (h - STUDIO_STRIP) / h), vw = k * w, vh = k * h;
-    camera.setViewOffset(vw, vh, vw / 2 - (w + STUDIO_PANEL) / 2, vh / 2 - (h - STUDIO_STRIP) / 2, w, h);
+    const k = Math.min((w - panel) / w, (h - strip) / h), vw = k * w, vh = k * h;
+    camera.setViewOffset(vw, vh, vw / 2 - (w + panel) / 2, vh / 2 - (h - strip) / 2, w, h);
   } else camera.clearViewOffset();
 }
 function resize() {
@@ -138,6 +141,7 @@ function setControls(change) {
   Object.assign(settings, change); saveSettings(settings);
   if (settings.controlMode === 'tilt') { controlNote = ''; tilt.start(); } else tilt.stop();
 }
+const controlsCard = createControlsCard(ui);
 const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item), isTouch: () => input.lastDevice === 'touch' });
 const audio = createAudio();
 // Stage 5 (prompt 7.2): Photo Mode, a freeze-frame of the race with a camera of its own. The simulation is not stepped
@@ -231,6 +235,7 @@ const studio = createTrackStudio(ui, {
   garage: () => openGarage(),
   onJetOptions: (key) => applyJetOption(key),
   setControls: (change) => setControls(change), controlNote: () => controlNote,
+  quality: () => pipeline.quality, nextQuality: () => input.press('qualityCycle'),
   meta: {                                             // Stage 5: credits, medals, the jet tiers, Reset progress
     credits: () => meta.getState().credits,
     medalOf: (key) => meta.medalOf(key),
@@ -645,13 +650,19 @@ function startRace(kind = state.raceKind) {
   input.clearEdges();
   state.app = 'race';
   applyFirstPerson();
+  controlsCard.close();
+  const seen = race.jetRace ? 'seenJetCard' : 'seenCarCard';
+  if (input.lastDevice === 'touch' && !settings[seen]) {      // once per vehicle: what the on-screen controls do, before the grid moves
+    state.app = 'paused'; loop.menuIndex = 0;
+    controlsCard.open(!!race.jetRace, settings, () => { settings[seen] = true; saveSettings(settings); resume(); });
+  }
 }
 
 /** Back to the Studio with the same recipe and refreshed best-lap text (04 section 4.4, "Return from a race"). */
 function toStudio() {
   state.race = null;
   audio.endRace();
-  hud.hide('race'); hud.hide('pause'); hud.hide('results');
+  hud.hide('race'); hud.hide('pause'); hud.hide('results'); controlsCard.close();
   infoLine.classList.remove('hidden');
   scene.setJetRace?.(null);
   view.corridor = null;
@@ -671,7 +682,7 @@ function pause() {
 }
 function resume() {
   if (state.app !== 'paused') return;
-  hud.hide('pause');
+  hud.hide('pause'); controlsCard.close();
   input.clearEdges();
   // hardening (prompt 9.2 a): a pause taken while racing resumes through 3, 2, 1 of real time; the grid, the race's own
   // countdown and after the finish resume at once
@@ -768,11 +779,13 @@ function menuPick(menu, item) {
     if (item === 'resume') resume();
     else if (item === 'restart') startRace();
     else if (item === 'quit') toStudio();
+    else if (item === 'photo') openPhoto();
   } else if (menu === 'results') {
     if (item === 'restart') startRace();
     else if (item === 'studio') toStudio();
     else if (item === 'next') runCupRace();
     else if (item === 'cups') { toStudio(); cupsScreen.open(); }
+    else if (item === 'photo') openPhoto();
     else if (item === 'share') openShare(state.recipe, state.raceMeta ? state.raceMeta.vehicle : vehicleFor(state.recipe));
   }
 }
@@ -838,6 +851,7 @@ function uiActions() {
     scene.setQuality?.(pipeline.profile);
     hud.toast('QUALITY: ' + level);
     if (!params.has('quality')) { settings.quality = level; saveSettings(settings); }
+    studio.refresh();                                // the phone's Quality button names it
     disposeGarageView();                             // the next open builds the view with or without the floor mirror
   }
   const garageKey = a('garage'), photoKey = a('photoMode');
@@ -878,7 +892,7 @@ function uiActions() {
     return;
   }
   a('camera'); a('ghostToggle');
-  const items = state.app === 'paused' ? pauseItems(isJetRace(), settings, input.lastDevice === 'touch').map((x) => x[1]) : resultItems(state.resultsData && state.resultsData.summary).map((x) => x[1]);
+  const items = state.app === 'paused' ? pauseItems(isJetRace(), settings, input.lastDevice === 'touch').map((x) => x[1]) : resultItems(state.resultsData && state.resultsData.summary, input.lastDevice === 'touch').map((x) => x[1]);
   const menu = state.app === 'paused' ? 'pause' : 'results';
   let moved = false;
   if (a('menuUp')) { loop.menuIndex = (loop.menuIndex + items.length - 1) % items.length; moved = true; }

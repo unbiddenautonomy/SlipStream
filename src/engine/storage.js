@@ -57,17 +57,21 @@ export const DEFAULT_SETTINGS = Object.freeze({
   mode: 'speed', laps: 3, aiCount: 7, aiSkill: 0.6, lastRecipeId: 'cyber_grid-novice-01', raceCounter: 0,
   // Stage 4: the vehicle class and the four jet settings (prompt 8.9)
   vehicle: 'car', flightAssist: true, invertPitch: false, doubleTapRoll: true, rollCamera: 'steady',
-  // the phone: what steers, and whether leaning it is a car's gas and brake
-  controlMode: 'touch', tiltGas: false,
+  // the phone: what steers, and whether leaning it is a car's gas and brake; gas held or by itself from GO, arrows for the
+  // stick, mirrored sides, the buttons' size, and whether the card that names the controls was shown for each vehicle
+  controlMode: 'touch', tiltGas: false, touchThrottle: 'hold', touchSteer: 'stick', touchSwap: false, touchScale: 1, seenCarCard: false, seenJetCard: false,
 });
 /** Settings whose value is one of a few words: anything else is the default. */
-const SETTING_WORDS = Object.freeze({ vehicle: Object.freeze(['car', 'jet']), rollCamera: Object.freeze(['steady', 'spin']), controlMode: Object.freeze(['touch', 'tilt']) });
+const SETTING_WORDS = Object.freeze({ vehicle: Object.freeze(['car', 'jet']), rollCamera: Object.freeze(['steady', 'spin']), controlMode: Object.freeze(['touch', 'tilt']), touchSteer: Object.freeze(['stick', 'arrows']), touchThrottle: Object.freeze(['hold', 'auto']) });
+/** The sizes of the on-screen buttons. */
+export const TOUCH_SCALES = Object.freeze([0.85, 1, 1.15, 1.3]);
 
 /** Settings with every missing or mistyped field at its default. */
 export function loadSettings(st = storage) {
   const s = st.get(STORAGE_KEYS.settings, null), out = { ...DEFAULT_SETTINGS };
   if (s) for (const k of Object.keys(DEFAULT_SETTINGS)) if (typeof s[k] === typeof DEFAULT_SETTINGS[k]) out[k] = s[k];
   for (const [k, words] of Object.entries(SETTING_WORDS)) if (!words.includes(out[k])) out[k] = DEFAULT_SETTINGS[k];
+  if (!TOUCH_SCALES.includes(out.touchScale)) out.touchScale = DEFAULT_SETTINGS.touchScale;
   return out;
 }
 export function saveSettings(settings, st = storage) { return st.set(STORAGE_KEYS.settings, { ...settings, v: 1 }); }

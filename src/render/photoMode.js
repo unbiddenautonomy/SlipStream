@@ -13,7 +13,8 @@
 // Keys while open (this module owns them; main.js drains its own actions as it does for the Garage):
 //   A D yaw, W S pitch (arrows too) · Q in, E out · Z X roll · [ ] FOV · H hide the panel (any key or pointer brings it
 //   back) · R reset the view · Enter save PNG · P or Escape leave. Pointer: left drag orbit, right or Shift drag pan,
-//   wheel dolly. Pad: right stick orbit, left stick pan, triggers dolly, shoulders roll, d-pad up and down FOV, Y hide
+//   wheel dolly. Touch: one finger orbits, two pan and pinch to dolly; Hide panel gives the picture the whole screen and a
+//   tap brings the panel back. Pad: right stick orbit, left stick pan, triggers dolly, shoulders roll, d-pad up and down FOV, Y hide
 //   the HUD, X reset, A save, B leave.
 import { PerspectiveCamera, Vector3 } from 'three';
 import { PHOTO, createPhotoState, photoStep, photoSet, photoPose, photoFileName } from './photoRig.js';
@@ -23,13 +24,14 @@ const HELD = {
   dolly: [['KeyE', null, 1], ['KeyQ', null, -1]], roll: [['KeyX', null, 1], ['KeyZ', null, -1]], fov: [['BracketRight', null, 1], ['BracketLeft', null, -1]],
 };
 const DEAD = 0.18;
+const TAP = 10;                              // px a finger may travel and still be a tap
 const stick = (v) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));
 const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; };
 
 export function createPhotoMode({ pipeline, canvas, parent, onLeave = () => {}, onHud = () => {}, input = null }) {
   const camera = new PerspectiveCamera(60, 1, 0.3, 6000);
   const held = new Set(), pointer = { dragX: 0, dragY: 0, panX: 0, panY: 0, wheel: 0, id: -1, pan: false, x: 0, y: 0 };
-  const pad = { prev: [] };
+  const pad = { prev: [] }, fingers = new Map();              // the fingers on the picture: pointerId -> [x, y, travelled]
   let state = null, first = null, active = false, bloomAtOpen = 0, trackId = 'track', panelHidden = false, lastFov = 0;
   const tmp = new Vector3();
 
@@ -54,8 +56,9 @@ export function createPhotoMode({ pipeline, canvas, parent, onLeave = () => {}, 
   hudBox.addEventListener('change', () => { state.hideHud = hudBox.checked; onHud(state.hideHud); });
   const buttons = el('div', 'st-row', panel);
   const b = (text, fn) => { const x = el('button', 'st-btn small', buttons, text); x.type = 'button'; x.addEventListener('click', fn); return x; };
-  b('Reset view', () => reset()); b('Save PNG', () => save()); b('Leave', () => onLeave());
+  b('Reset view', () => reset()); b('Save PNG', () => save()); b('Hide panel', () => showPanel(false)).classList.add('photo-hide'); b('Leave', () => onLeave());
   const status = el('div', 'ms-note', panel, '');
+  el('div', 'ms-note photo-touch', panel, 'Drag to orbit · two fingers to move · pinch to zoom');
   el('div', 'ms-note photo-keys', panel, 'Drag to orbit · right drag to pan · wheel to dolly · Z X roll · [ ] FOV · H hide · Enter save · P leave');
 
   function sync() {
@@ -80,20 +83,35 @@ export function createPhotoMode({ pipeline, canvas, parent, onLeave = () => {}, 
   }
   const onKeyUp = (e) => held.delete(e.code);
   const onBlur = () => held.clear();
+  const middle = () => { const [a, b] = [...fingers.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) }; };
+  function onFinger(e, phase) {
+    if (phase === 'down') { fingers.set(e.pointerId, [e.clientX, e.clientY, 0]); canvas.setPointerCapture?.(e.pointerId); return; }
+    const f = fingers.get(e.pointerId); if (!f) return;
+    if (phase === 'up') { fingers.delete(e.pointerId); if (panelHidden && f[2] < TAP) showPanel(true); return; }
+    const two = fingers.size === 2, was = two ? middle() : null, dx = e.clientX - f[0], dy = e.clientY - f[1];
+    f[0] = e.clientX; f[1] = e.clientY; f[2] += Math.hypot(dx, dy);
+    if (fingers.size === 1) { pointer.dragX -= dx; pointer.dragY += dy; }
+    else if (two) {
+      const now = middle(); pointer.panX += now.x - was.x; pointer.panY += now.y - was.y;
+      if (was.d > 0 && now.d > 0) pointer.wheel += Math.log(was.d / now.d) / PHOTO.WHEEL;      // the picture grows as the fingers part
+    }
+  }
   function onDown(e) {
     if (!active) return;
+    if (e.pointerType === 'touch') { onFinger(e, 'down'); return; }
     if (panelHidden) showPanel(true);
     pointer.id = e.pointerId; pointer.pan = e.button === 2 || e.shiftKey; pointer.x = e.clientX; pointer.y = e.clientY;
     canvas.setPointerCapture?.(e.pointerId);
   }
   function onMove(e) {
     if (!active) return;
+    if (e.pointerType === 'touch') { onFinger(e, 'move'); return; }
     if (panelHidden) showPanel(true);
     if (e.pointerId !== pointer.id) return;
     const dx = e.clientX - pointer.x, dy = e.clientY - pointer.y; pointer.x = e.clientX; pointer.y = e.clientY;
     if (pointer.pan) { pointer.panX += dx; pointer.panY += dy; } else { pointer.dragX -= dx; pointer.dragY += dy; }
   }
-  const onUp = (e) => { if (e.pointerId === pointer.id) pointer.id = -1; };
+  const onUp = (e) => { if (e.pointerType === 'touch') onFinger(e, 'up'); if (e.pointerId === pointer.id) pointer.id = -1; };
   const onWheel = (e) => { if (!active) return; e.preventDefault(); pointer.wheel += Math.max(-240, Math.min(240, e.deltaY)); };
   const onMenu = (e) => { if (active) e.preventDefault(); };
   window.addEventListener('keydown', onKeyDown); window.addEventListener('keyup', onKeyUp); window.addEventListener('blur', onBlur);
@@ -159,7 +177,7 @@ export function createPhotoMode({ pipeline, canvas, parent, onLeave = () => {}, 
       bloomAtOpen = pipeline.getBloomStrength();
       state = createPhotoState({ ...frame, bloom: frame.bloom ?? bloomAtOpen });
       camera.far = frame.far || 6000; lastFov = 0;
-      held.clear(); pointer.id = -1; pointer.dragX = pointer.dragY = pointer.panX = pointer.panY = pointer.wheel = 0; pad.prev = [];
+      held.clear(); fingers.clear(); pointer.id = -1; pointer.dragX = pointer.dragY = pointer.panX = pointer.panY = pointer.wheel = 0; pad.prev = [];
       active = true; status.textContent = ''; showPanel(true); sync(); onHud(state.hideHud); place();
     },
     close() {

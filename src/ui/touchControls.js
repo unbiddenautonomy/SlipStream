@@ -35,7 +35,9 @@ export function createTouchControls(root, { input, tilt = null, settings = {} })
     return { left: px(s.paddingLeft), right: px(s.paddingRight), top: px(s.paddingTop), bottom: px(s.paddingBottom) };
   }
   function arrange(o, keep) {
-    core.setPlan(layout({ w: window.innerWidth, h: window.innerHeight, insets: insets(), ...o }), keep);
+    const swap = settings.touchSwap === true;
+    root.classList.toggle('swap', swap);                      // the race readouts change sides with the buttons (mobile.css)
+    core.setPlan(layout({ w: window.innerWidth, h: window.innerHeight, insets: insets(), swap, scale: settings.touchScale, arrows: settings.touchSteer === 'arrows', ...o }), keep);
     for (const n of nodes.values()) n.remove();
     nodes.clear(); shown.clear();
     for (const b of core.plan.buttons) {
@@ -92,13 +94,13 @@ export function createTouchControls(root, { input, tilt = null, settings = {} })
     const tilted = !!tilt && settings.controlMode === 'tilt' && tilt.ready, tiltGas = tilted && settings.tiltGas === true && !jet;
     if (tilted && race.phase !== phaseWas && race.phase === 'countdown') tilt.setLevel();
     phaseWas = race.phase;
-    // the layout follows the race; at GO only a jet's differs, and the fingers on the rest stay down, as they do when only
+    // the layout follows the race; at GO only a jet's differs (and a car's that drives by itself), and the fingers on the rest stay down, as they do when only
     // the size changes (a browser bar that comes or goes in mid-race)
-    const kind = `${jet}|${combat}|${tilted}|${tiltGas}`, now = `${kind}|${jet && rev}`;
-    if (now !== key) { arrange({ jet, combat, rev, tilt: tilted, tiltGas }, kind === kindWas); key = now; kindWas = kind; }
+    const kind = `${jet}|${combat}|${tilted}|${tiltGas}|${settings.touchSteer}|${settings.touchThrottle}|${settings.touchSwap}|${settings.touchScale}`, auto = settings.touchThrottle === 'auto' && !jet && !tiltGas, now = `${kind}|${(jet || auto) && rev}`;
+    if (now !== key) { arrange({ jet, combat, rev, auto, tilt: tilted, tiltGas }, kind === kindWas); key = now; kindWas = kind; }
     const me = race.racers[0];
     const lean = tilted ? tilt.read({ jet, gas: tiltGas }) : null;
-    for (const name of core.tick(input.touch, { phase: race.phase, isOverdrive: !!me.isOverdrive, dt, tilt: lean })) {
+    for (const name of core.tick(input.touch, { phase: race.phase, isOverdrive: !!me.isOverdrive, auto, dt, tilt: lean })) {
       if (name === 'level') tilt.setLevel(true); else input.press(name);
     }
     draw(me, race.phase, jet);

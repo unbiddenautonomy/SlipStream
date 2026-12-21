@@ -21,6 +21,7 @@ import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
 import { JE } from '../engine/jetElements.js';
 import { medalFor } from '../meta/progression.js';
+import { controlRows, drawRows } from './controlsCard.js';
 import { renderAward, renderCupSummary, renderDailySummary, dailyBestLine, MEDAL_NAMES } from './awardView.js';
 
 const TOAST_TIME = 1.2;        // s
@@ -42,21 +43,22 @@ export function pauseItems(jet, settings = {}, touch = false) {
   // on a phone: how it steers (Touch or Tilt), and what no finger can do (the double tap of a key) is left out
   const phone = !touch ? [] : [[`Controls: ${settings.controlMode === 'tilt' ? 'TILT' : 'TOUCH'}`, 'controlMode'],
     ...(settings.controlMode === 'tilt' && !jet ? [[`Tilt gas: ${on(settings.tiltGas === true)}`, 'tiltGas']] : [])];
-  if (!jet) return touch ? [...PAUSE_ITEMS, ...phone] : PAUSE_ITEMS;
+  const photo = [['Photo', 'photo']];                     // on a phone there is no P key
+  if (!jet) return touch ? [...PAUSE_ITEMS, ...phone, ...photo] : PAUSE_ITEMS;
   const items = [...PAUSE_ITEMS, ...phone,
     [`Flight assist: ${on(settings.flightAssist !== false)} (next race)`, 'flightAssist'],
     [`Invert pitch: ${on(settings.invertPitch === true)}`, 'invertPitch'],
     [`Double-tap roll: ${on(settings.doubleTapRoll !== false)}`, 'doubleTapRoll'],
     [`Roll camera: ${settings.rollCamera === 'spin' ? 'SPIN' : 'STEADY'}`, 'rollCamera']];
-  return touch ? items.filter((x) => x[1] !== 'doubleTapRoll') : items;
+  return touch ? [...items.filter((x) => x[1] !== 'doubleTapRoll'), ...photo] : items;
 }
 
 /** The results screen's items. A cup race goes on to the next race, never restarts a booked race (Stage 5). */
 export const RESULT_ITEMS = Object.freeze([['Restart (R)', 'restart'], ['Studio (Enter)', 'studio'], ['Share', 'share']]);
-export function resultItems(summary) {
-  const cup = summary && summary.cup;
-  if (!cup) return RESULT_ITEMS;
-  return cup.done ? [['Cups (Enter)', 'cups'], ['Studio', 'studio'], ['Share', 'share']] : [['Next race (Enter)', 'next'], ['Cups', 'cups'], ['Share', 'share']];
+export function resultItems(summary, touch = false) {
+  const cup = summary && summary.cup, photo = touch ? [['Photo', 'photo']] : [];
+  if (!cup) return touch ? [...RESULT_ITEMS, ...photo] : RESULT_ITEMS;
+  return [...(cup.done ? [['Cups (Enter)', 'cups'], ['Studio', 'studio'], ['Share', 'share']] : [['Next race (Enter)', 'next'], ['Cups', 'cups'], ['Share', 'share']]), ...photo];
 }
 
 /** The jet's keys for the pause menu's controls card. */
@@ -65,14 +67,6 @@ export const JET_KEYS = Object.freeze([
   ['E', 'Overdrive (wings sweep)'], ['F / R', 'fire / absorb'], ['C', 'camera'],
 ]);
 
-/** The same card for a finger (mobile plan): the stick's second axis climbs and dives, as on a pad. */
-export const JET_TOUCH = Object.freeze([
-  ['Stick left / right', 'bank and turn'], ['Stick down / up', 'climb / dive'], ['AIR BRAKE', 'hold'], ['ROLL', 'barrel roll, the way you steer'],
-  ['OVERDRIVE', 'tap on, tap off'], ['FIRE / ABSORB', 'Combat'],
-]);
-export const JET_TILT = Object.freeze([
-  ['Turn the phone', 'bank and turn'], ['Lean back / forward', 'climb / dive'], ['LEVEL', 'the way you hold it now is level'], ...JET_TOUCH.slice(2),
-]);
 /** A menu label without its key: 'Restart (R)' -> 'Restart'. */
 export const touchLabel = (label) => label.replace(/ \((R|Enter)\)$/, '');
 
@@ -453,7 +447,7 @@ export function createHud(root, handlers = {}) {
     renderAward(resultsEl, data.summary || null, { credits: data.credits || 0, animate: data.summary !== lastSummary });
     lastSummary = data.summary || null;
     const box = el('div', 'menu-items', resultsEl);
-    resultItems(data.summary).forEach(([label, key], i) => {
+    resultItems(data.summary, isTouch()).forEach(([label, key], i) => {
       const b = el('button', `menu-item${i === (data.index || 0) ? ' hi' : ''}`, box, isTouch() ? touchLabel(label) : label);
       b.type = 'button';
       b.addEventListener('click', () => { if (handlers.onMenu) handlers.onMenu('results', key); });
@@ -465,10 +459,8 @@ export function createHud(root, handlers = {}) {
     if (name === 'race') { hud.classList.remove('hidden'); raceMedal = -1; lastLap = -1; raceBestLap = Infinity; curRace = null; ringsLapOf = -1; vortexUntil = 0; outsideSince = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
     else if (name === 'pause') {
       menu(pauseEl, 'PAUSED', pauseItems(!!data.jet, data.settings, isTouch()), data.index || 0, 'pause');
-      if (data.jet) {                                   // Stage 4: the jet's keys (or its on-screen controls)
-        const card = el('div', 'menu-keys', pauseEl);
-        for (const [k, what] of !isTouch() ? JET_KEYS : (data.settings || {}).controlMode === 'tilt' ? JET_TILT : JET_TOUCH) { const r = el('div', 'key-row', card); el('span', 'key', r, k); el('span', 'what', r, what); }
-      }
+      const rows = isTouch() ? controlRows(!!data.jet, data.settings) : data.jet ? JET_KEYS : null;     // Stage 4: the jet's keys; on a phone, the on-screen controls
+      if (rows) drawRows(el('div', 'menu-keys', pauseEl), rows);
       pauseEl.classList.remove('hidden');
     }
     else if (name === 'results') { renderResults(data); resultsEl.classList.remove('hidden'); }

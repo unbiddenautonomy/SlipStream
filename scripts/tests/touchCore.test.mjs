@@ -54,6 +54,14 @@ test('layout: the buttons of a car, a jet, a combat race and auto-accelerate', (
   for (const p of [l, m]) assert.ok(at(p, 'steerLeft').x < at(p, 'steerRight').x, 'left is left on either side');
 });
 
+test('gas by itself in Tilt mode: the big button revs until GO and is DRIFT from then on, in the same place', () => {
+  const s = SCREENS[2], before = layout({ ...s, tilt: true, auto: true, rev: true }), after = layout({ ...s, tilt: true, auto: true });
+  assert.ok(at(before, 'gas') && !at(before, 'drift')); assert.ok(at(after, 'drift') && !at(after, 'gas'));
+  assert.deepEqual({ ...at(before, 'gas'), id: 0 }, { ...at(after, 'drift'), id: 0 });
+  assert.equal(ids(layout({ ...s, tilt: true, auto: true, tiltGas: true, rev: true })), ids(layout({ ...s, tilt: true, tiltGas: true })), 'leaning is the gas: nothing to rev with a thumb');
+  assert.equal(ids(layout({ ...s, tilt: true, jet: true, auto: true })), ids(layout({ ...s, tilt: true, jet: true })));
+});
+
 test('layout in Tilt mode: no stick, the brake under the other thumb, LEVEL beside it', () => {
   const s = { ...SCREENS[2], tilt: true }, top = ['camera', 'pause', 'reset'], set = (...x) => [...x, ...top].sort().join(' ');
   assert.equal(ids(layout(s)), set('gas', 'drift', 'overdrive', 'brake', 'level'));
