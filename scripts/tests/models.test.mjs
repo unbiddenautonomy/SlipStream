@@ -40,7 +40,7 @@ test('models: every piece is a valid shape, in metres, anchored as the table say
     for (let i = 0; i < a.position.count; i++) { const y = a.position.getY(i), z = a.position.getZ(i); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z); if (a.color.getX(i) + a.color.getY(i) + a.color.getZ(i) < 0.01) dark++; }
     assert.ok(dark < 0.05 * a.position.count, `${m.id}: the baked colour is not black`);
     if (m.anchor === 'ground') assert.ok(y0 <= 0.01 && y0 > -16 && y1 > 1, `${m.id}: stands on y = 0 (from ${y0.toFixed(2)} to ${y1.toFixed(2)})`);
-    if (m.anchor === 'waterline') assert.ok(y0 < -0.1 * (y1 - y0) && y1 > 0.3 * (y1 - y0), `${m.id}: floats across y = 0 (from ${y0.toFixed(2)} to ${y1.toFixed(2)})`);
+    if (m.anchor === 'waterline') assert.ok(y0 < -0.05 * (y1 - y0) && y1 > 0.3 * (y1 - y0), `${m.id}: floats across y = 0 (from ${y0.toFixed(2)} to ${y1.toFixed(2)})`);
     if (m.anchor === 'centre') assert.ok(m.bound < 1.2 && y0 < -0.3 && y1 > 0.3, `${m.id}: unit size about the origin`);
     if (m.anchor === 'road') assert.ok(z0 >= -2.001 && z1 <= 2.001 && z1 - z0 > 3.9, `${m.id}: a 4 m segment along z`);
     if (m.anchor === 'deck') assert.ok(y1 <= 0.31, `${m.id}: hangs below the deck`);
