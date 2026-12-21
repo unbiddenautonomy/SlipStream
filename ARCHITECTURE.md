@@ -402,7 +402,7 @@ Not a stage: an audit of `main` after Stage 5 and its fixes. The package of test
 #### The resume hold
 Resuming a pause taken while racing enters the `'resuming'` app state for 1.2 s of wall-clock time (3, 2, 1 in the HUD's count). Nothing is stepped and the scene is drawn still; the pause key, a blur or a hidden tab go back to the pause menu. A pause on the grid, in the countdown or after the finish resumes at once. Leaving Photo Mode goes to the pause menu, so it resumes through the hold too.
 
-### Mobile — touch controls and phone layout
+### Mobile — touch controls, Tilt and the phone layout
 
 | File | Responsibility |
 |---|---|
@@ -412,6 +412,7 @@ Resuming a pause taken while racing enters the `'resuming'` app state for 1.2 s 
 | `src/ui/tilt.js` | The motion sensor: iOS's question, the readings, and `onFail('refused' \| 'missing')`, after which `main.js` goes back to Touch. |
 | `src/ui/device.js` | Is this a touch device, a small one, held sideways? Puts `touch` and `compact` on `<html>`, shows the "turn your phone" card, takes a phone's race to full screen and landscape where the browser can. `?touch=1` or `0` forces it. |
 | `src/ui/mobile.css` | Every phone rule, scoped to those two classes. |
+| `src/ui/controlsCard.js` | The on-screen controls in words, pure (`controlRows(jet, settings)`): the pause menu's rows on a phone, and the card shown once before the first race with each vehicle. |
 | `src/ui/input.js` | A third source next to keys and pad: `touch` (held values), `press(name)`, `releaseTouch()`, `lastDevice`, `useDevice(name)`. |
 
 - **GAS is the throttle key.** It is held in every phase, so it revs the start in the countdown. The finger that pressed it keeps the gas on while it slides onto DRIFT, OVERDRIVE, FIRE or ABSORB; only while it is on BRAKE is the gas cut. A test drives the same race by key and by GAS and compares it step for step.
@@ -420,6 +421,13 @@ Resuming a pause taken while racing enters the `'resuming'` app state for 1.2 s 
 - **Tilt mode** (`settings.controlMode: 'tilt'`, default `'touch'`; chosen in the Studio or the pause menu, on a touch device only). The phone steers against the horizon; BRAKE (a jet's AIR BRAKE) and LEVEL take the stick's place. Leaning is a jet's pitch, and a car's gas and brake with `settings.tiltGas` (default off), measured from how the phone is held when the controls appear and as the countdown begins; LEVEL takes that again, steering included. The values join the fingers' in `touchCore.tick`, so tilt reaches the engine as `input.touch` does. It needs a secure context (HTTPS or localhost).
 - **The device used last wins** (`input.lastDevice`). A bound key or any pad input hides the controls and lets go of their values; a finger brings them back.
 - **`touch`** means a finger was used last: the controls show and the race readouts move clear of the thumbs. **`compact`** means a touch device under 500 px on its short side or narrower than 900 px: the phone layout, which stays with a pad connected.
+- **The player's own layout** (Studio, Settings tab): `touchScale` (0.85, 1, 1.15, 1.3; a layout that does not fit shrinks), `touchSwap` (mirrored; `#ui` gets `swap` and the race readouts change sides), `touchSteer` (`'stick'` or `'arrows'`, cars only) and `touchThrottle` (`'hold'`, the default, or `'auto'`: the car drives by itself from GO, and the big button revs until then).
+- **One game, one DOM.** The phone layout is `mobile.css` over the desktop's nodes; no screen is built twice.
+  - *Studio:* every row carries `data-tab` and the panel `data-show`; in `compact` only the rows of the shown tab are displayed (Track, Race setup, Events, Settings). The panel is the left half, the strip and a fixed RACE button the lower right. `previewOffset` in `main.js` centres the track in what is left.
+  - *Garage:* the parts take the left 46 %. `More` (class `more` on the root) puts Reset, Test Drive and the Sandbox switch in the view switch's place; the performance panel is a seventh tab, `Stats` (class `stats`).
+  - *Cups, Daily, a received challenge, Share:* full-screen pages with a sticky header.
+  - *Photo Mode:* one finger orbits, two pan, a pinch dollies; `Hide panel` clears the picture and a tap brings the panel back. The pause menu and the results get a `Photo` item when a finger was used last, because a phone has no P key.
+- **Every control of the phone layout is at least 44 px tall**, and text fields use 16 px type (smaller makes iOS zoom the page). Checked in a browser at 640 × 312, 750 × 342 and 932 × 430, not by `npm test`.
 - **Sound** unlocks on `pointerup`, `touchend` and `click` too, because a landing finger is no user gesture, and resumes a context iOS has `interrupted`.
 
 ## 5. Extension Seams for Later Stages
@@ -490,4 +498,4 @@ Resuming a pause taken while racing enters the `'resuming'` app state for 1.2 s 
 | 5 (Stage 4) | `CONTRACT_VERSION` 4; `JET_DIMENSIONS`, `JET_CHUNK_IDS`, `AERIAL_KINDS`; `RACE_EVENTS` `barrel_roll`, `deflect`, `ring`, `boundary` (35 members, the first 31 in their order); event details `boost` `'vortex'` and `'ring'`, `wreck` `'corridor'`, `hit` and `near_miss` with an aerial kind, a negative `projectile_block` value for an aerial hazard; `InputState.roll`; `RacerState.barrelTimer`, `barrelCooldown`, `boundary` (0 for a car); `DEFAULT_JET_SPEC` and `createJetSpec`; optional `TrackRecipe.vehicle` and `RaceConfig.flightAssist`; `KEYMAP.rollLeft` / `rollRight` (`KeyZ`, `KeyX`) and `GAMEPAD_MAP.rollLeft` / `rollRight` (10, 11). |
 | 6 (Stage 5) | `CONTRACT_VERSION` 5; `RaceMeta` (`kind`, `recipe`, `vehicle`, `standard`, `autopilot`, `multiplier`, `dayKey`, `attempt`) and the optional `RaceContext.meta` and `RaceContext.race`; `ProgressionHooks.isUnlocked` kind `'jetTier'` (ids `jet-tier-0` to `jet-tier-3`); `KEYMAP.photoMode` (`KeyP`; `reservedPhotoMode` stays, deprecated). `TrackRecipe.source` `'daily'` and `'shared'` are produced for the first time; `STORAGE_KEYS.progression` is in use. |
 | — (hardening pass) | Comments only, `CONTRACT_VERSION` stays 5: `RaceMeta.dayKey` is the UTC date. Outside `contracts.js`: `TUNING.car` gains `WALL_TOUCH`, `WALL_PRESS_REF`, `WALL_REBOUND`, `WALL_REBOUND_MAX` and loses `WALL_HEADING_KEEP`; `TUNING.jet` gains `WALL_RISE`, `MOUTH_FUNNEL`, `MOUTH_LEAD`; `tk.jet.mouth`; the stored `daily.log`; `encodeShare({ compact })`; `dailyRun`'s fifth parameter. |
-| — (mobile) | No contract change, `CONTRACT_VERSION` stays 5. `createInput` gains `touch`, `press`, `releaseTouch`, `useDevice`, `lastDevice`; `createHud` takes an optional `isTouch`. Settings `controlMode` (`'touch'`) and `tiltGas` (false). |
+| — (mobile) | No contract change, `CONTRACT_VERSION` stays 5. `createInput` gains `touch`, `press`, `releaseTouch`, `useDevice`, `lastDevice`; `createHud` takes an optional `isTouch`. Settings `controlMode` (`'touch'`), `tiltGas` (false), `touchThrottle` (`'hold'`), `touchSteer` (`'stick'`), `touchSwap` (false), `touchScale` (1), `seenCarCard` and `seenJetCard` (false). `pauseItems` and `resultItems` take a `touch` flag and then end with `Photo`. |
