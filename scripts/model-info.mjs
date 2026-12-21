@@ -9,11 +9,15 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { shapeFromObject } from '../src/render/modelKit.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), DIR = path.join(ROOT, 'public/models');
-/** kind and anchor per piece name (prefix match); everything in roadkit.glb is a road piece. */
-const RULES = [['mesa', 'landform', 'ground'], ['butte', 'landform', 'ground'], ['iceberg', 'landform', 'waterline'], ['tower', 'building', 'ground'],
+/** kind and anchor per piece name (prefix match), for a file that holds one piece. */
+const RULES = [['mesa', 'landform', 'ground'], ['butte', 'landform', 'ground'], ['canyon_wall', 'landform', 'ground'], ['peak', 'landform', 'ground'], ['ridge', 'landform', 'ground'],
+  ['iceberg', 'landform', 'waterline'], ['sea_', 'landform', 'waterline'], ['ice_block', 'rock', 'waterline'], ['ice_spire', 'rock', 'ground'],
+  ['tower', 'building', 'ground'], ['arcology', 'building', 'ground'], ['tv_tower', 'building', 'ground'], ['pine', 'plant', 'ground'],
   ['quartz', 'rock', 'ground'], ['asteroid', 'rock', 'centre'], ['boulder', 'rock', 'centre']];
-const DECK = new Set(['pier_cap', 'pier_shaft', 'pier_footing', 'pylon_cap', 'pylon_shaft']);
-const LIGHT = new Set(['warn', 'glow', 'glow2']);
+/** Files that hold several pieces, one per node: the kind of their pieces, and the anchor of each (default first). */
+const KITS = { 'roadkit.glb': 'road', 'roadkit2.glb': 'road', 'obstacles.glb': 'obstacle' };
+const DECK = new Set(['pier_cap', 'pier_shaft', 'pier_footing', 'pylon_cap', 'pylon_shaft', 'arch_span']);
+const kitAnchor = (kind, id) => (kind === 'obstacle' ? 'surface' : DECK.has(id) ? 'deck' : id === 'lamp_post' ? 'roadside' : id === 'gantry_sign' ? 'span' : 'road');
 
 export async function readModels(dir = DIR) {
   const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
@@ -21,10 +25,10 @@ export async function readModels(dir = DIR) {
   for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.glb')).sort()) {
     const buf = fs.readFileSync(path.join(dir, file));
     const scene = (await loader.parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '')).scene;
-    const isKit = file === 'roadkit.glb', nodes = isKit ? scene.children.map((c) => c.name).sort() : [null];
+    const isKit = file in KITS, nodes = isKit ? scene.children.map((c) => c.name).sort() : [null];
     for (const node of nodes) {
       const id = node || file.replace(/\.glb$/, ''), rule = RULES.find((r) => id.startsWith(r[0]));
-      const kind = isKit ? 'road' : rule[1], anchor = isKit ? (DECK.has(id) ? 'deck' : 'road') : rule[2], lights = kind === 'building';
+      const kind = isKit ? KITS[file] : rule[1], anchor = isKit ? kitAnchor(kind, id) : rule[2], lights = kind === 'building';
       const obj = node ? scene.getObjectByName(node) : scene;
       const shape = shapeFromObject(obj, { anchor, surfaces: [], accent: lights ? ['warn'] : [], rim: lights ? ['glow', 'glow2'] : [] }, id);
       const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]; let tris = 0;
@@ -43,7 +47,7 @@ const r = (v) => (v >= 20 ? Math.round(v * 10) / 10 : Math.round(v * 1000) / 100
 export function tableOf(list) {
   return list.map((m) => {
     const s = `[${m.size.map(r).join(', ')}]`, surf = `[${m.surfaces.map((x) => `'${x}'`).join(', ')}]`;
-    return m.kind === 'road' ? `  ${m.id}: road('${m.node}', '${m.anchor}', ${r(m.bound)}, ${s}, ${m.tris}, ${surf}),`
+    return m.node ? `  ${m.id}: kit('${m.file}', '${m.node}', '${m.kind}', '${m.anchor}', ${r(m.bound)}, ${s}, ${m.tris}, ${surf}),`
       : `  ${m.id}: info('${m.file}', '${m.kind}', '${m.anchor}', ${r(m.bound)}, ${s}, ${m.tris}, ${surf}${m.lights ? ', LIGHTS' : ''}),`;
   }).join('\n');
 }

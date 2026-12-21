@@ -3,6 +3,8 @@
 //
 // FURNITURE                                     spacing and limits
 // furnitureSet(def) -> { rail, cap, shaft, foot } the kit pieces a theme uses under its road skin
+// FURNITURE_MODELS                               every kit piece furnitureSet can name, for modelsUsedBy (either skin can
+//                                                be chosen at any time, so all of them are fetched)
 // planRails(rings, step) -> [{ p, x, y, z, len }]     pure: one 4 m rail segment per entry, on both outer edges of open,
 //                                                railed, solid road (no halfpipe, tunnel, gap or railless stretch)
 // planPiers(track, rings, groundY, step) -> [{ p, across, top, height, width }]   pure: a pier every `step` metres of
@@ -33,6 +35,9 @@ export function furnitureSet(def) {
   if (def.roadSkin === 'neon') return { rail: 'rail_neon', cap: 'pylon_cap', shaft: 'pylon_shaft', foot: 'pier_footing' };
   return { rail: def.id === 'cyber_grid' || def.id === 'astral_vortex' ? 'rail_parapet' : 'rail_wbeam', cap: 'pier_cap', shaft: 'pier_shaft', foot: 'pier_footing' };
 }
+
+/** Every piece furnitureSet names under either skin, so the loader fetches them before the first road is furnished. */
+export const FURNITURE_MODELS = Object.freeze(['rail_wbeam', 'rail_parapet', 'rail_neon', 'pier_cap', 'pier_shaft', 'pylon_cap', 'pylon_shaft', 'pier_footing']);
 
 const OPEN = 0;
 const v3 = (a, i) => [a[i], a[i + 1], a[i + 2]];

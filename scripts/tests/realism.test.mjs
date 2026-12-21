@@ -70,7 +70,7 @@ test('road furniture: rails are 4 m orthonormal segments on open road; piers sta
   const { buildCatalog, CATALOG_MASTER_SEED } = await import('../../src/tracks/catalog.js');
   const { buildTrack } = await import('../../src/engine/trackGrammar.js');
   const { prepFrames, buildRings } = await import('../../src/render/roadProfile.js');
-  const { planRails, planPiers, furnitureSet, FURNITURE } = await import('../../src/render/roadFurniture.js');
+  const { planRails, planPiers, furnitureSet, FURNITURE, FURNITURE_MODELS } = await import('../../src/render/roadFurniture.js');
   const cat = buildCatalog(CATALOG_MASTER_SEED, {}), rec = cat.find((c) => c.id === 'solar_ruins-pro-01'), tr = buildTrack(rec);
   const rings = buildRings(tr, prepFrames(tr)), def = THEME_DEFS.solar_ruins;
   const rails = planRails(rings);
@@ -87,4 +87,8 @@ test('road furniture: rails are 4 m orthonormal segments on open road; piers sta
   for (const q of piers) assert.ok(q.height >= FURNITURE.minHeight && Math.abs(q.p[1] - q.height - gy) < 1e-6);
   assert.deepEqual(furnitureSet(skinDef(def, 'neon')), { rail: 'rail_neon', cap: 'pylon_cap', shaft: 'pylon_shaft', foot: 'pier_footing' });
   assert.equal(furnitureSet(skinDef(def, 'asphalt')).rail, 'rail_wbeam');
+  for (const id of THEME_IDS) for (const skin of ROAD_SKIN_IDS) for (const piece of Object.values(furnitureSet(skinDef(THEME_DEFS[id], skin)))) {
+    assert.ok(MODEL_INFO[piece], `${id}/${skin}: ${piece} is a modelled piece`);
+    assert.ok(FURNITURE_MODELS.includes(piece), `${id}/${skin}: ${piece} is fetched at boot`);
+  }
 });
