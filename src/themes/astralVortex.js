@@ -22,16 +22,23 @@ export default Object.freeze({
   ]),
   signColor: 0xffd166, landmarkGlow: 0x4dd6ff,
   ground: null,                                        // open space: nothing below but the nebula
-  // macro scenery (6.9): planScenery's kit. radius covers propBound(PROP_SHAPES[id]()) by at most 0.02
-  scenery: Object.freeze({ seed: 202, fill: 0.55, body: Object.freeze({ color: 0x3a2a5e, metalness: 0.3, roughness: 0.35 }),
+  // macro scenery: planScenery's kit. Modelled pieces (modelKit.js) are placed at their real size (scale ~1) on the
+  // ground ('ground') or the sea ('sea'); a built-in shape's radius covers propBound(PROP_SHAPES[id]()) by at most 0.02
+  scenery: Object.freeze({ seed: 202, fill: 0.55, cell: 180, body: Object.freeze({ color: 0x3a2a5e, metalness: 0.3, roughness: 0.35 }),
     surfaces: Object.freeze({
       crystal: Object.freeze({ kind: 'ice', style: Object.freeze({ ice: 0x6e6490, snow: 0xcfc6e8, seed: 9 }), env: 1.6 }),
       rock: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0x4c4852, dust: 0x8c8492, seed: 10 }) }),
       basalt: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0x1e1d22, dust: 0x3a3840, seed: 11 }), env: 1.4 }),
     }),
+    modelSurfaces: Object.freeze({
+      crystal: Object.freeze({ kind: 'ice', style: Object.freeze({ ice: 0xe9e2ff, snow: 0xffffff, seed: 44 }), env: 1.8, tint: 0xb89cff, tintLevel: 0.12 }),
+    }),
     props: Object.freeze([
-    Object.freeze({ id: 'crystal', weight: 3, radius: 1.61, sMin: 20, sMax: 90, yMin: -220, yMax: 200, tilt: 0.6 }),
-    Object.freeze({ id: 'orb', weight: 2, radius: 1.38, sMin: 10, sMax: 40, yMin: -200, yMax: 250, tilt: 0.5 }),
+    Object.freeze({ id: 'asteroid_a', weight: 2, sMin: 15, sMax: 90, yMin: -220, yMax: 200, tilt: 6.3 }),
+    Object.freeze({ id: 'asteroid_b', weight: 2, sMin: 15, sMax: 90, yMin: -220, yMax: 200, tilt: 6.3 }),
+    Object.freeze({ id: 'asteroid_c', weight: 2, sMin: 15, sMax: 90, yMin: -220, yMax: 200, tilt: 6.3 }),
+    Object.freeze({ id: 'quartz_a', weight: 1, sMin: 6, sMax: 20, yMin: -200, yMax: 150, tilt: 1.2 }),
+    Object.freeze({ id: 'quartz_b', weight: 1, sMin: 6, sMax: 20, yMin: -200, yMax: 150, tilt: 1.2 }),
     Object.freeze({ id: 'monolith', weight: 1, radius: 1.54, sMin: 30, sMax: 90, yMin: -150, yMax: 100, tilt: 0.3 }),
   ]) }),
 });

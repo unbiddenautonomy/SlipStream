@@ -6,6 +6,8 @@ import { THEME_PALETTES } from '../contracts.js';
 const dir = (x, y, z) => Object.freeze(new Vector3(x, y, z).normalize());
 const panel = (p) => Object.freeze({ pos: Object.freeze(p.pos), size: Object.freeze(p.size), color: p.color, power: p.power });
 
+const DROP = 260;                                   // metres from the lowest road point down to the ground (ground.js, scenery placement)
+
 /** @type {Readonly<Object>} ThemeDef */
 export default Object.freeze({
   id: 'cyber_grid', label: 'CYBER GRID', mode: 0,
@@ -22,9 +24,10 @@ export default Object.freeze({
   ]),
   signColor: 0xffd23f, landmarkGlow: 0xffb070,
   // the ground far below the road (src/render/ground.js): a night city of streets and street lights
-  ground: Object.freeze({ kind: 'city', drop: 340, base: 0x0b0d12, light: 0xffb060, light2: 0xdfe8ff }),
-  // macro scenery (6.9): planScenery's kit. radius covers propBound(PROP_SHAPES[id]()) by at most 0.02
-  scenery: Object.freeze({ seed: 101, fill: 0.60, body: Object.freeze({ color: 0x141a2a, metalness: 0.6, roughness: 0.45 }),
+  ground: Object.freeze({ kind: 'city', drop: DROP, base: 0x0b0d12, light: 0xffb060, light2: 0xdfe8ff }),
+  // macro scenery: planScenery's kit. Modelled pieces (modelKit.js) are placed at their real size (scale ~1) on the
+  // ground ('ground') or the sea ('sea'); a built-in shape's radius covers propBound(PROP_SHAPES[id]()) by at most 0.02
+  scenery: Object.freeze({ seed: 101, fill: 0.7, cell: 180, drop: DROP, body: Object.freeze({ color: 0x141a2a, metalness: 0.6, roughness: 0.45 }),
     surfaces: Object.freeze({
       facade: Object.freeze({ kind: 'facade', style: Object.freeze({ glass: 0x1b2433, frame: 0x6b7480, spandrel: 0x30343c, warm: 0xffd9a0, cool: 0xd8e6ff, lit: 0.14, seed: 5 }), emissive: 0.45 }),
       roof: Object.freeze({ kind: 'roof', style: Object.freeze({ color: 0x45484e, seed: 6 }) }),
@@ -32,7 +35,8 @@ export default Object.freeze({
       concrete: Object.freeze({ kind: 'concrete', style: Object.freeze({ color: 0x8a8a88, seed: 8 }) }),
     }),
     props: Object.freeze([
-    Object.freeze({ id: 'tower', weight: 3, radius: 2.14, sMin: 25, sMax: 70, yMin: -260, yMax: -60, glow: 0xff2a1a }),
+    Object.freeze({ id: 'tower_setback', weight: 3, sMin: 0.8, sMax: 1.4, yMin: 0, yMax: 0, place: 'ground', glow: 0xff2a1a }),
+    Object.freeze({ id: 'tower_slab', weight: 3, sMin: 0.8, sMax: 1.3, yMin: 0, yMax: 0, place: 'ground', glow: 0xff2a1a }),
     Object.freeze({ id: 'slab', weight: 2, radius: 1.84, sMin: 30, sMax: 80, yMin: -200, yMax: -40 }),
     Object.freeze({ id: 'antenna', weight: 1, radius: 3.13, sMin: 20, sMax: 50, yMin: -120, yMax: 40, glow: 0xff2a1a }),
   ]) }),

@@ -25,43 +25,83 @@ import { FRAME_COUNT } from '../contracts.js';
 import { mulberry32, hash32 } from '../engine/prng.js';
 import { GLOW, glowColor, bloomGuard } from './glow.js';
 import { SURFACE, sceneryMaps } from './sceneryTextures.js';
-import { modelShape, MODEL_SURFACES } from './modelKit.js';
+import { modelShape, MODEL_SURFACES, MODEL_INFO } from './modelKit.js';
 const N = FRAME_COUNT;
 export const SCATTER = Object.freeze({ cell: 180, margin: 900, reach: 1100, clearance: 45, frameStride: 4 });
 
 /**
- * Scenery placement. kit = { seed, fill, props: [{ id, weight, radius, sMin, sMax, yMin, yMax, tilt? }] }.
- * `rank` in [0, 1) says at which density a prop appears.
+ * The size a prop is placed with. A modelled piece (modelKit.js) gives its own, in metres: `bound` for a sphere and, for
+ * one that stands on the ground or floats at the waterline, a footprint radius and a height. A built-in shape gives the
+ * kit's `radius` (its unit bound) for the sphere and its footprint.
+ */
+export function propDims(prop) {
+  const m = MODEL_INFO[prop.id];
+  if (!m) return { R: prop.radius, foot: prop.radius, height: 2 * prop.radius };
+  return { R: m.bound, foot: 0.5 * Math.hypot(m.size[0], m.size[2]), height: m.size[1] };
+}
+const placedOnGround = (prop) => prop.place === 'ground' || prop.place === 'sea';
+
+/** The lowest road point less the kit's drop: where a kit's ground and waterline pieces stand (ground.js draws it there). */
+export function kitGroundY(track, kit) {
+  let minY = Infinity;
+  for (const f of track.frames) minY = Math.min(minY, f.position.y);
+  return minY - (kit.drop ?? 0);
+}
+
+/**
+ * Metres between a planned prop and the road at frame f, less half the road width: what the clearance rule measures.
+ * A prop on the ground is a vertical cylinder (footprint and height from its base); any other prop is a sphere.
+ */
+export function propClearance(prop, p, f) {
+  const d = propDims(prop), dx = f.position.x - p.x, dz = f.position.z - p.z;
+  if (placedOnGround(prop)) {
+    const h = Math.hypot(dx, dz) - d.foot * p.scale, v = f.position.y - (p.y + d.height * p.scale);   // v > 0: the road is above the top
+    return (h > 0 && v > 0 ? Math.hypot(h, v) : Math.max(h, v)) - 0.5 * f.width;
+  }
+  return Math.hypot(dx, f.position.y - p.y, dz) - d.R * p.scale - 0.5 * f.width;
+}
+
+/**
+ * Scenery placement. kit = { seed, fill, cell?, drop?, props: [{ id, weight, radius?, sMin, sMax, yMin, yMax, tilt?, place? }] }.
+ * place 'ground' stands the prop on the kit's ground (kitGroundY), 'sea' floats it at that level; otherwise it hangs at
+ * yMin..yMax from the nearest road point. Props keep SCATTER.clearance from the road and do not overlap each other.
+ * `rank` in [0, 1) says at which density a prop appears: the plan at density d is the plan at 1 filtered by rank < d,
+ * because every rule (clearance, overlap) is applied to the full candidate list before the rank filter.
  */
 export function planScenery(track, kit, density) {
-  const F = track.frames, S = SCATTER, rng = mulberry32(hash32(track.geometryHash >>> 0, kit.seed >>> 0, 0x5343454e));
+  const F = track.frames, S = SCATTER, cell = kit.cell ?? S.cell, rng = mulberry32(hash32(track.geometryHash >>> 0, kit.seed >>> 0, 0x5343454e));
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
   for (const f of F) { x0 = Math.min(x0, f.position.x); x1 = Math.max(x1, f.position.x); z0 = Math.min(z0, f.position.z); z1 = Math.max(z1, f.position.z); }
   x0 -= S.margin; x1 += S.margin; z0 -= S.margin; z1 += S.margin;
-  const nx = Math.ceil((x1 - x0) / S.cell), nz = Math.ceil((z1 - z0) / S.cell), out = [];
-  const wSum = kit.props.reduce((a, p) => a + p.weight, 0);
+  const nx = Math.ceil((x1 - x0) / cell), nz = Math.ceil((z1 - z0) / cell), kept = [];
+  const wSum = kit.props.reduce((a, p) => a + p.weight, 0), groundY = kitGroundY(track, kit);
   for (let cz = 0; cz < nz; cz++) for (let cx = 0; cx < nx; cx++) {
     const r1 = rng(), r2 = rng(), r3 = rng(), r4 = rng(), r5 = rng(), r6 = rng();
     const rank = r1 / kit.fill;
-    if (rank >= density) continue;
-    const px = x0 + (cx + r2) * S.cell, pz = z0 + (cz + r3) * S.cell;
+    if (rank >= 1) continue;                                                  // never shown at any density
+    const px = x0 + (cx + r2) * cell, pz = z0 + (cz + r3) * cell;
     let best = 1e18, bj = 0;
     for (let j = 0; j < N; j += S.frameStride) { const dx = F[j].position.x - px, dz = F[j].position.z - pz, d2 = dx * dx + dz * dz; if (d2 < best) { best = d2; bj = j; } }
     if (best > S.reach * S.reach) continue;
     let w = r4 * wSum, prop = kit.props[kit.props.length - 1];
     for (const p of kit.props) { w -= p.weight; if (w <= 0) { prop = p; break; } }
-    const scale = prop.sMin + (prop.sMax - prop.sMin) * r5 * r5, py = F[bj].position.y + prop.yMin + (prop.yMax - prop.yMin) * r6, R = prop.radius * scale;
+    const scale = prop.sMin + (prop.sMax - prop.sMin) * r5 * r5;
+    const py = placedOnGround(prop) ? groundY : F[bj].position.y + prop.yMin + (prop.yMax - prop.yMin) * r6;
+    const tilt = placedOnGround(prop) ? 0 : (prop.tilt || 0);
+    const p = { prop: prop.id, x: px, y: py, z: pz, scale, yaw: 2 * Math.PI * ((r5 * 7.13) % 1), tiltX: (r2 - 0.5) * tilt, tiltZ: (r3 - 0.5) * tilt, rank };
     let ok = true;
-    for (let j = 0; j < N && ok; j += S.frameStride) {
-      const f = F[j], dx = f.position.x - px, dy = f.position.y - py, dz = f.position.z - pz, lim = R + 0.5 * f.width + S.clearance;
-      if (dx * dx + dy * dy + dz * dz < lim * lim) ok = false;
+    for (let j = 0; j < N && ok; j += S.frameStride) if (propClearance(prop, p, F[j]) < S.clearance) ok = false;
+    if (!ok) continue;
+    const dims = propDims(prop), foot = (placedOnGround(prop) ? dims.foot : dims.R) * scale;
+    for (const q of kept) {                                                   // no two props inside each other
+      const flat = placedOnGround(prop) && placedOnGround(q.def), d = flat ? Math.hypot(q.p.x - px, q.p.z - pz) : Math.hypot(q.p.x - px, q.p.y - py, q.p.z - pz);
+      if (d < 0.85 * (foot + q.foot)) { ok = false; break; }
     }
     if (!ok) continue;
-    out.push({ prop: prop.id, x: px, y: py, z: pz, scale, yaw: 2 * Math.PI * ((r5 * 7.13) % 1), tiltX: (r2 - 0.5) * (prop.tilt || 0), tiltZ: (r3 - 0.5) * (prop.tilt || 0), rank });
+    kept.push({ p, def: prop, foot });
   }
-  return out;
+  return kept.filter((k) => k.p.rank < density).map((k) => k.p);
 }
-
 
 // ---- geometry helpers. Every part is non-indexed with position, normal and uv, so parts merge freely.
 const at = (g, x, y, z) => g.translate(x, y, z);
@@ -272,13 +312,15 @@ const ROAD_GAP = 20;                                  // metres kept between a s
  * One material per surface: the surface's maps laid out in metres. The scenery shader multiplies every map's UV by the
  * instance's scale over the tile size, and the bloom guard keeps lit (non-emissive) light under the bloom threshold.
  */
-function surfaceMaterial(spec, vertexColors = false) {
+export function surfaceMaterial(spec, vertexColors = false) {
   const maps = sceneryMaps(spec.kind, spec.style), lit = (spec.emissive || 0) > 0;
   const m = new MeshStandardMaterial({
     color: 0xffffff, map: maps.map, normalMap: maps.normalMap, roughnessMap: maps.orm, metalnessMap: maps.orm, roughness: 1, metalness: 1,
     emissive: lit ? 0xffffff : 0x000000, emissiveMap: lit ? maps.emissiveMap : null, emissiveIntensity: spec.emissive || 0,
     envMapIntensity: spec.env ?? 1, vertexColors,
   });
+  if (spec.tint && !lit) { m.emissive.set(spec.tint); m.emissiveIntensity = spec.tintLevel ?? 0.1; }   // a faint inner light (quartz)
+  if (vertexColors) m.normalScale.set(0.45, 0.45);   // a modelled piece has its own relief: the map only adds grain
   bloomGuard(m);
   const guard = m.onBeforeCompile, tile = SURFACE[spec.kind].tile;
   m.onBeforeCompile = (shader, renderer) => {
@@ -333,7 +375,11 @@ export function createScenery({ track, kit, density, groundY = null }) {
   const mats = new Map(), owned = [], sets = [];      // sets: { ranks, meshes, tris } per prop
   const matOf = (key, vc = false) => {                // vc: the geometry carries baked colour (a modelled piece)
     const id = vc ? key + '|vc' : key;
-    if (!mats.has(id)) { const spec = kit.surfaces[key] ?? MODEL_SURFACES[key] ?? MODEL_SURFACES.concrete; const m = surfaceMaterial(spec, vc); mats.set(id, m); owned.push(m); }
+    if (!mats.has(id)) {
+      // a modelled piece carries its colour per vertex: the kit's modelSurfaces, else the kit's near-white defaults
+      const spec = vc ? (kit.modelSurfaces?.[key] ?? MODEL_SURFACES[key] ?? kit.surfaces[key] ?? MODEL_SURFACES.concrete) : (kit.surfaces[key] ?? MODEL_SURFACES[key] ?? MODEL_SURFACES.concrete);
+      const m = surfaceMaterial(spec, vc); mats.set(id, m); owned.push(m);
+    }
     return mats.get(id);
   };
   const e = new Euler(), qn = new Quaternion(), pv = new Vector3(), sv = new Vector3(), m = new Matrix4(), zero = new Matrix4().makeScale(0, 0, 0), tint = new Color();

@@ -1,10 +1,12 @@
 // src/themes/solarRuins.js — the SOLAR RUINS theme table (Stage 2, 6.10). Port of reference/web/themes.js, value for value.
-// Mode 2: a huge banded sun low on the horizon, dust haze, sparse stars, a cloud floor below.
+// Mode 2: a low sun through dust, sparse stars; a red-rock desert with mesas and buttes below the road.
 import { Vector3 } from 'three';
 import { THEME_PALETTES } from '../contracts.js';
 
 const dir = (x, y, z) => Object.freeze(new Vector3(x, y, z).normalize());
 const panel = (p) => Object.freeze({ pos: Object.freeze(p.pos), size: Object.freeze(p.size), color: p.color, power: p.power });
+
+const DROP = 160;                                   // metres from the lowest road point down to the ground (ground.js, scenery placement)
 
 /** @type {Readonly<Object>} ThemeDef */
 export default Object.freeze({
@@ -22,16 +24,20 @@ export default Object.freeze({
   ]),
   signColor: 0x7de3ff, landmarkGlow: 0xff5e3a,
   // the ground far below the road (src/render/ground.js): a red-rock desert floor
-  ground: Object.freeze({ kind: 'desert', drop: 280, base: 0xa85a34, light: 0xd89a68, light2: 0x6e3820 }),
-  // macro scenery (6.9): planScenery's kit. radius covers propBound(PROP_SHAPES[id]()) by at most 0.02
-  scenery: Object.freeze({ seed: 303, fill: 0.60, body: Object.freeze({ color: 0x6b5238, metalness: 0.0, roughness: 0.9 }),
+  ground: Object.freeze({ kind: 'desert', drop: DROP, base: 0xa85a34, light: 0xd89a68, light2: 0x6e3820 }),
+  // macro scenery: planScenery's kit. Modelled pieces (modelKit.js) are placed at their real size (scale ~1) on the
+  // ground ('ground') or the sea ('sea'); a built-in shape's radius covers propBound(PROP_SHAPES[id]()) by at most 0.02
+  scenery: Object.freeze({ seed: 303, fill: 0.6, cell: 260, drop: DROP, body: Object.freeze({ color: 0x6b5238, metalness: 0.0, roughness: 0.9 }),
     surfaces: Object.freeze({
       stone: Object.freeze({ kind: 'stone', style: Object.freeze({ color: 0xc89a6e, seed: 12 }) }),
       strata: Object.freeze({ kind: 'strata', style: Object.freeze({ color: 0xa4502e, band: 0xd09468, seed: 14 }) }),
     }),
     props: Object.freeze([
-    Object.freeze({ id: 'column', weight: 3, radius: 2.98, sMin: 14, sMax: 40, yMin: -200, yMax: -20 }),
-    Object.freeze({ id: 'arch', weight: 2, radius: 3.07, sMin: 12, sMax: 35, yMin: -160, yMax: -10 }),
-    Object.freeze({ id: 'mesa', weight: 2, radius: 1.84, sMin: 60, sMax: 170, yMin: -300, yMax: -150 }),
+    Object.freeze({ id: 'mesa_a', weight: 2, sMin: 1.0, sMax: 2.2, yMin: 0, yMax: 0, place: 'ground' }),
+    Object.freeze({ id: 'mesa_b', weight: 2, sMin: 1.0, sMax: 2.0, yMin: 0, yMax: 0, place: 'ground' }),
+    Object.freeze({ id: 'butte_a', weight: 2, sMin: 0.8, sMax: 1.8, yMin: 0, yMax: 0, place: 'ground' }),
+    Object.freeze({ id: 'boulder_b', weight: 1, sMin: 8, sMax: 25, yMin: 0, yMax: 0, place: 'ground' }),
+    Object.freeze({ id: 'column', weight: 1, radius: 2.98, sMin: 14, sMax: 40, yMin: -140, yMax: -20 }),
+    Object.freeze({ id: 'arch', weight: 1, radius: 3.07, sMin: 12, sMax: 35, yMin: -140, yMax: -10 }),
   ]) }),
 });

@@ -7,6 +7,7 @@ import { ROAD_SKIN_IDS, DEFAULT_ROAD_SKIN, resolveRoadSkin, skinDef, asphaltDeck
 import { groundHeight, GROUND } from '../../src/render/ground.js';
 import { PROP_SHAPES, PROP_FIT, propBound } from '../../src/render/scenery.js';
 import { SURFACE, SURFACE_LAYERS } from '../../src/render/sceneryTextures.js';
+import { MODEL_INFO } from '../../src/render/modelKit.js';
 
 test('road skins: asphalt by default, unknown values fall back to it', () => {
   assert.deepEqual([...ROAD_SKIN_IDS], ['asphalt', 'neon']);
@@ -51,6 +52,7 @@ test('ground: every theme but open space has one, below the lowest road point by
 test('scenery: each shape is fitted to its planner radius, and every surface it uses is in its kit', () => {
   for (const def of Object.values(THEME_DEFS)) {
     for (const p of def.scenery.props) {
+      if (MODEL_INFO[p.id]) continue;                   // modelled pieces: models.test.mjs
       const shape = PROP_SHAPES[p.id]();
       assert.ok(Math.abs(propBound(shape) - PROP_FIT[p.id]) < 1e-4, `${p.id} fitted`);
       assert.equal(shape.surfaces.length, Math.max(1, shape.body.groups.length), `${p.id}: one group per surface`);
@@ -62,4 +64,27 @@ test('scenery: each shape is fitted to its planner radius, and every surface it 
       shape.body.dispose(); if (shape.accent) shape.accent.dispose();
     }
   }
+});
+
+test('road furniture: rails are 4 m orthonormal segments on open road; piers stand on the ground and miss other road', async () => {
+  const { buildCatalog, CATALOG_MASTER_SEED } = await import('../../src/tracks/catalog.js');
+  const { buildTrack } = await import('../../src/engine/trackGrammar.js');
+  const { prepFrames, buildRings } = await import('../../src/render/roadProfile.js');
+  const { planRails, planPiers, furnitureSet, FURNITURE } = await import('../../src/render/roadFurniture.js');
+  const cat = buildCatalog(CATALOG_MASTER_SEED, {}), rec = cat.find((c) => c.id === 'solar_ruins-pro-01'), tr = buildTrack(rec);
+  const rings = buildRings(tr, prepFrames(tr)), def = THEME_DEFS.solar_ruins;
+  const rails = planRails(rings);
+  assert.ok(rails.length > 200, `rails placed (${rails.length})`);
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  for (const s of rails) {
+    assert.ok(s.len > 0.4 * FURNITURE.railStep && s.len < 1.05 * FURNITURE.railStep, `segment length ${s.len}`);
+    for (const v of [s.x, s.y, s.z]) assert.ok(Math.abs(dot(v, v) - 1) < 1e-6);
+    assert.ok(Math.abs(dot(s.x, s.y)) < 1e-6 && Math.abs(dot(s.y, s.z)) < 1e-6 && Math.abs(dot(s.x, s.z)) < 1e-6);
+  }
+  assert.deepEqual(planPiers(tr, rings, null), [], 'no ground, no piers');
+  const gy = groundHeight(tr, def.ground), piers = planPiers(tr, rings, gy);
+  assert.ok(piers.length > 10, `piers placed (${piers.length})`);
+  for (const q of piers) assert.ok(q.height >= FURNITURE.minHeight && Math.abs(q.p[1] - q.height - gy) < 1e-6);
+  assert.deepEqual(furnitureSet(skinDef(def, 'neon')), { rail: 'rail_neon', cap: 'pylon_cap', shaft: 'pylon_shaft', foot: 'pier_footing' });
+  assert.equal(furnitureSet(skinDef(def, 'asphalt')).rail, 'rail_wbeam');
 });

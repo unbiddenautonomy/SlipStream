@@ -29,6 +29,8 @@ import { createCockpitVisor, CAR_VISOR, JET_VISOR } from './cockpitVisor.js';
 import { createPitchLadder } from './jetLadder.js';
 import { createTipRibbons } from './jetTips.js';
 import { pickTarget } from './targeting.js';
+import { createRoadFurniture } from './roadFurniture.js';
+import { groundHeight } from './ground.js';
 
 const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
 const CLOCK_WRAP = 3600;                              // s: the render clock keeps shader time precise in a long session
@@ -52,7 +54,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
   const ladder = createPitchLadder({ camera });          // Stage 4: the jet canopy's pitch ladder, created once
   const target = { id: -1, distance: 0, kind: 0 };
 
-  let track = null, hooks = null, prep = null, rings = null, road = null, obstacles = null, signs = null, landmarks = null, ships = null, trails = null, vfx = null;
+  let track = null, hooks = null, prep = null, rings = null, road = null, furniture = null, obstacles = null, signs = null, landmarks = null, ships = null, trails = null, vfx = null;
   let jetSkins = null, jetData = null, jetHidden = null;   // Stage 4: the jet race's skins, plan and hidden scenery
   let tips = null;                                    // Stage 4: wingtip vapour, in a jet race instead of the car trails
   let theme = null;                                   // the theme hooks whose environment stands (main swaps hooks.theme before setLook)
@@ -70,6 +72,13 @@ export function createWorldScene({ pipeline, themes, camera }) {
     track, scene, quality: profile.id, density: profile.density, pipeline, lights: { hemi, sun },
     road: road ? { group: road.group, deck: road.materials.deck, trim: road.materials.trim } : undefined,
   });
+
+  /** Guardrails and piers from the modelled kit, for the look's road skin (roadFurniture.js); rebuilt on every look. */
+  function buildFurniture(def) {
+    if (furniture) furniture.dispose();
+    furniture = createRoadFurniture({ track, rings, def, groundY: def.ground ? groundHeight(track, def.ground) : null });
+    scene.add(furniture.group);
+  }
 
   function clearOverrides() {
     for (const o of overrides) o.removeFromParent();
@@ -115,7 +124,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
   function applyJetHide() {
     restoreHidden(jetHidden); jetHidden = null;
     if (!jetData || !track) return;
-    jetHidden = hideInCorridor(meshesOf(landmarks && landmarks.group, signs && signs.group, scene.getObjectByName('scenery')), track, jetData.corridor);
+    jetHidden = hideInCorridor(meshesOf(landmarks && landmarks.group, signs && signs.group, scene.getObjectByName('scenery'), furniture && furniture.group), track, jetData.corridor);
   }
 
   function clearTrack() {
@@ -131,6 +140,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     visor.setLayout(CAR_VISOR);
     if (ships) { ships.dispose(); ships = null; }
     if (road) { road.dispose(); road = null; }
+    if (furniture) { furniture.dispose(); furniture = null; }
     if (theme) theme.dispose();
     track = null; hooks = null; theme = null; prep = null; rings = null;
   }
@@ -143,6 +153,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     rings = buildRings(track, prep);
     road = createRoad({ track, prep, rings, def, assets });
     scene.add(road.group);
+    buildFurniture(def);
     signs = createTrackSigns({ track, def });
     scene.add(signs.group);
     obstacleDefs = track.obstacles;
@@ -185,6 +196,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     hooks = stageHooks; theme = hooks.theme;
     const def = themes.get(theme.id), assets = themes.assets(def.id);
     road.setLook(def, assets);
+    buildFurniture(def);
     obstacles.setLook(def);
     signs.setLook(def);
     landmarks.setLook(def);

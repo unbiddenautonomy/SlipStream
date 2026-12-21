@@ -74,7 +74,7 @@ const FRAG = /* glsl */`
   // the sea: dark water with pack ice; the water mirrors the horizon haze at grazing angles
   vec3 sea(vec2 p, vec3 view, out float water) {
     float floes = fbm(p / 150.0), crack = fbm(p / 30.0);
-    float ice = smoothstep(0.60, 0.62, floes + 0.10 * (crack - 0.5)) * smoothstep(0.35, 0.6, fbm(p / 1500.0 + 4.0));
+    float ice = smoothstep(0.66, 0.68, floes + 0.10 * (crack - 0.5)) * smoothstep(0.45, 0.7, fbm(p / 1500.0 + 4.0));   // sparse floes: the icebergs carry the scene
     water = 1.0 - ice;
     vec3 iceCol = mix(uLight2, uLight, 0.35 + 0.35 * vnoise(p / 18.0)) * 0.75;
     float fres = pow(1.0 - max(dot(-view, vec3(0.0, 1.0, 0.0)), 0.0), 5.0);

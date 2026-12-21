@@ -52,7 +52,7 @@ test('models: every piece is a valid shape, in metres, anchored as the table say
 
 test('models: the scenery builds without the pieces, then with them', () => {
   const cat = buildCatalog(CATALOG_MASTER_SEED, {}), rec = cat.find((c) => c.themeId === 'solar_ruins'), track = buildTrack(rec), def = THEME_DEFS.solar_ruins;
-  const kit = { ...def.scenery, props: [...def.scenery.props, { id: 'mesa_a', weight: 3, radius: MODEL_INFO.mesa_a.bound, sMin: 0.6, sMax: 1.2, yMin: -300, yMax: -200 }, { id: 'boulder_b', weight: 2, radius: MODEL_INFO.boulder_b.bound, sMin: 10, sMax: 30, yMin: -200, yMax: -100 }] };
+  const kit = def.scenery;                             // the desert kit lists mesa_a and boulder_b among its pieces
   disposeModels();
   assert.equal(modelShape('mesa_a'), null, 'nothing is loaded');
   const bare = createScenery({ track, kit, density: 1, groundY: -400 });

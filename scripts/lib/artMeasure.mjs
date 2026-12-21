@@ -6,7 +6,7 @@ import { obstacleParts, obstaclePaint, ROLE, FLAG, STRIDE, MAX_PARTS, PARTS_PER_
 import * as RP from '../../src/render/roadProfile.js';
 import { planLandmarks, BEACONS, beaconReach, createLandmarks } from '../../src/render/anchors.js';
 import { planSigns, createTrackSigns } from '../../src/render/trackSigns.js';
-import { planScenery, createScenery } from '../../src/render/scenery.js';
+import { planScenery, createScenery, propClearance } from '../../src/render/scenery.js';
 import { meshesOf, countIntrusions, hideInCorridor } from '../../src/render/jetCorridor.js';
 
 export const POSES_PER_OBSTACLE = 96;
@@ -139,9 +139,9 @@ export function measureScenery(id, tr, kit, acc) {
   acc.props.max = Math.max(acc.props.max, n); acc.props.min = Math.min(acc.props.min, n); acc.props.sum += n;
   const F = tr.frames;
   for (const p of all[2]) {
-    const R = kit.props.find((k) => k.id === p.prop).radius * p.scale;
+    const def = kit.props.find((k) => k.id === p.prop);
     for (let j = 0; j < F.length; j++) {
-      const f = F[j], d = Math.hypot(f.position.x - p.x, f.position.y - p.y, f.position.z - p.z) - R - 0.5 * f.width;
+      const d = propClearance(def, p, F[j]);
       if (d < acc.propGap) acc.propGap = d;
     }
   }
