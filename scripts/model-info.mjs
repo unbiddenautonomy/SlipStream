@@ -11,7 +11,7 @@ import { shapeFromObject } from '../src/render/modelKit.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), DIR = path.join(ROOT, 'public/models');
 /** kind and anchor per piece name (prefix match), for a file that holds one piece. */
 const RULES = [['mesa', 'landform', 'ground'], ['butte', 'landform', 'ground'], ['canyon_wall', 'landform', 'ground'], ['peak', 'landform', 'ground'], ['ridge', 'landform', 'ground'],
-  ['iceberg', 'landform', 'waterline'], ['sea_', 'landform', 'waterline'], ['ice_block', 'rock', 'waterline'], ['ice_spire', 'rock', 'ground'],
+  ['iceberg', 'landform', 'waterline'], ['sea_', 'landform', 'waterline'], ['headland', 'landform', 'waterline'], ['ice_block', 'rock', 'waterline'], ['ice_spire', 'rock', 'ground'],
   ['tower', 'building', 'ground'], ['arcology', 'building', 'ground'], ['tv_tower', 'building', 'ground'], ['pine', 'plant', 'ground'],
   ['quartz', 'rock', 'ground'], ['asteroid', 'rock', 'centre'], ['boulder', 'rock', 'centre']];
 /** Files that hold several pieces, one per node: the kind of their pieces, and the anchor of each (default first). */
