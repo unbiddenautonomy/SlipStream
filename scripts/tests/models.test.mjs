@@ -74,14 +74,16 @@ function patched(mat) {
 }
 
 test('models: materials of the baked pieces, the lit trim and the tower walls', () => {
+  const whole = /outgoingLight \*= min\( 1\.0, uBloomGuard/;
   const b = bakedMaterial({ map: null, normalMap: null, orm: null, emissiveMap: null }, MODEL_SURFACES.baked);
-  assert.ok(patched(b).uniforms.uFill && !b.userData.glow, 'a baked piece is lit by a fill light and is no emitter'); b.dispose();
+  assert.ok(patched(b).uniforms.uFill && !b.userData.glow, 'a baked piece is lit by a fill light and is no emitter'); assert.match(patched(b).fragmentShader, whole, 'its own light and the lit light together stay under the bloom threshold'); b.dispose();
   const g = glowMaterial(1.2); assert.ok(g.userData.glow && g.vertexColors && !g.depthWrite, 'lit trim is an emitter');
   assert.match(patched(g).fragmentShader, /fogColor \* fogFactor/, 'fog dims light, it does not tint it'); g.dispose();
   const keys = new Set();
   for (const k of ['curtain', 'slit', 'fin', 'concrete']) {
     const m = surfaceMaterial(MODEL_SURFACES[k], true), s = patched(m), f = s.fragmentShader, wall = !!MODEL_SURFACES[k].windows; keys.add(m.customProgramCacheKey());
     assert.equal(!!s.uniforms.uOffice, wall, `${k}: offices are lit on window walls only`); assert.equal(!!s.uniforms.uCitySky, k !== 'concrete', `${k}: city light`);
+    assert.equal(whole.test(f), k !== 'concrete', `${k}: a wall that gives off light stays under the bloom threshold`);
     if (wall) assert.ok(f.indexOf('uOfficeLit *') < f.indexOf('uCitySky + uCityStreet *'), `${k}: the city's light is added after the windows are switched`);
     m.dispose();
   }

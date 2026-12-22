@@ -28,7 +28,7 @@ import { mulberry32, hash32 } from '../engine/prng.js';
 import { GLOW, RENDER_ORDER, glowColor, bloomGuard } from './glow.js';
 import { SURFACE, sceneryMaps } from './sceneryTextures.js';
 import { modelShape, MODEL_SURFACES, MODEL_INFO } from './modelKit.js';
-import { bakedMaterial, glowMaterial, officeLights, cityGlow } from './modelMaterials.js';
+import { bakedMaterial, glowMaterial, officeLights, cityGlow, keepUnderBloom } from './modelMaterials.js';
 const N = FRAME_COUNT;
 export const SCATTER = Object.freeze({ cell: 180, margin: 900, reach: 1100, clearance: 45, frameStride: 4 });
 
@@ -367,6 +367,7 @@ export function surfaceMaterial(spec, vertexColors = false) {
       #ifdef USE_EMISSIVEMAP
         vEmissiveMapUv *= sceneryUv;
       #endif`);
+    if (spec.glow || spec.windows) keepUnderBloom(shader);
     if (spec.glow) cityGlow(shader, spec.glow);
     if (spec.windows) officeLights(shader, spec.windows);
   };

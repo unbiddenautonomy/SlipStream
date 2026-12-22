@@ -14,13 +14,21 @@
 //   glow = { sky: [hex, level], street: [hex, level, reach] }: an even light from the haze, and light from the streets that
 //   fades with the height above the piece's foot (reach in metres). Patch it before officeLights, so it is added after it.
 //
-// Emissive light of a baked piece stays under the bloom threshold (it is not an emitter for the art check); what should
-// bloom is separate geometry on glowMaterial, which carries userData.glow.
+// keepUnderBloom(shader)                             a surface that is lit and gives off light: the sum stays under the bloom threshold.
+//
+// A baked piece and a wall with lit offices are no emitters for the art check, so neither may bloom; what should bloom is
+// separate geometry on glowMaterial, which carries userData.glow.
 import { AdditiveBlending, Color, MeshBasicMaterial, MeshStandardMaterial } from 'three';
 import { bloomGuard } from './glow.js';
 
 /** Largest luminance a baked piece may give off by itself: below the bloom threshold, like BLOOM_GUARD_CAP. */
 export const SELF_LIGHT_CAP = 0.78;
+
+const SUM_FROM = 'vec3 outgoingLight = litOnly + totalEmissiveRadiance;';   // the line bloomGuard writes; patch after it
+export function keepUnderBloom(shader) {
+  if (!shader.fragmentShader.includes(SUM_FROM)) throw new Error('keepUnderBloom: apply bloomGuard first');
+  shader.fragmentShader = shader.fragmentShader.replace(SUM_FROM, `${SUM_FROM}\n\toutgoingLight *= min( 1.0, uBloomGuard / max( luminance( outgoingLight ), 1e-5 ) );`);
+}
 
 export function bakedMaterial(maps, spec = {}) {
   const [fillHex, fillLevel] = spec.fill || [0xffffff, 0], [edgeHex, edgeLevel] = spec.edge || [0xffffff, 0];
@@ -31,7 +39,7 @@ export function bakedMaterial(maps, spec = {}) {
   bloomGuard(m);
   const guard = m.onBeforeCompile;
   m.onBeforeCompile = (shader, renderer) => {
-    guard(shader, renderer);
+    guard(shader, renderer); keepUnderBloom(shader);
     shader.uniforms.uFill = { value: new Color(fillHex).multiplyScalar(fillLevel) };
     shader.uniforms.uEdge = { value: new Color(edgeHex).multiplyScalar(edgeLevel) };
     shader.uniforms.uSelfCap = { value: SELF_LIGHT_CAP };
