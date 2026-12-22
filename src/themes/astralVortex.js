@@ -30,15 +30,14 @@ export default Object.freeze({
       rock: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0x4c4852, dust: 0x8c8492, seed: 10 }) }),
       basalt: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0x1e1d22, dust: 0x3a3840, seed: 11 }), env: 1.4 }),
     }),
-    modelSurfaces: Object.freeze({
-      crystal: Object.freeze({ kind: 'ice', style: Object.freeze({ ice: 0xe9e2ff, snow: 0xffffff, seed: 44 }), env: 1.8, tint: 0xb89cff, tintLevel: 0.12 }),
-    }),
     props: Object.freeze([
-    Object.freeze({ id: 'asteroid_a', weight: 2, sMin: 15, sMax: 90, yMin: -220, yMax: 200, tilt: 6.3 }),
-    Object.freeze({ id: 'asteroid_b', weight: 2, sMin: 15, sMax: 90, yMin: -220, yMax: 200, tilt: 6.3 }),
-    Object.freeze({ id: 'asteroid_c', weight: 2, sMin: 15, sMax: 90, yMin: -220, yMax: 200, tilt: 6.3 }),
-    Object.freeze({ id: 'quartz_a', weight: 1, sMin: 6, sMax: 20, yMin: -200, yMax: 150, tilt: 1.2 }),
-    Object.freeze({ id: 'quartz_b', weight: 1, sMin: 6, sMax: 20, yMin: -200, yMax: 150, tilt: 1.2 }),
+    Object.freeze({ id: 'asteroid_a', weight: 1, sMin: 15, sMax: 90, yMin: -220, yMax: 200, tilt: 6.3 }),
+    Object.freeze({ id: 'asteroid_b', weight: 1, sMin: 15, sMax: 90, yMin: -220, yMax: 200, tilt: 6.3 }),
+    Object.freeze({ id: 'asteroid_c', weight: 1, sMin: 15, sMax: 90, yMin: -220, yMax: 200, tilt: 6.3 }),
+    Object.freeze({ id: 'asteroid_d', weight: 3, sMin: 15, sMax: 90, yMin: -220, yMax: 200, tilt: 6.3 }),   // plain rock, the most common
+    Object.freeze({ id: 'quartz_a', weight: 1, sMin: 12, sMax: 30, yMin: -120, yMax: 90, tilt: 0.5 }),
+    Object.freeze({ id: 'quartz_b', weight: 1, sMin: 10, sMax: 30, yMin: -160, yMax: 120, tilt: 0.8 }),
+    Object.freeze({ id: 'quartz_c', weight: 1, sMin: 10, sMax: 28, yMin: -160, yMax: 120, tilt: 0.8 }),
     Object.freeze({ id: 'monolith', weight: 1, radius: 1.54, sMin: 30, sMax: 90, yMin: -150, yMax: 100, tilt: 0.3 }),
   ]) }),
 });
