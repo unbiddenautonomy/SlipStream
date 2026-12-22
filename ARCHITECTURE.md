@@ -72,6 +72,7 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 | `src/engine/obstacles.js` | Obstacle planner, fairness validator, time-dependent blocked intervals, hit and near-miss tests, `obstacleHash`, `padHash`, and the race-time rows: `prepRows(track, minSpacing)` and `activeObstacles` thin the canonical rows for the race's design speed, `nextRowAfter` and `rowAfter` track the next row by index. |
 | `src/engine/carPhysics.js` | Car solver in `(t, x, y)`: grip model, drift, rails, jumps, crest hops, landing. No barrel rolls. Also the per-track physics data (`prepTrack`) and `giveBoost`. |
 | `src/engine/flowEnergy.js` | Start launch, timed boosts, slipstream, Flow, Capacitor, Overdrive, Limp Mode, pads. `pre` computes the modifiers the solver reads; `post` applies what the step earned. |
+| `src/engine/impact.js` | What a landed obstacle hit does to a car (pure, car only): how squarely and to which side (`impactGeometry`), the kept speed, the shove, the fishtail spring, the nose dive, the hop, the damage share. Constants in `TUNING.impact`. |
 | `src/engine/combat.js` | Weapons, projectiles, mines, shield, Absorb, hit application (`applyHeavyHit`, also used for obstacle hits). Bolts and seekers are stopped by active obstacle rows (`projectile_block`). |
 | `src/engine/race.js` | Race director: phases, grid, countdown, step order, laps, ranking, bumps, drone-tether respawn, events, the solver registry. Owns `race.aux`, the engine-private per-racer state that never leaves `src/engine/` (`RacerState` stays public and plain), and the per-race obstacle set (`race.designSpeed`, `race.obstacles`). |
 | `src/engine/ai.js` | Seven rivals producing `InputState` for the same solver: a pure driving controller (`prepAi`, `aiDrive`) and a game layer around it (`create`, `drive`). Also drives the player's car on autopilot and after its finish. |
@@ -121,7 +122,7 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 | `engine/race.js` | `createRace(track, config, { playerAutopilot, ghost }) → race`. `race.step(playerInput)`, `race.drainEvents(cb)`, `race.registerSolver(solver)`, `race.wreck`, `race.threatDistance(id)`; read-only fields `racers`, `phase`, `time`, `stepIndex`, `obstacles`, `designSpeed`, `projectiles`, `ghost`, `results`, `config`, `track`. `race.aux` and `race.env` are engine-private. |
 | `engine/ai.js` | `prepAi(tk, pace, spec, branchPref, lineBias, speedScale)` and `aiDrive(state, aux, tk, time, cfg, out)` (the driving controller), `create(race)` and `drive(race, id, out)` (the game layer). |
 | `engine/lapSim.js` | `runLap(track, { pace, drift, avoid, crestHops, speedScale })`: one AI car, one timed lap, with its statistics |
-| `engine/combat.js` | `applyHeavyHit(race, racer, kind, attackerId)`, `createCombat`, `grant`, `fire(race, racer)`, `step`, `threatDistance`, `rowBlocker` |
+| `engine/combat.js` | `applyHeavyHit(race, racer, kind, attackerId, keep, square)` → `HEAVY` code, `createCombat`, `grant`, `fire(race, racer)`, `step`, `threatDistance`, `rowBlocker` |
 | `engine/carPhysics.js` | `carSolver` (`{ type: 'car', step }`), `prepTrack`, `giveBoost`, `sample`, `frameIdx` |
 | `engine/obstacles.js` | `planObstacles`, `validateFairness`, `blockedIntervals`, `prepRows`, `activeObstacles`, `nextRowAfter`, `rowAfter`, `obstacleHash`, `padHash` |
 | `engine/ghost.js` | `createGhost(record)`, `ghostStep(race)`, `loadGhost(storage, key)`, `storeGhostLap(storage, key, lap)`, `touchGhostIndex`, `encodeSamples`, `decodeSamples` |
@@ -349,7 +350,7 @@ main.js ── createMetaGame({ storage, today, officialKey }) ──► src/met
 One object under `STORAGE_KEYS.progression`: `{ v: 1, schema: 1, credits, earned, sandbox, owned: { part, livery, glow, jetTier }, medals: { [recordKey]: 0..3 }, cups, cupRun, daily, stats }`. `PROGRESSION_SCHEMA` is 1. `MIGRATIONS[n]` turns schema `n` into `n + 1`: a later change to the shape adds one entry and raises the constant, and never edits an old entry. `migrateProgression(raw)` is the only way a stored value becomes a state; it never throws and returns a fresh default for anything it cannot read. A value written by a newer build is neither used nor overwritten (the session plays in memory and the Studio says so). Another tab's write arrives through the `storage` event and `meta.reload()`, which writes nothing.
 
 #### Medals and the 150 official tracks
-`aceTime = ACE_K · (Σ Lc / V[c] + B · K)` over the lengths by speed class and the curvature integral; Gold, Silver and Bronze are 1.04, 1.09 and 1.16 times Ace (the hardening pass re-fitted the constants to full-race laps: see below). A medal is earned by the best lap of a standard race (speed scale 1, crest hops on) that the player finished and drove. It is stored and paid only on the 150 official pairs (`officialKey`); other tracks show medal times but keep none. `scripts/golden/medals.v1.json` freezes the 150 Ace times; `node scripts/lib/metaChecks.mjs --write` rewrites it, only in a commit whose purpose is to change the formula or the tracks.
+`aceTime = ACE_K · (Σ Lc / V[c] + B · K)` over the lengths by speed class and the curvature integral; Gold, Silver and Bronze are 1.04, 1.09 and 1.16 times Ace (the hardening pass re-fitted the constants to full-race laps: see below). A medal is earned by the best lap of a standard race (speed scale 1, crest hops on, the breaking switch off) that the player finished and drove. It is stored and paid only on the 150 official pairs (`officialKey`); other tracks show medal times but keep none. `scripts/golden/medals.v1.json` freezes the 150 Ace times; `node scripts/lib/metaChecks.mjs --write` rewrites it, only in a commit whose purpose is to change the formula or the tracks.
 
 #### Share links
 A link is `<origin><path>#c=<code>`; the code is `shareCodec.js`'s bit stream in base64url: 4 bits version, 1 vehicle, 1 catalog flag (then an 8-bit index into the 150, or theme, tier, 32-bit seed and an optional chunk list), 1 ghost flag (then rate, lap time, frame count, a raw first frame and blocks of up to 16 delta-coded frames per field), and a 16-bit FNV-1a checksum. A lap at 10 Hz is sent at 5 Hz when the link would pass 2,000 characters. `decodeShare` never throws: a damaged or foreign code shows "This challenge link is damaged or from another version" and the Studio opens as usual. A friend's ghost is raced, never stored.
@@ -388,9 +389,9 @@ Not a stage: an audit of `main` after Stage 5 and its fixes. The package of test
 | Check | Value |
 |---|---|
 | laps | `0x6d82543b` |
-| race-speed | `0x4ec453ae` |
-| race-combat | `0x7e5220b1` |
-| race-fast | `0xe2a3e2cb` |
+| race-speed | `0xb6d92289` (`0x4ec453ae` before the impact pass) |
+| race-combat | `0x19d62d29` (`0x7e5220b1`) |
+| race-fast | `0xfcabef84` (`0xe2a3e2cb`) |
 | jets on circuits, speed | `0xc22a1b3a` |
 | jets on circuits, combat | `0x3b9e266c` |
 | jet courses, speed | `0xf11cf8e4` |
@@ -436,6 +437,25 @@ Resuming a pause taken while racing enters the `'resuming'` app state for 1.2 s 
   - *The screen stays awake* in a race (`device.setAwake`, the Screen Wake Lock API; it needs HTTPS and refusals are ignored).
   - *Home Screen.* `public/manifest.webmanifest` (`display: fullscreen`, `orientation: landscape`) with `public/icon.svg`, and the two `web-app-capable` meta tags. The icon is the one hand-written file that is not code: it is text, and none of the formats `CLAUDE.md` rules out.
 - **Sound** unlocks on `pointerup`, `touchend` and `click` too, because a landing finger is no user gesture, and resumes a context iOS has `interrupted`.
+
+### Impact pass — what a car does when it hits an obstacle
+
+Not a stage: physics only, cars only. Nothing draws `RacerState.damage` yet, and a jet's hit is unchanged.
+
+| File | What it does |
+|---|---|
+| `src/engine/impact.js` | `impactGeometry`, `impactKeep`, `impactSpeed`, `impactDamage`, `applyCarImpact`, `stepSpin`. |
+| `src/engine/race.js` | `obstacleRows` applies the impact and emits `IMPACT`; the damage level and its repair; `race.brokenUntil`. |
+| `src/ui/hud.js` | The toast rule below; `damage` and `breakables` in the debug overlay. |
+| `src/render/obstacleSkins.js`, `worldScene.js` | `update(tau, brokenUntil)`: an obstacle that is down is not drawn. No debris, no fade. |
+| `scripts/lib/impactChecks.mjs` | The rig (one car, one obstacle, a flat straight), the rammer (30 circuits) and the `impact` check: the cost, throw, fishtail and hop of a hit, no wreck or fall from an impact, with the breaking switch off and on. |
+
+- **The hit.** `square` is the share of the car's front inside the blocked interval. It scales the kept speed (`lerp(KEEP_CLIP, keep, square)`, never under `V_FLOOR`), the shove away from the obstacle's middle (inward when the obstacle reaches a road edge), the fishtail, the dive and the damage. The shove turns the path (`aux.psiV`); the fishtail is only added to `yawSlip`, and rests at exactly 0. A low barrier met squarely enough launches the car in the crest-hop state. Laser and ring do not push.
+- **Events.** `IMPACT` carries side and squareness and is separate from `HIT`; a later look and sound scale with it. `RACE_EVENTS` order is part of the race fingerprints: append, never insert.
+- **Damage.** `RacerState.damage` (0 to 1) rises with obstacle, weapon and hard rail hits, repairs after 4 s without one, and is cleared by a wreck. No engine rule reads it.
+- **Toasts.** No word for what the car itself shows: a car that drives into an obstacle, falls into a gap or drives off an edge gets no toast. Weapon hits, `BLOCKED`, `SYSTEM LIMP`, `FLOW LOST`, `OUT OF BOUNDS`, `WRECKED`, `RESET` and everything of a jet keep theirs. In `WRECK_CAUSES`, `''` is "no toast" and `null` is "does not occur".
+- **The breaking switch.** `RaceConfig.breakables` (off; `?break=1` in the URL, no menu entry; never in a cup, daily, challenge or jet race). A pylon or low barrier goes down for 7 s when a car drives into it and never comes back with a car within 300 m behind it. `race.brokenUntil[id]` is the race time it is back; rivals, projectiles and the renderer read it. Such a race is not a standard race: no records, ghosts or medals.
+- **An outward shove relies on rails.** Every obstacle row stands on a railed frame (generator rule V4). If that rule changes, `impactGeometry` must throw inward at an open edge.
 
 ## 5. Extension Seams for Later Stages
 
@@ -507,3 +527,4 @@ Resuming a pause taken while racing enters the `'resuming'` app state for 1.2 s 
 | 6 (Stage 5) | `CONTRACT_VERSION` 5; `RaceMeta` (`kind`, `recipe`, `vehicle`, `standard`, `autopilot`, `multiplier`, `dayKey`, `attempt`) and the optional `RaceContext.meta` and `RaceContext.race`; `ProgressionHooks.isUnlocked` kind `'jetTier'` (ids `jet-tier-0` to `jet-tier-3`); `KEYMAP.photoMode` (`KeyP`; `reservedPhotoMode` stays, deprecated). `TrackRecipe.source` `'daily'` and `'shared'` are produced for the first time; `STORAGE_KEYS.progression` is in use. |
 | — (hardening pass) | Comments only, `CONTRACT_VERSION` stays 5: `RaceMeta.dayKey` is the UTC date. Outside `contracts.js`: `TUNING.car` gains `WALL_TOUCH`, `WALL_PRESS_REF`, `WALL_REBOUND`, `WALL_REBOUND_MAX` and loses `WALL_HEADING_KEEP`; `TUNING.jet` gains `WALL_RISE`, `MOUTH_FUNNEL`, `MOUTH_LEAD`; `tk.jet.mouth`; the stored `daily.log`; `encodeShare({ compact })`; `dailyRun`'s fifth parameter. |
 | — (mobile) | No contract change, `CONTRACT_VERSION` stays 5. `createInput` gains `touch`, `press`, `releaseTouch`, `useDevice`, `lastDevice`; `createHud` takes an optional `isTouch`. Settings `controlMode` (`'touch'`), `tiltGas` (false), `touchThrottle` (`'hold'`), `touchSteer` (`'stick'`), `touchSwap` (false), `touchScale` (1), `seenCarCard` and `seenJetCard` (false), `haptics` (true). `createPipeline` takes `phone` and gains `setScale`; `effectivePixelRatio` takes a fifth parameter, `scale`. `pauseItems` and `resultItems` take a `touch` flag and then end with `Photo`. |
+| 7 (impact pass) | `CONTRACT_VERSION` 6; `RacerState.damage` (0); `RaceConfig.breakables` (`false`); `RACE_EVENTS.IMPACT` and `OBSTACLE_BREAK`, appended last (37 members). Outside `contracts.js`: `TUNING.impact`; `race.brokenUntil` (read-only for rendering); `applyHeavyHit` takes `keep` and `square` and returns a `HEAVY` code. `GRAMMAR_VERSION`, the share code, saves and ghosts do not change. |
