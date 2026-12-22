@@ -15,9 +15,11 @@ const RULES = [['mesa', 'landform', 'ground'], ['butte', 'landform', 'ground'], 
   ['tower', 'building', 'ground'], ['arcology', 'building', 'ground'], ['tv_tower', 'building', 'ground'], ['pine', 'plant', 'ground'],
   ['quartz', 'rock', 'ground'], ['asteroid', 'rock', 'centre'], ['boulder', 'rock', 'centre']];
 /** Files that hold several pieces, one per node: the kind of their pieces, and the anchor of each (default first). */
-const KITS = { 'roadkit.glb': 'road', 'roadkit2.glb': 'road', 'obstacles.glb': 'obstacle' };
+const KITS = { 'roadkit.glb': 'road', 'roadkit2.glb': 'road', 'obstacles.glb': 'obstacle', 'obstacles2.glb': 'obstacle' };
 const DECK = new Set(['pier_cap', 'pier_shaft', 'pier_footing', 'pylon_cap', 'pylon_shaft', 'arch_span']);
-const kitAnchor = (kind, id) => (kind === 'obstacle' ? 'surface' : DECK.has(id) ? 'deck' : id === 'lamp_post' ? 'roadside' : id === 'gantry_sign' ? 'span' : 'road');
+/** Obstacle parts that move or hang: their origin is a pivot or a mounting face, not the road. */
+const PARTS = new Set(['crusher_ram', 'crusher_head', 'turret_head', 'spinner_rotor', 'arch_corner', 'scan_emitter', 'truss_beam', 'checker_band', 'signal_box', 'camera_pod']);
+const kitAnchor = (kind, id) => (PARTS.has(id) ? 'part' : kind === 'obstacle' ? 'surface' : DECK.has(id) ? 'deck' : id === 'lamp_post' ? 'roadside' : id === 'gantry_sign' ? 'span' : 'road');
 
 export async function readModels(dir = DIR) {
   const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
