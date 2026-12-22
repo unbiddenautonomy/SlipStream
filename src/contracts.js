@@ -1256,6 +1256,8 @@ export const kitNodeName = (slot) => 'kit_' + slot;
  * The material names of a part file and what the game does with each. A material whose name STARTS with one of these
  * (so `.001` or `ss_glass_quarter` is fine) is driven by the build; any other material keeps its saved look. A mesh's
  * vertex colour (COLOR_0) multiplies the colour either way: it holds baked shading. Glass keeps its saved opacity.
+ * Only the front of a face is drawn: every visible face points outward, and a thin sheet seen from both sides has two.
+ * Textures are not drawn.
  *   paint      the livery's main colour, in the chosen finish, with the chosen decal
  *   trim       the livery's second colour (wings, reactor housing, mirrors)
  *   accent     the accent colour: small painted details (brake callipers, pinstripes, badges)

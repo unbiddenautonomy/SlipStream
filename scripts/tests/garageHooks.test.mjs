@@ -97,13 +97,13 @@ test('unlocks: a locked item is replaced by the starter of its slot, at load and
   const isUnlocked = (kind, id) => { asked.push(kind); return !locked.has(id); };
   const ls = fakeLocalStorage(); ls.map.set(STORAGE_KEYS.garage, JSON.stringify({ v: 1, loadout: { ...FAST, parts: { ...FAST.parts, chassis: 'titan_rig' } } }));
   const r = rig({ ls, deps: { isUnlocked } });
-  assert.deepEqual(r.garage.getLoadout(), full({ parts: { ...FAST.parts, chassis: 'interceptor_v8' }, liveryId: 'arctic_silver', glowId: 'ice' }));
+  assert.deepEqual(r.garage.getLoadout(), full({ parts: { ...FAST.parts, chassis: 'interceptor_v8' }, liveryId: 'ceramic_white', glowId: 'ice' }));
   assert.deepEqual([...new Set(asked)].sort(), ['glow', 'livery', 'part']);
   const fitted = r.garage.setLoadout({ parts: { ...DEFAULT_PARTS, chassis: 'titan_rig', wing: 'tri_wing_downforce' }, liveryId: 'cobalt_blue', glowId: 'amber' });
   assert.deepEqual(fitted, full({ parts: { ...DEFAULT_PARTS, wing: 'tri_wing_downforce' }, liveryId: 'cobalt_blue', glowId: 'ice' }));
   // everything locked: the default build is still fitted, because starters are not asked about
   const none = rig({ deps: { isUnlocked: () => false } });
-  assert.deepEqual(none.garage.setLoadout(FAST), DEFAULT_LOADOUT);
+  assert.deepEqual(none.garage.setLoadout(FAST), full({ parts: { ...DEFAULT_PARTS }, liveryId: 'ceramic_white', glowId: 'ice' }), 'the starter parts and paint; FAST names no look, so it keeps the plain one');
   // rivals and models are not checked against the player's unlocks
   const model = r.hooks.createShipModel(request('rival', 'LOW', { ...FAST, parts: { ...FAST.parts, chassis: 'titan_rig' } }));
   assert.equal(model.info.triangles, r.hooks.createShipModel(request('rival', 'LOW', { ...DEFAULT_LOADOUT, parts: { ...FAST.parts, chassis: 'titan_rig' } })).info.triangles);
@@ -114,7 +114,7 @@ test('reset: back to the default build, stored and announced', () => {
   const r = rig();
   r.garage.setLoadout(FAST);
   assert.deepEqual(r.garage.reset(), DEFAULT_LOADOUT);
-  assert.deepEqual(stored(r).loadout, full({ parts: { ...DEFAULT_PARTS }, liveryId: 'arctic_silver', glowId: 'ice' }));
+  assert.deepEqual(stored(r).loadout, JSON.parse(JSON.stringify(DEFAULT_LOADOUT)));
   assert.equal(r.calls.length, 2);
   assert.equal(r.garage.reset(), r.garage.getLoadout());
   assert.equal(r.calls.length, 2);
@@ -142,7 +142,7 @@ test('describeLivery: the paint and the glow palette of the build; anything else
   const { hooks } = rig();
   assert.deepEqual(hooks.describeLivery(FAST), { body: LIVERIES.racing_red.primary, glow: GLOWS.amber.color, trail: GLOWS.amber.color });
   assert.equal(hooks.describeLivery({ ...FAST, look: { trail: 'lime' } }).trail, GLOWS.lime.color, 'a trail colour of its own');
-  const def = { body: LIVERIES.arctic_silver.primary, glow: GLOWS.ice.color, trail: GLOWS.ice.color };
+  const def = { body: LIVERIES.ceramic_white.primary, glow: GLOWS.ice.color, trail: GLOWS.ice.color };
   assert.deepEqual(hooks.describeLivery(createPartLoadoutHooks().getDefaultLoadout()), def);
   assert.deepEqual(hooks.describeLivery(null), def);
 });
@@ -227,7 +227,7 @@ test('models own no geometry and recycle their materials: a second grid builds n
   // a recycled material shows its new car's paint and reflection map, not the old one's
   const paint = (m) => m.material.userData.car.uPaintA.value.getHex();
   assert.equal(paint(second[0]), LIVERIES.racing_red.primary);
-  assert.equal(paint(second[1]), LIVERIES.arctic_silver.primary);
+  assert.equal(paint(second[1]), LIVERIES.ceramic_white.primary);
   for (const m of second) m.dispose();
   const env = { isTexture: true }, again = hooks.createShipModel(request('player', 'HIGH', { ...FAST, liveryId: 'cobalt_blue' }, { envMap: env }));
   assert.equal(paint(again), LIVERIES.cobalt_blue.primary); assert.equal(again.material.envMap, env);

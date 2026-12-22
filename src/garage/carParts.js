@@ -4,7 +4,7 @@
 // and `set` (the value of a field). The factors of all four slots are multiplied in SLOTS order, then the `set` values
 // are applied, then every field is clamped to its contract range. The numbers were balanced by measurement: change one
 // only together with `npm run validate -- --balance` (section 8.3).
-import { VEHICLE_SPEC_RANGES, VEHICLE_SPEC_OPTIONAL_RANGES, CAR_PART_SLOTS, CAR_KIT_SLOTS, KIT_STOCK, KIT_NONE } from '../contracts.js';
+import { VEHICLE_SPEC_RANGES, VEHICLE_SPEC_OPTIONAL_RANGES, CAR_PART_SLOTS, CAR_KIT_SLOTS, CAR_KIT_REMOVABLE, KIT_STOCK, KIT_NONE } from '../contracts.js';
 
 /** The four slots whose parts change the spec. Body kit and look slots (contract set 8) never reach resolveSpec. */
 export const SLOTS = CAR_PART_SLOTS;
@@ -33,11 +33,19 @@ export const AERO_BALANCE = Object.freeze({ low_drag_fin: 0.47, tri_wing_downfor
 /**
  * Body kit pieces (contract set 8) follow one body's skin, so they are listed per chassis: KITS[chassisId][slot] is the
  * list of piece ids that chassis offers for the slot, its own piece ('stock') first. A slot a chassis does not list
- * cannot be changed on that car. The generated chassis are one sculpted body with a separate diffuser; a chassis saved
- * as a model file lists one entry per `kit_<slot>` node it has, with 'none' where CAR_KIT_REMOVABLE allows it.
+ * cannot be changed on that car. A generated chassis is one sculpted body with a separate diffuser; a chassis saved
+ * as a model file lists one entry per `kit_<slot>` node it has, with 'none' where CAR_KIT_REMOVABLE allows it (a test
+ * checks the list against the file).
  */
-const GENERATED_KIT = Object.freeze({ diffuser: Object.freeze([KIT_STOCK, KIT_NONE]) });
-export const KITS = Object.freeze({ dart_mk1: GENERATED_KIT, interceptor_v8: GENERATED_KIT, titan_rig: GENERATED_KIT });
+const BOTH = Object.freeze([KIT_STOCK, KIT_NONE]), FIXED = Object.freeze([KIT_STOCK]), GENERATED_KIT = Object.freeze({ diffuser: BOTH });
+export const KITS = Object.freeze({
+  dart_mk1: GENERATED_KIT,
+  // the white hypercar (chassisFiles.js). Its generated stand-in has the diffuser alone and ignores the other slots.
+  interceptor_v8: Object.freeze({ splitter: BOTH, skirts: BOTH, diffuser: BOTH, scoop: BOTH, vents: FIXED, cover: FIXED }),
+  titan_rig: GENERATED_KIT,
+});
+/** The kit list of a chassis read from a file that KITS does not know (tests, a car being tried out): what CAR_KIT_REMOVABLE allows. */
+export const kitOfPieces = (names) => Object.fromEntries(CAR_KIT_SLOTS.filter((s) => names.includes(s)).map((s) => [s, CAR_KIT_REMOVABLE.includes(s) ? BOTH : FIXED]));
 /** Names of kit pieces, for the garage. */
 export const KIT_LABEL = Object.freeze({ splitter: 'Front splitter', skirts: 'Side skirts', diffuser: 'Rear diffuser', scoop: 'Roof scoop', vents: 'Fender vents', cover: 'Engine cover' });
 export const KIT_PIECES = Object.freeze({ [KIT_STOCK]: 'Stock', [KIT_NONE]: 'None' });

@@ -14,10 +14,12 @@ import { CHASSIS, WHEELS, REACTORS, WINGS, fender, wishbones, chassisMounts, ENV
 import { CAR_MOUNTS, KIT_NONE } from '../contracts.js';
 import { createCarMaterial, createGhostMaterial, paneMaterial, setLivery, setLamps, CAR_GLOW } from './carMaterial.js';
 import { mirrorX } from './carGeo.js';
-import { DEFAULT_PARTS, sanitizeKit } from './carParts.js';
+import { DEFAULT_PARTS, KITS, sanitizeKit, kitOfPieces } from './carParts.js';
 import { adoptedChassis } from './partStandard.js';
 import { glowColor, RENDER_ORDER } from '../render/glow.js';
 
+/** Behind a chassis id: the generated chassis, even where a model file has been adopted under the id. */
+export const GEN = '@generated';
 export const RIG = Object.freeze({ travelGain: 0.35, droop: 0.12, steerLock: 0.35, lean: 0.03, leanSpeed: 60, leanLambda: 8, wheelLambdaGround: 30, wheelLambdaAir: 10, flameLambda: 12, nodeLambda: 9, brakeLambda: 14, brakeSpeed: 20, hazardHz: 3, hazardLow: 0.12 });
 
 export const FLAME_VERT = 'varying vec3 vN;\nvarying vec3 vV;\nvarying float vT;\nvoid main() {\n\tvT = uv.y;\n\tvec4 mv = modelViewMatrix * vec4( position, 1.0 );\n\tvN = normalize( normalMatrix * normal );\n\tvV = normalize( -mv.xyz );\n\tgl_Position = projectionMatrix * mv;\n}';
@@ -54,34 +56,38 @@ export function createCarKit({ quality = 'high' } = {}) {
   /**
    * A chassis' record: hard points, mounts, seats and the solid pieces a build chooses from. A model file adopted under
    * the id (partStandard.js) comes first, then the generated chassis; an id that is neither gives the default chassis.
+   * `x` is a chassis id, or an id with GEN behind it for the generated chassis even where a file is there. Everything
+   * that is built for a chassis is cached under the record's `key`, which tells the two apart.
    */
   const frame = (x) => {
-    const file = adoptedChassis(x), cid = file ? x : id(CHASSIS, x, 'chassis');
-    return memo('f:' + cid, () => {
+    const gen = typeof x === 'string' && x.endsWith(GEN), raw = gen ? x.slice(0, -GEN.length) : x, file = gen ? null : adoptedChassis(raw), cid = file ? raw : id(CHASSIS, raw, 'chassis');
+    return memo('f:' + cid + (file ? '' : GEN), () => {
       if (file) {
         const M = file.mounts, nose = M.nose || [0, ENV.floor + 0.10, ENV.nose + 0.10];
-        return { id: cid, file, fender: null, mounts: M, seats: file.seats, front: !file.front, hard: { wingMount: M.wing, frontNose: nose, noseHalf: 0.27, rearCore: M.reactor, trail: M.trail_r, pivot: null }, pieces: file.pieces, panes: file.panes };
+        // no front element from the aero kit, no wishbones: a closed body has its own nose and hides its suspension
+        return { id: cid, key: cid, file, fender: null, mounts: M, seats: file.seats, front: false, kits: KITS[cid] ? KITS : { [cid]: kitOfPieces(Object.keys(file.pieces)) },
+          hard: { wingMount: M.wing, frontNose: nose, noseHalf: 0.27, rearCore: M.reactor, trail: M.trail_r, pivot: null }, pieces: file.pieces, panes: file.panes };
       }
       const c = CHASSIS[cid](q), pieces = { body: fuse(c.list) }; for (const k of Object.keys(c.kit)) pieces[k] = fuse(c.kit[k]);
       const mounts = chassisMounts(c.hard, c.fender), seats = Object.fromEntries(Object.keys(mounts).map((m) => [m, seatOf(m)]));
       loose.push(...Object.values(pieces));
-      return { id: cid, file: null, fender: c.fender, mounts, seats, front: true, hard: c.hard, pieces, panes: [] };
+      return { id: cid, key: cid + GEN, file: null, fender: c.fender, mounts, seats, front: true, kits: KITS, hard: c.hard, pieces, panes: [] };
     });
   };
   /** The chassis with the chosen kit pieces fused into one geometry (`pieces`: a kit map; missing means stock), and its see-through panes. */
   const chassis = (x, pieces = null) => {
-    const f = frame(x), sel = sanitizeKit(pieces, f.id), on = (k) => k === 'body' || sel[k] !== KIT_NONE, names = Object.keys(f.pieces).filter(on);
-    return memo(`c:${f.id}:${names.join()}`, () => ({ ...f, geo: keep(fuse(names.map((k) => f.pieces[k].clone()))), panes: f.panes.filter((p) => on(p.piece)) }));
+    const f = frame(x), sel = sanitizeKit(pieces, f.id, f.kits), on = (k) => k === 'body' || sel[k] !== KIT_NONE, names = Object.keys(f.pieces).filter(on);
+    return memo(`c:${f.key}:${names.join()}`, () => ({ ...f, geo: keep(fuse(names.map((k) => f.pieces[k].clone()))), panes: f.panes.filter((p) => on(p.piece)) }));
   };
   const reactor = (x) => memo('r:' + id(REACTORS, x, 'reactor'), () => { const r = REACTORS[id(REACTORS, x, 'reactor')](q); return { geo: keep(fuse(r.list)), exit: r.exit, flames: r.flames, nodes: r.nodes.map(node) }; });
   /** An aero kit is fitted to its chassis: the room above and behind the wing mount and the nose differ. */
-  const wing = (x, chassisId) => { const ch = frame(chassisId); return memo('a:' + id(WINGS, x, 'wing') + ':' + ch.id, () => {
+  const wing = (x, chassisId) => { const ch = frame(chassisId); return memo('a:' + id(WINGS, x, 'wing') + ':' + ch.key, () => {
     const H = ch.hard, w = WINGS[id(WINGS, x, 'wing')](q, { top: ENV.top - H.wingMount[1], tailRoom: ENV.tail - 0.01 - H.wingMount[2], nose: H.frontNose, noseHalf: H.noseHalf });
     if (!ch.front) for (const g of [...w.front, ...w.nodes.filter((n) => n.kind === 'canard').flatMap((n) => n.list)]) g.dispose();      // the car has a splitter of its own
     return { rear: keep(fuse(w.rear)), front: ch.front ? keep(fuse(w.front)) : null, nodes: w.nodes.filter((n) => ch.front || n.kind !== 'canard').map(node) };
   }); };
   /** One wheel: `side` -1 left, +1 right. The fixed half carries the chassis' fender, if it has one. */
-  const wheel = (x, rear, side, chassisId) => { const ch = frame(chassisId), wid = id(WHEELS, x, 'wheels'); return memo(`w:${wid}:${rear ? 1 : 0}:${side}:${ch.fender ? ch.id : '-'}`, () => {
+  const wheel = (x, rear, side, chassisId) => { const ch = frame(chassisId), wid = id(WHEELS, x, 'wheels'); return memo(`w:${wid}:${rear ? 1 : 0}:${side}:${ch.fender ? ch.key : '-'}`, () => {
     const w = WHEELS[wid](rear, q), fixed = ch.fender ? [...w.fixed, fender(ch.fender, w.R, w.W)] : w.fixed;
     return { R: w.R, W: w.W, spin: keep(fuse(side > 0 ? w.spin : mirrored(w.spin))), fixed: keep(fuse(side > 0 ? fixed : mirrored(fixed))) };
   }); };
@@ -90,7 +96,7 @@ export function createCarKit({ quality = 'high' } = {}) {
    * model mirrors the mesh for the left). A closed body from a file has no wishbones: geo is null.
    * The mount is the hub of the seat's own wheel: a narrower wheel moves out until its outer face is the seat's.
    */
-  const arm = (chassisId, wheelsId, rear) => { const ch = frame(chassisId), wid = id(WHEELS, wheelsId, 'wheels'); return memo(`s:${ch.id}:${wid}:${rear ? 1 : 0}`, () => {
+  const arm = (chassisId, wheelsId, rear) => { const ch = frame(chassisId), wid = id(WHEELS, wheelsId, 'wheels'); return memo(`s:${ch.key}:${wid}:${rear ? 1 : 0}`, () => {
     const mount = rear ? 'wheel_rr' : 'wheel_fr', seat = ch.seats[mount], std = seatOf(mount), sr = seat.radius / std.radius, sw = seat.width / std.width;
     const w = wheel(wid, rear, 1, chassisId), W = w.W * sw, hubX = ch.mounts[mount][0] + (seat.width - W) / 2, base = { hubX, z: ch.mounts[mount][2], sr, sw, R: w.R * sr, W };
     if (!ch.hard.pivot) return { ...base, geo: null, px: 0, mid: 0, len: 1 };
@@ -113,6 +119,7 @@ export function createCarKit({ quality = 'high' } = {}) {
 /**
  * request: { parts: { chassis, wheels, reactor, wing }, pieces?: { <kit slot>: piece id } (default: stock), livery: what carMaterial.setLivery takes (loadouts.paintOf(loadout)),
  *            glow: hex, trail?: hex of the exhaust flame and the trails (default: glow),
+ *            fileChassis?: false builds the generated chassis even where a model file has been adopted (default true),
  *            role: 'player' | 'rival' | 'ghost', envMap?, envMapIntensity? }
  * Returns a ShipModel with update(cue, dt), plus setLivery, setGlow, setTrail, anchors, corners and info.
  * Every part is placed from the chassis' mounts (contracts CAR_MOUNTS): the reactor in `reactor`, the aero kit's rear
@@ -120,7 +127,8 @@ export function createCarKit({ quality = 'high' } = {}) {
  * `envMap` null lets the material use scene.environment (the garage studio); a race passes the cars' own capture.
  */
 export function buildCarModel(kit, request) {
-  const { parts, pieces = null, livery, glow, role = 'player', envMap = null, envMapIntensity = 1 } = request, ghost = role === 'ghost';
+  const { pieces = null, livery, glow, role = 'player', envMap = null, envMapIntensity = 1 } = request, ghost = role === 'ghost';
+  const parts = request.fileChassis === false ? { ...request.parts, chassis: request.parts.chassis + GEN } : request.parts;
   const ch = kit.chassis(parts.chassis, pieces), re = kit.reactor(parts.reactor), wi = kit.wing(parts.wing, parts.chassis), M = ch.mounts;
   const std = CAR_MOUNTS.reactor.seat, seat = ch.seats.reactor, rs = Math.min(seat.width / std.width, seat.height / std.height);      // a smaller socket takes a smaller reactor
   const rc = [M.reactor[0], M.reactor[1], Math.min(M.reactor[2], ENV.tail - 0.01 - re.exit * rs)];      // the reactor slides forward until its nozzle is inside the envelope

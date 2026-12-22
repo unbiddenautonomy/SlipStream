@@ -6,12 +6,11 @@
 //   adoptedChassis(id)           -> the record, or null
 //   dropChassis(id)              -> forgets it and frees its geometry (tests, hot reload)
 //
-// The record: { pieces, panes, mounts, seats, front }
+// The record: { pieces, panes, mounts, seats }
 //   pieces   { body: geometry, <kit slot>: geometry }   car space, tagged for the shared car material
 //   panes    [{ piece, geo, opacity }]                  see-through glass: drawn apart from the solid car, at its saved opacity
 //   mounts   { <mount id>: [x, y, z] }                  from the markers
 //   seats    { <mount id>: { radius, width, ... } }     the contract's seat, overridden by the marker's custom properties
-//   front    true when the car has a splitter piece of its own, so an aero kit adds no second one
 import { BufferGeometry, Float32BufferAttribute, Matrix3, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAR_MOUNTS, CAR_KIT_SLOTS, CAR_BODY_NODE, kitNodeName, carMaterialRole } from '../contracts.js';
@@ -83,7 +82,7 @@ export function readChassis(object) {
   const panes = [...glass.values()].map((p) => ({ piece: p.piece, opacity: p.opacity, geo: join(p.list) }));
   // optional markers a car can do without: the light trails then start at the rear hubs, behind the wheels
   for (const s of ['l', 'r']) mounts['trail_' + s] ??= [mounts['wheel_r' + s][0], mounts['wheel_r' + s][1], mounts.reactor[2]];
-  return { chassis: { pieces, panes, mounts, seats, front: !!pieces.splitter }, issues: { errors, warnings } };
+  return { chassis: { pieces, panes, mounts, seats }, issues: { errors, warnings } };
 }
 
 const adopted = new Map();

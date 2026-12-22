@@ -79,13 +79,13 @@ test('fastestTopSpeed: the turbine with the low-drag fin, 104.0375 m/s on the de
   assert.equal(fastestTopSpeed(base), resolveSpec(FAST, base).topSpeed);
 });
 
-test('liveries and glow palettes: eight two-tone paints with one paint finish, six palettes', () => {
-  assert.equal(LIVERY_IDS.length, 8); assert.equal(GLOW_IDS.length, 6);
+test('liveries and glow palettes: nine two-tone paints, six palettes', () => {
+  assert.equal(LIVERY_IDS.length, 9); assert.equal(GLOW_IDS.length, 6);
   assert.deepEqual(PAINT, { metalness: 0.85, roughness: 0.22 });
   for (const id of LIVERY_IDS) { const l = liveryOf(id); assert.ok(Number.isInteger(l.primary) && Number.isInteger(l.secondary) && l.primary !== l.secondary, id); assert.equal(l.metalness, 0.85); assert.equal(l.roughness, 0.22); }
-  assert.deepEqual(liveryOf('stock'), { ...LIVERIES.arctic_silver, ...PAINT });
+  assert.deepEqual(liveryOf('stock'), { ...LIVERIES.ceramic_white, ...PAINT });
   assert.equal(glowOf('stock'), GLOWS.ice.color); assert.equal(glowOf('ember'), 0xff5a3c);
-  assert.deepEqual(STARTER, { part: Object.values(DEFAULT_PARTS), livery: ['arctic_silver'], glow: ['ice'] });
+  assert.deepEqual(STARTER, { part: Object.values(DEFAULT_PARTS), livery: ['ceramic_white', 'arctic_silver'], glow: ['ice'] });
 });
 
 /** A build as sanitizeLoadout returns it: with the default looks and body kit where the test names none. */
@@ -98,10 +98,10 @@ test('sanitizeLoadout: a valid loadout from anything, locked items fall back to 
   const clean = sanitizeLoadout(mine);
   assert.deepEqual(clean, full(mine)); assert.notEqual(clean, mine); assert.notEqual(clean.parts, mine.parts);
   // everything locked: only the starter items survive, and those can never be locked
-  assert.deepEqual(sanitizeLoadout(mine, () => false), { ...DEFAULT_LOADOUT, parts: { ...DEFAULT_PARTS } });
+  assert.deepEqual(sanitizeLoadout(mine, () => false), full({ parts: { ...DEFAULT_PARTS }, liveryId: 'ceramic_white', glowId: 'ice' }));
   const seen = [];
   const some = sanitizeLoadout(mine, (kind, id) => { seen.push(kind); return id !== 'overdrive_turbine' && id !== 'racing_red'; });
-  assert.deepEqual(some, full({ parts: { ...FAST, reactor: 'capacitor_bank' }, liveryId: 'arctic_silver', glowId: 'ember' }));
+  assert.deepEqual(some, full({ parts: { ...FAST, reactor: 'capacitor_bank' }, liveryId: 'ceramic_white', glowId: 'ember' }));
   assert.deepEqual([...new Set(seen)].sort(), ['glow', 'livery', 'part']);
   assert.ok(sameLoadout(clean, mine)); assert.ok(!sameLoadout(some, mine));
 });

@@ -14,6 +14,7 @@ export const LIVERIES = Object.freeze({
   sunset_orange: { name: 'Sunset Orange', primary: 0xd9661a, secondary: 0x1a1c20 },
   pearl_white: { name: 'Pearl White', primary: 0xe9e6df, secondary: 0x1f4fa3 },
   midnight_violet: { name: 'Midnight Violet', primary: 0x2b1e58, secondary: 0xbfc3ca },
+  ceramic_white: { name: 'Ceramic White', primary: 0xe9ebee, secondary: 0x15171a },      // the white hypercar's own: white over carbon
 });
 /** Every livery is the same metallic paint (the Stage 3 brief): only the two colours differ. */
 export const PAINT = Object.freeze({ metalness: 0.85, roughness: 0.22 });
@@ -83,6 +84,7 @@ export const LOOKS = Object.freeze({
 export const LOOK_SLOTS = CAR_LOOK_SLOTS;
 export const LOOK_LABEL = Object.freeze({ finish: 'Finish', accent: 'Accent', rims: 'Rims', tint: 'Window tint', decal: 'Decal', trail: 'Trail' });
 export const looksOf = (slot) => Object.keys(LOOKS[slot] || {});
+/** The first id of every look slot: the look a car had before the slots existed, and the look of a build that names none. */
 export const DEFAULT_LOOK = Object.freeze(Object.fromEntries(LOOK_SLOTS.map((s) => [s, looksOf(s)[0]])));
 /** A valid look map from anything: every look slot, an unknown id replaced by the slot's default. */
 export function sanitizeLook(raw) {
@@ -92,9 +94,13 @@ export function sanitizeLook(raw) {
 }
 export const LIVERY_IDS = Object.freeze(Object.keys(LIVERIES));
 export const GLOW_IDS = Object.freeze(Object.keys(GLOWS));
-/** The starter build. Its six ids are never locked: Stage 5 must answer isUnlocked(...) = true for them. */
-export const DEFAULT_LOADOUT = Object.freeze({ parts: DEFAULT_PARTS, liveryId: 'arctic_silver', glowId: 'ice', look: DEFAULT_LOOK, kit: Object.freeze(sanitizeKit(null, DEFAULT_PARTS.chassis)) });
-export const STARTER = Object.freeze({ part: Object.freeze(Object.values(DEFAULT_PARTS)), livery: Object.freeze([DEFAULT_LOADOUT.liveryId]), glow: Object.freeze([DEFAULT_LOADOUT.glowId]) });
+/**
+ * The starter build: the white hypercar as its reference sheet shows it (gloss white over carbon, teal details).
+ * Its ids are never locked: Stage 5 must answer isUnlocked(...) = true for them.
+ */
+export const DEFAULT_LOADOUT = Object.freeze({ parts: DEFAULT_PARTS, liveryId: 'ceramic_white', glowId: 'ice', look: Object.freeze({ ...DEFAULT_LOOK, finish: 'gloss', accent: 'teal' }), kit: Object.freeze(sanitizeKit(null, DEFAULT_PARTS.chassis)) });
+export const STARTER = Object.freeze({ part: Object.freeze(Object.values(DEFAULT_PARTS)), livery: Object.freeze([DEFAULT_LOADOUT.liveryId, 'arctic_silver']),      // Arctic Silver was the starter paint before Ceramic White and stays free
+  glow: Object.freeze([DEFAULT_LOADOUT.glowId]) });
 export const STORED_VERSION = 1;
 
 /** The livery record a car material takes: { primary, secondary, metalness, roughness }. Unknown ids (and 'stock') give the default. */
@@ -136,7 +142,9 @@ export function sanitizeLoadout(raw, isUnlocked = () => true) {
     parts,
     liveryId: typeof liv === 'string' && Object.hasOwn(LIVERIES, liv) && ok('livery', liv) ? liv : DEFAULT_LOADOUT.liveryId,
     glowId: typeof glow === 'string' && Object.hasOwn(GLOWS, glow) && ok('glow', glow) ? glow : DEFAULT_LOADOUT.glowId,
-    look: sanitizeLook(src.look),                  // looks and stock kit pieces are free: isUnlocked is not asked
+    // Looks and kit pieces are free: isUnlocked is not asked. A build that names its paint but no look was stored
+    // before the looks existed and keeps the look it had; anything less than a build gets the starter's look.
+    look: src.look || (typeof liv === 'string' && Object.hasOwn(LIVERIES, liv)) ? sanitizeLook(src.look) : { ...DEFAULT_LOADOUT.look },
     kit: sanitizeKit(src.kit, parts.chassis),      // per chassis: a piece of another chassis falls back to 'stock'
   };
 }
@@ -160,7 +168,7 @@ export const RIVAL_LOOK_SALT = 0x4c4f4f4b; // 'LOOK'
  *   - Parts: each slot deals its parts from shuffled bags, so on a grid of seven every part appears two or three times.
  *     A build that equals the player's or another rival's is repaired by swapping one of its parts with another rival's,
  *     which keeps those counts.
- *   - Paint: the liveries the player is not wearing, shuffled, one each, so no two cars of a grid of eight share a colour.
+ *   - Paint: the rivals' liveries (RIVAL_LIVERY_IDS) the player is not wearing, shuffled, one each, so no two cars of a grid of eight share a colour.
  *   - Glow: the six palettes, shuffled, in turn. (In a race the rig colours a rival's lamps by RIVAL_GLOWS; this id is for the garage.)
  * `allow(kind, id)` lets Stage 5 keep parts out of the rivals' hands; by default they may use everything.
  * The order of the draws is part of the contract: the liveries, the glows, then one column per slot in SLOTS order.
@@ -170,13 +178,17 @@ export const RIVAL_LOOK_SALT = 0x4c4f4f4b; // 'LOOK'
  * the player's paint or drives the player's build; the garage's base loadout in a daily, so the seven rival builds and
  * paints depend on the day alone and every player meets the same grid.
  */
-export const rivalBasis = (playerLoadout, daily) => (daily ? DEFAULT_LOADOUT : playerLoadout);
+export const rivalBasis = (playerLoadout, daily) => (daily ? DAILY_BASIS : playerLoadout);
+/** Fixed for good: changing it would change every daily's grid. (It is the starter build of the game's first release.) */
+export const DAILY_BASIS = Object.freeze({ parts: DEFAULT_PARTS, liveryId: 'arctic_silver', glowId: 'ice' });
+/** The paints rivals wear. Ceramic White is the player's alone; leaving it out also keeps every grid drawn before it existed. */
+export const RIVAL_LIVERY_IDS = Object.freeze(LIVERY_IDS.filter((id) => id !== 'ceramic_white'));
 
-export function rivalLoadouts({ seed, raceSeed = 0, count = 7, player = DEFAULT_LOADOUT, allow = () => true }) {
+export function rivalLoadouts({ seed, raceSeed = 0, count = 7, player = DAILY_BASIS, allow = () => true }) {
   const rng = mulberry32(hash32(seed >>> 0, raceSeed >>> 0, RIVAL_SALT));
   const shuffle = (list) => { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = randInt(rng, i + 1), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
   const pool = (list, fallback) => (list.length ? list : [fallback]);
-  const liveries = shuffle(pool(LIVERY_IDS.filter((id) => id !== player.liveryId && allow('livery', id)), DEFAULT_LOADOUT.liveryId));
+  const liveries = shuffle(pool(RIVAL_LIVERY_IDS.filter((id) => id !== player.liveryId && allow('livery', id)), RIVAL_LIVERY_IDS[0]));
   const glows = shuffle(GLOW_IDS);
   const col = {};
   for (const slot of SLOTS) { const ids = pool(partsOf(slot).filter((id) => allow('part', id)), DEFAULT_PARTS[slot]), c = []; while (c.length < count) c.push(...shuffle(ids)); c.length = count; col[slot] = c; }
