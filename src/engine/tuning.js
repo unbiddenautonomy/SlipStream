@@ -115,6 +115,37 @@ const hit = {
   },
 };
 
+// ------------------------------------------------------------------------------------------------ impacts (impact pass)
+// What a car does when it hits an obstacle row (engine/impact.js). `square` is the share of the car's front that met
+// the obstacle: 0 for a clipped corner, 1 for head on. hit.BY_KIND keeps the drain and the stun of each kind.
+const impact = {
+  KEEP_CLIP: 0.88,              // share of its speed a car keeps after a clipped corner; BY_KIND.keep is the share head on
+  BY_KIND: {
+    // keep: share of its speed head on. shove: x SHOVE_*. hop: x HOP_VY. breaks: goes down when hit, only in a race
+    // with config.breakables (off by default). damage: added to racer.damage head on.
+    pylon:       { keep: 0.34, shove: 1.0, hop: 0, breaks: true, damage: 0.30 },     // a post: glance off it or stop against it
+    barrier_low: { keep: 0.42, shove: 0.4, hop: 1, breaks: true, damage: 0.25 },     // a low wall: up and over
+    crusher:     { keep: 0.25, shove: 0.5, hop: 0, breaks: false, damage: 0.45 },    // the jaws close on the car
+    laser_sweep: { keep: 0.80, shove: 0, hop: 0, breaks: false, damage: 0.15 },      // energy: nothing to bounce off
+    pulse_ring:  { keep: 0.72, shove: 0, hop: 0, breaks: false, damage: 0.20 },
+  },
+  V_FLOOR: 14,                  // m/s: a hit never leaves a car slower than this (it drives out of every crash)
+  SHOVE_CLIP: 7.5, SHOVE_SQUARE: 3.0,       // m/s sideways, away from the obstacle
+  PSI_KICK_MAX: 0.35,           // rad: the most a shove turns the car's path
+  YAW_KICK: 4.0, YAW_SQUARE: 0.4,           // rad/s into the fishtail for a clip; the share of it head on
+  YAW_OMEGA: 9, YAW_ZETA: 0.32, YAW_MAX: 0.6, YAW_REST: 0.0005,   // the fishtail's spring (rad/s, damping, cap, rest)
+  SUSP_KICK: 2.2, SUSP_CLIP: 0.3,           // m/s into the suspension head on (the nose dives); the share of it for a clip
+  HOP_VY: 4.2, HOP_SQUARE_MIN: 0.3,         // m/s up over a low barrier head on; no hop for less than this squareness
+  BREAK_TIME: 7,                // s a broken obstacle stays down (config.breakables)
+  // it is back only when no car is close: REARM_LEAD before its time the race looks REARM_CLEAR metres back along the
+  // road, and with a car there it stays down REARM_RETRY longer. The last REARM_LEAD seconds are for showing it rise.
+  REARM_LEAD: 1, REARM_CLEAR: 300, REARM_RETRY: 1,
+  DAMAGE_CLIP: 0.4,             // share of a kind's damage for a clipped corner
+  DAMAGE_OTHER: 0.2,            // a weapon or an aerial hazard
+  DAMAGE_WALL_MIN: 8, DAMAGE_WALL_K: 0.004, // a rail: per m/s of closing speed above the minimum
+  REPAIR_DELAY: 4, REPAIR_RATE: 0.05,       // s without a hit, then damage repaired per second
+};
+
 // ------------------------------------------------------------------------------------------------ combat (05 §5.8)
 const combat = {
   POOL: 24,
@@ -276,4 +307,4 @@ const input = {
   TAP_HOLD: 0.2,                 // s: the first of the two must be let go this soon, so holding a turn and tapping again is no roll
 };
 
-export const TUNING = deepFreeze({ car, flow, energy, boost: boosts, launch, slip, bump, hit, combat, race, ai, camera, audio, input, jet, jetAi });
+export const TUNING = deepFreeze({ car, flow, energy, boost: boosts, launch, slip, bump, hit, impact, combat, race, ai, camera, audio, input, jet, jetAi });

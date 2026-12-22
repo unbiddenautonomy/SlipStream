@@ -107,6 +107,7 @@ function avoidObstacles(state, aux, tk, xT, time) {
   let n = 0;
   for (let j = 0; j < best.defs.length; j++) {
     const d = best.defs[j], dyn = d.frequency > 0;
+    if (tk.brokenUntil && tk.brokenUntil[d.id] > eta) continue;      // impact pass: still down when the car gets there
     for (let p = dyn ? 0 : 1; p < (dyn ? 3 : 2); p++) {
       const m = blockedIntervals(d, W, eta + PADS[p], TMP);
       for (let k = 0; k < m; k++) {
@@ -402,7 +403,7 @@ function boltTarget(race, id) {
     if (c.branch && o.branch && c.branch !== o.branch) continue;
     const d = (((aux[j].s - a.s) % L) + L) % L;
     if (!(d > 0 && d <= A.BOLT.RANGE) || Math.abs(o.x - c.x) >= A.BOLT.LATERAL) continue;
-    if (a.nextRowK >= 0 && a.nextRowS < a.s + d && rowBlocker(tk.rows[a.nextRowK], c.x, race.env.time, BLOCK_HALF)) continue;
+    if (a.nextRowK >= 0 && a.nextRowS < a.s + d && rowBlocker(tk.rows[a.nextRowK], c.x, race.env.time, BLOCK_HALF, race.brokenUntil)) continue;
     return true;
   }
   return false;

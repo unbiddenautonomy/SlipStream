@@ -139,10 +139,10 @@ test('the resume hold: 3, 2, 1 over 1.2 s of real time, only from a pause taken 
   assert.equal(holdStep('paused', 2), 'paused');
 });
 
-test('a wreck toast names its cause, for a car and for a jet', () => {
+test('a wreck toast names its cause where the fall does not show it, for a car and for a jet', () => {
   const w = (detail, jet) => toastFor({ type: 'wreck', racerId: 0, detail, value: 0 }, { jet });
   assert.deepEqual(['gap', 'abyss', 'corridor', 'limp_hit', 'manual', 'other', ''].map((d) => w(d, false)),
-    ['MISSED THE JUMP', 'OFF THE EDGE', 'OUT OF BOUNDS', 'WRECKED', 'RESET', 'WRECKED', 'WRECKED']);
+    [null, null, 'OUT OF BOUNDS', 'WRECKED', 'RESET', 'WRECKED', 'WRECKED']);          // impact pass: a car into a gap or off the edge shows itself
   assert.deepEqual(['gap', 'corridor', 'limp_hit', 'manual', 'other'].map((d) => w(d, true)), ['TOO LOW', 'OUT OF BOUNDS', 'WRECKED', 'RESET', 'WRECKED']);
   assert.equal(toastFor({ type: 'wreck', racerId: 3, detail: 'gap' }, { jet: false }), null, 'only the player toasts');
   assert.ok(Object.isFrozen(WRECK_CAUSES));

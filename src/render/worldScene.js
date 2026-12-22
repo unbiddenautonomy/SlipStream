@@ -105,6 +105,13 @@ export function createWorldScene({ pipeline, themes, camera }) {
     const active = new Set(obstacleDefs.map((d) => d.id));
     for (const [id, o] of obstacleOverrides) o.visible = active.has(id);
   }
+  /** A theme's own obstacle is hidden while the breaking switch has it down, as the kit's are. */
+  function hideBrokenOverrides(brokenUntil, tau) {
+    for (let i = 0; i < obstacleDefs.length; i++) {
+      const id = obstacleDefs[i].id, o = obstacleOverrides.get(id);
+      if (o) o.visible = !(brokenUntil[id] > tau);
+    }
+  }
   function environment(ctx) {
     theme.buildEnvironment(ctx);
     fogBase = scene.fog.density;
@@ -228,7 +235,8 @@ export function createWorldScene({ pipeline, themes, camera }) {
       clock = (clock + dt) % CLOCK_WRAP;
       const tau = race ? race.time : studioTime;
       if (road) road.update(clock, tau);
-      if (obstacles) obstacles.update(tau);
+      if (obstacles) obstacles.update(tau, race ? race.brokenUntil : null);
+      if (race && race.config.breakables && obstacleOverrides.size) hideBrokenOverrides(race.brokenUntil, tau);
       if (signs) signs.update(clock);
       if (landmarks) landmarks.update(clock);
       if (ships) ships.update(race, view, dt);
