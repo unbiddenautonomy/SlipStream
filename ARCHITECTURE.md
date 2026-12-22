@@ -407,6 +407,41 @@ Not a stage: an audit of `main` after Stage 5 and its fixes. The package of test
 #### The resume hold
 Resuming a pause taken while racing enters the `'resuming'` app state for 1.2 s of wall-clock time (3, 2, 1 in the HUD's count). Nothing is stepped and the scene is drawn still; the pause key, a blur or a hidden tab go back to the pause menu. A pause on the grid, in the countdown or after the finish resumes at once. Leaving Photo Mode goes to the pause menu, so it resumes through the hold too.
 
+### Mobile — touch controls, Tilt and the phone layout
+
+| File | Responsibility |
+|---|---|
+| `src/ui/touchCore.js` | The on-screen controls' rules, pure: `layout` (buttons as circles, the stick's zone; shrinks until `fits`), `hitTest`, `stickMove`, `throttleOf`, and `createTouchCore` (the fingers: `down`, `move`, `up`, `tick`, `release`). Owns every size and dead zone (`TOUCH`). |
+| `src/ui/touchControls.js` | The DOM half: one layer takes every pointer, the circles are drawn where `layout` says, `frame({ visible, race, dt })` writes `input.touch` and `input.press`. Reads the race, never writes it. |
+| `src/ui/tiltCore.js` | Tilt mode's rules, pure: `upOf` turns the browser's angles into one "up" vector in screen axes, `steerAngle` and `leanAngle` read it, `createTiltCore` smooths it, keeps the level and returns `steer`, `pitch`, `throttle`, `brake`. Owns every angle (`TILT`). |
+| `src/ui/tilt.js` | The motion sensor: iOS's question, the readings, and `onFail('refused' \| 'missing')`, after which `main.js` goes back to Touch. |
+| `src/ui/device.js` | Is this a touch device, a small one, held sideways? Puts `touch` and `compact` on `<html>`, shows the "turn your phone" card, takes a phone's race to full screen and landscape where the browser can. `?touch=1` or `0` forces it. |
+| `src/ui/mobile.css` | Every phone rule, scoped to those two classes. |
+| `src/ui/haptics.js` | `hapticFor(event)`, pure: the vibration pattern of a race event of the player, or null. `createHaptics(settings)` buzzes where the browser can (`settings.haptics`, default on). |
+| `src/ui/controlsCard.js` | The on-screen controls in words, pure (`controlRows(jet, settings)`): the pause menu's rows on a phone, and the card shown once before the first race with each vehicle. |
+| `src/ui/input.js` | A third source next to keys and pad: `touch` (held values), `press(name)`, `releaseTouch()`, `lastDevice`, `useDevice(name)`. |
+
+- **GAS is the throttle key.** It is held in every phase, so it revs the start in the countdown. The finger that pressed it keeps the gas on while it slides onto DRIFT, OVERDRIVE, FIRE or ABSORB; only while it is on BRAKE is the gas cut. A test drives the same race by key and by GAS and compares it step for step.
+- **OVERDRIVE is a switch** over the engine's held input. It falls back when `isOverdrive` ends, or when the engine has not taken it within 0.25 s.
+- **A jet** has no GAS: AIR BRAKE takes the big place, REV stands there until GO, and ROLL rolls the way the stick points.
+- **Tilt mode** (`settings.controlMode: 'tilt'`, default `'touch'`; chosen in the Studio or the pause menu, on a touch device only). The phone steers against the horizon; BRAKE (a jet's AIR BRAKE) and LEVEL take the stick's place. Leaning is a jet's pitch, and a car's gas and brake with `settings.tiltGas` (default off), measured from how the phone is held when the controls appear and as the countdown begins; LEVEL takes that again, steering included. The values join the fingers' in `touchCore.tick`, so tilt reaches the engine as `input.touch` does. It needs a secure context (HTTPS or localhost).
+- **The device used last wins** (`input.lastDevice`). A bound key or any pad input hides the controls and lets go of their values; a finger brings them back.
+- **`touch`** means a finger was used last: the controls show and the race readouts move clear of the thumbs. **`compact`** means a touch device under 500 px on its short side or narrower than 900 px: the phone layout, which stays with a pad connected.
+- **The player's own layout** (Studio, Settings tab): `touchScale` (0.85, 1, 1.15, 1.3; a layout that does not fit shrinks), `touchSwap` (mirrored; `#ui` gets `swap` and the race readouts change sides), `touchSteer` (`'stick'` or `'arrows'`, cars only) and `touchThrottle` (`'hold'`, the default, or `'auto'`: the car drives by itself from GO, and the big button revs until then).
+- **One game, one DOM.** The phone layout is `mobile.css` over the desktop's nodes; no screen is built twice.
+  - *Studio:* every row carries `data-tab` and the panel `data-show`; in `compact` only the rows of the shown tab are displayed (Track, Race setup, Events, Settings). The panel is the left half, the strip and a fixed RACE button the lower right. `previewOffset` in `main.js` centres the track in what is left.
+  - *Garage:* the parts take the left 46 %. `More` (class `more` on the root) puts Reset, Test Drive and the Sandbox switch in the view switch's place; the performance panel is a seventh tab, `Stats` (class `stats`).
+  - *Cups, Daily, a received challenge, Share:* full-screen pages with a sticky header.
+  - *Photo Mode:* one finger orbits, two pan, a pinch dollies; `Hide panel` clears the picture and a tap brings the panel back. The pause menu and the results get a `Photo` item when a finger was used last, because a phone has no P key.
+- **Every control of the phone layout is at least 44 px tall**, and text fields use 16 px type (smaller makes iOS zoom the page). Checked in a browser at 640 × 312, 750 × 342 and 932 × 430, not by `npm test`.
+- **Phone fit.**
+  - *Picture.* A touch device that has never chosen a quality starts on `LOW`, and `LOW` there is `PHONE_LOW` (`quality.js`): a pixel ratio up to 2 inside 1.2 million pixels, where a computer's `LOW` keeps its ratio of 1. `createPipeline({ phone })` picks the profile.
+  - *Automatic resolution.* In a race on a touch device, `resolutionStep` (pure) lowers `pipeline.setScale` by 0.85 after 3 s under 50 fps, to 0.6 at most, and raises it again after 10 s over 58 fps, twice a race at most. At the floor and no faster than at full size, it restores the full size and stops for that race.
+  - *A lost WebGL context* pauses the race and shows a card; a tap reloads the page. Nothing is rebuilt in place: the reflection captures live only on the GPU.
+  - *The screen stays awake* in a race (`device.setAwake`, the Screen Wake Lock API; it needs HTTPS and refusals are ignored).
+  - *Home Screen.* `public/manifest.webmanifest` (`display: fullscreen`, `orientation: landscape`) with `public/icon.svg`, and the two `web-app-capable` meta tags. The icon is the one hand-written file that is not code: it is text, and none of the formats `CLAUDE.md` rules out.
+- **Sound** unlocks on `pointerup`, `touchend` and `click` too, because a landing finger is no user gesture, and resumes a context iOS has `interrupted`.
+
 ## 5. Extension Seams for Later Stages
 
 | Seam | Where | Used by |
@@ -449,6 +484,7 @@ Resuming a pause taken while racing enters the `'resuming'` app state for 1.2 s 
 - A car leaves the road in three ways only: a ramp jump, a fall, or a crest hop. A crest hop is a float of at most 1.4 m and under a second; a hopping car still counts as on the road for pads, slipstream, bumps and obstacles.
 - No asset files of any kind in the repository.
 - Only emitters bloom: every lit material is bloom-guarded and every emitter takes its level from `GLOW`.
+- No GLSL `pow()` takes a base that can go negative. On a multisampled target an edge pixel's centre sample can read a varying a hair outside its vertex range (so `1.0 - vT` dips below 0 where every vertex kept it at 0), and `pow` with a negative base is NaN on Metal (ANGLE); one NaN pixel under additive blending poisons the half-float scene buffer and the bloom mip chain blacks the whole frame — the Apple-silicon black-screen-on-throttle bug. Bases of the shape `1.0 - x` are wrapped in `max(..., 0.0)` unless `x` is clamped to `[0, 1]`; `scripts/tests/shaderSafety.test.mjs` enforces it.
 - The scene always holds exactly six lights.
 - The road is drawn from `getFrameAt` and `trackProfile.js`; the car stands on the drawn deck through `contactOffset`.
 - Render updates allocate nothing per frame.
@@ -458,6 +494,8 @@ Resuming a pause taken while racing enters the `'resuming'` app state for 1.2 s 
 - The day key is the UTC date and is read in `main.js` only. A daily race is the same for every player (track, hazards, theme, vehicle, mode, rivals, bounties) and counts for the day it started on.
 - The race rules for rows act at race time and never change `track.obstacles`.
 - A falling car is never clamped to a rail. No physics step moves a racer by a metre sideways (the `feel` check).
+- A computer without a touch screen never gets the classes `touch` or `compact`, and every rule of `mobile.css` needs one of them or styles a node only the phone shows.
+- Touch reaches the engine through `InputState` only, like the keys and the pad.
 - A QR module is a whole number of canvas pixels, black on white, with a 4-module quiet zone.
 
 ## 7. Contract change log
@@ -473,3 +511,4 @@ Resuming a pause taken while racing enters the `'resuming'` app state for 1.2 s 
 | 5 (Stage 4) | `CONTRACT_VERSION` 4; `JET_DIMENSIONS`, `JET_CHUNK_IDS`, `AERIAL_KINDS`; `RACE_EVENTS` `barrel_roll`, `deflect`, `ring`, `boundary` (35 members, the first 31 in their order); event details `boost` `'vortex'` and `'ring'`, `wreck` `'corridor'`, `hit` and `near_miss` with an aerial kind, a negative `projectile_block` value for an aerial hazard; `InputState.roll`; `RacerState.barrelTimer`, `barrelCooldown`, `boundary` (0 for a car); `DEFAULT_JET_SPEC` and `createJetSpec`; optional `TrackRecipe.vehicle` and `RaceConfig.flightAssist`; `KEYMAP.rollLeft` / `rollRight` (`KeyZ`, `KeyX`) and `GAMEPAD_MAP.rollLeft` / `rollRight` (10, 11). |
 | 6 (Stage 5) | `CONTRACT_VERSION` 5; `RaceMeta` (`kind`, `recipe`, `vehicle`, `standard`, `autopilot`, `multiplier`, `dayKey`, `attempt`) and the optional `RaceContext.meta` and `RaceContext.race`; `ProgressionHooks.isUnlocked` kind `'jetTier'` (ids `jet-tier-0` to `jet-tier-3`); `KEYMAP.photoMode` (`KeyP`; `reservedPhotoMode` stays, deprecated). `TrackRecipe.source` `'daily'` and `'shared'` are produced for the first time; `STORAGE_KEYS.progression` is in use. |
 | — (hardening pass) | Comments only, `CONTRACT_VERSION` stays 5: `RaceMeta.dayKey` is the UTC date. Outside `contracts.js`: `TUNING.car` gains `WALL_TOUCH`, `WALL_PRESS_REF`, `WALL_REBOUND`, `WALL_REBOUND_MAX` and loses `WALL_HEADING_KEEP`; `TUNING.jet` gains `WALL_RISE`, `MOUTH_FUNNEL`, `MOUTH_LEAD`; `tk.jet.mouth`; the stored `daily.log`; `encodeShare({ compact })`; `dailyRun`'s fifth parameter. |
+| — (mobile) | No contract change, `CONTRACT_VERSION` stays 5. `createInput` gains `touch`, `press`, `releaseTouch`, `useDevice`, `lastDevice`; `createHud` takes an optional `isTouch`. Settings `controlMode` (`'touch'`), `tiltGas` (false), `touchThrottle` (`'hold'`), `touchSteer` (`'stick'`), `touchSwap` (false), `touchScale` (1), `seenCarCard` and `seenJetCard` (false), `haptics` (true). `createPipeline` takes `phone` and gains `setScale`; `effectivePixelRatio` takes a fifth parameter, `scale`. `pauseItems` and `resultItems` take a `touch` flag and then end with `Photo`. |

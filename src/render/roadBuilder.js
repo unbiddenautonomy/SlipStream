@@ -153,7 +153,7 @@ function glassMaterial(theme, level = 1.0) {
         float a = abs(vAcs.x), open = 1.0 - vAcs.y;                 // the glass exists from the feet (a = 1) up to a = open
         if (a < open) discard;
         vec3 n = normalize(cross(dFdx(vView), dFdy(vView)));
-        float fres = pow(1.0 - abs(dot(n, normalize(vView))), 2.5);
+        float fres = pow(max(1.0 - abs(dot(n, normalize(vView))), 0.0), 2.5);
         float rim = (1.0 - smoothstep(0.0, 0.06, a - open)) * step(0.001, open);   // bright edge where the glass is still closing
         float hexes = hexEdge(vec2(vAcs.x * 14.0, vAcs.z * 0.35));
         float rib = smoothstep(12.2, 12.5, abs(mod(vAcs.z, 25.0) - 12.5));   // a band every 25 m

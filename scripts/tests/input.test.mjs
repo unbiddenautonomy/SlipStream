@@ -219,3 +219,38 @@ test('Stage 4 roll: the roll keys, a double tap of one steer key, pad stick pres
   r.input.pollGamepad(); assert.equal(r.sample().roll, 0);
   press(p, 11, 0); press(p, 10); r.input.pollGamepad(); assert.equal(r.sample().roll, -1);
 });
+
+// ------------------------------------------------------------------------------------------------ touch (mobile plan 5.1)
+test('touch: at rest it changes nothing; its values merge with the keys and the pad; edges arrive once', () => {
+  const { input, nav, key, sample } = rig();
+  assert.deepEqual(sample(), createInputState());
+  Object.assign(input.touch, { steer: -0.5, pitch: 0.4, throttle: 1, airBrake: true, overdrive: true });
+  assert.deepEqual(sample(), { ...createInputState(), steer: -0.5, pitch: 0.4, throttle: 1, airBrake: true, overdrive: true });
+  key(KEYMAP.steerRight[0]);                                        // a key takes over and lets the touch values go
+  assert.equal(input.lastDevice, 'keys');
+  input.useDevice('touch'); input.touch.steer = -0.25;
+  assert.equal(sample().steer, 0.75);
+  key(KEYMAP.steerRight[0], false);
+  input.press('fire'); input.press('rollLeft'); input.press('pause');
+  const a = sample(); assert.deepEqual([a.fire, a.roll], [true, -1]);
+  const b = sample(); assert.deepEqual([b.fire, b.roll], [false, 0]);
+  assert.equal(input.consumeAction('pause'), true); assert.equal(input.consumeAction('pause'), false);
+  assert.throws(() => input.press('throttle'));
+  assert.equal(nav.pads.length, 0);
+});
+
+test('touch: the device used last wins, and losing the touch lets go of its values', () => {
+  const { input, nav, key, sample } = rig();
+  input.useDevice('touch'); input.touch.throttle = 1; input.touch.overdrive = true;
+  nav.pads = [pad()]; input.pollGamepad();
+  assert.equal(input.lastDevice, 'touch', 'a pad that only lies there takes nothing');
+  assert.equal(sample().throttle, 1);
+  nav.pads = [pad({ axes: [0.9, 0, 0, 0] })]; input.pollGamepad();
+  assert.equal(input.lastDevice, 'pad');
+  assert.deepEqual([sample().throttle, sample().overdrive], [0, false]);
+  nav.pads = [pad()]; input.pollGamepad();
+  input.useDevice('touch'); input.touch.brake = 1;
+  key('KeyQ'); assert.equal(input.lastDevice, 'touch', 'an unbound key is no driving');
+  key('KeyW', true, { target: { tagName: 'INPUT' } }); assert.equal(input.lastDevice, 'touch', 'nor is typing');
+  key('KeyW'); assert.equal(input.lastDevice, 'keys'); assert.equal(sample().brake, 0);
+});

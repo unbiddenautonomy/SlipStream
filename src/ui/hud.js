@@ -1,6 +1,6 @@
 // src/ui/hud.js — the race HUD, pause menu and results (plan 06 section 6.5).
 //
-// createHud(root, { onMenu }) -> { update(race, view), onEvent(e), show(name, data), hide(name), toast(text),
+// createHud(root, { onMenu, isTouch }) -> { update(race, view), onEvent(e), show(name, data), hide(name), toast(text),
 //                                  setDebugInfo(info), dispose() }
 // show / hide names: race, pause, results, debug, and the four readouts the cockpit visor replaces in first person
 // (speed, flow, capacitor, weapon; Stage 2 6.12): hidden with visibility, so nothing else moves.
@@ -21,6 +21,7 @@ import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
 import { JE } from '../engine/jetElements.js';
 import { medalFor } from '../meta/progression.js';
+import { controlRows, drawRows } from './controlsCard.js';
 import { renderAward, renderCupSummary, renderDailySummary, dailyBestLine, MEDAL_NAMES } from './awardView.js';
 
 const TOAST_TIME = 1.2;        // s
@@ -37,22 +38,27 @@ const J = TUNING.jet;
 const BOUNDARY_SHOW = 0.15;                    // s outside the corridor before the warning shows (a brush does not flicker)
 /** The pause menu's items: Resume, Restart, Quit, and in a jet race the four jet settings (prompt 8.9) with their state. */
 export const PAUSE_ITEMS = Object.freeze([['Resume', 'resume'], ['Restart', 'restart'], ['Quit to Studio', 'quit']]);
-export function pauseItems(jet, settings = {}) {
-  if (!jet) return PAUSE_ITEMS;
+export function pauseItems(jet, settings = {}, touch = false) {
   const on = (v) => (v ? 'ON' : 'OFF');
-  return [...PAUSE_ITEMS,
+  // on a phone: how it steers (Touch or Tilt), and what no finger can do (the double tap of a key) is left out
+  const phone = !touch ? [] : [[`Controls: ${settings.controlMode === 'tilt' ? 'TILT' : 'TOUCH'}`, 'controlMode'],
+    ...(settings.controlMode === 'tilt' && !jet ? [[`Tilt gas: ${on(settings.tiltGas === true)}`, 'tiltGas']] : [])];
+  const photo = [['Photo', 'photo']];                     // on a phone there is no P key
+  if (!jet) return touch ? [...PAUSE_ITEMS, ...phone, ...photo] : PAUSE_ITEMS;
+  const items = [...PAUSE_ITEMS, ...phone,
     [`Flight assist: ${on(settings.flightAssist !== false)} (next race)`, 'flightAssist'],
     [`Invert pitch: ${on(settings.invertPitch === true)}`, 'invertPitch'],
     [`Double-tap roll: ${on(settings.doubleTapRoll !== false)}`, 'doubleTapRoll'],
     [`Roll camera: ${settings.rollCamera === 'spin' ? 'SPIN' : 'STEADY'}`, 'rollCamera']];
+  return touch ? [...items.filter((x) => x[1] !== 'doubleTapRoll'), ...photo] : items;
 }
 
 /** The results screen's items. A cup race goes on to the next race, never restarts a booked race (Stage 5). */
 export const RESULT_ITEMS = Object.freeze([['Restart (R)', 'restart'], ['Studio (Enter)', 'studio'], ['Share', 'share']]);
-export function resultItems(summary) {
-  const cup = summary && summary.cup;
-  if (!cup) return RESULT_ITEMS;
-  return cup.done ? [['Cups (Enter)', 'cups'], ['Studio', 'studio'], ['Share', 'share']] : [['Next race (Enter)', 'next'], ['Cups', 'cups'], ['Share', 'share']];
+export function resultItems(summary, touch = false) {
+  const cup = summary && summary.cup, photo = touch ? [['Photo', 'photo']] : [];
+  if (!cup) return touch ? [...RESULT_ITEMS, ...photo] : RESULT_ITEMS;
+  return [...(cup.done ? [['Cups (Enter)', 'cups'], ['Studio', 'studio'], ['Share', 'share']] : [['Next race (Enter)', 'next'], ['Cups', 'cups'], ['Share', 'share']]), ...photo];
 }
 
 /** The jet's keys for the pause menu's controls card. */
@@ -60,6 +66,9 @@ export const JET_KEYS = Object.freeze([
   ['A / D', 'bank and turn'], ['S / W', 'climb / dive'], ['Shift / Space', 'air-brake'], ['Z / X, double tap A / D', 'barrel roll'],
   ['E', 'Overdrive (wings sweep)'], ['F / R', 'fire / absorb'], ['C', 'camera'],
 ]);
+
+/** A menu label without its key: 'Restart (R)' -> 'Restart'. */
+export const touchLabel = (label) => label.replace(/ \((R|Enter)\)$/, '');
 
 /** m:ss.mmm */
 export function formatTime(s) {
@@ -406,6 +415,7 @@ export function createHud(root, handlers = {}) {
   }
 
   // ---------------------------------------------------------------------------------------------- menus
+  const isTouch = () => !!(handlers.isTouch && handlers.isTouch());
   function menu(node, title, items, index, menuName) {
     node.textContent = '';
     if (title) el('div', 'menu-title', node, title);
@@ -437,8 +447,8 @@ export function createHud(root, handlers = {}) {
     renderAward(resultsEl, data.summary || null, { credits: data.credits || 0, animate: data.summary !== lastSummary });
     lastSummary = data.summary || null;
     const box = el('div', 'menu-items', resultsEl);
-    resultItems(data.summary).forEach(([label, key], i) => {
-      const b = el('button', `menu-item${i === (data.index || 0) ? ' hi' : ''}`, box, label);
+    resultItems(data.summary, isTouch()).forEach(([label, key], i) => {
+      const b = el('button', `menu-item${i === (data.index || 0) ? ' hi' : ''}`, box, isTouch() ? touchLabel(label) : label);
       b.type = 'button';
       b.addEventListener('click', () => { if (handlers.onMenu) handlers.onMenu('results', key); });
     });
@@ -448,11 +458,9 @@ export function createHud(root, handlers = {}) {
     shown.add(name);
     if (name === 'race') { hud.classList.remove('hidden'); raceMedal = -1; lastLap = -1; raceBestLap = Infinity; curRace = null; ringsLapOf = -1; vortexUntil = 0; outsideSince = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
     else if (name === 'pause') {
-      menu(pauseEl, 'PAUSED', pauseItems(!!data.jet, data.settings), data.index || 0, 'pause');
-      if (data.jet) {                                   // Stage 4: the jet's keys
-        const card = el('div', 'menu-keys', pauseEl);
-        for (const [k, what] of JET_KEYS) { const r = el('div', 'key-row', card); el('span', 'key', r, k); el('span', 'what', r, what); }
-      }
+      menu(pauseEl, 'PAUSED', pauseItems(!!data.jet, data.settings, isTouch()), data.index || 0, 'pause');
+      const rows = isTouch() ? controlRows(!!data.jet, data.settings) : data.jet ? JET_KEYS : null;     // Stage 4: the jet's keys; on a phone, the on-screen controls
+      if (rows) drawRows(el('div', 'menu-keys', pauseEl), rows);
       pauseEl.classList.remove('hidden');
     }
     else if (name === 'results') { renderResults(data); resultsEl.classList.remove('hidden'); }

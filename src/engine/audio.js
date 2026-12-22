@@ -186,7 +186,8 @@ export function createAudio(options = {}) {
     unlock() {
       if (!Ctor) return;
       if (!ctx) build();
-      if (ctx && ctx.state === 'suspended' && ctx.resume) ctx.resume().catch(() => {});
+      // 'suspended', or 'interrupted' on iOS after a call or a switch to another app
+      if (ctx && ctx.state !== 'running' && ctx.state !== 'closed' && ctx.resume) ctx.resume().catch(() => {});
     },
     setMuted(b) { prefs.muted = !!b; if (n) target(n.master.gain, masterLevel(), 0.02); },
     setVolume(v) { prefs.volume = clamp(+v || 0, 0, 1); if (n) target(n.master.gain, masterLevel(), 0.02); },

@@ -59,8 +59,11 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   const modes = el('div', 'g-seg'); modes.setAttribute('role', 'radiogroup'); modes.setAttribute('aria-label', 'Lab view');
   const modeButtons = GARAGE_UI.modes.map(([id, label]) => { const b = el('button', '', label); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.mode = id; b.addEventListener('click', () => { setMode(id); onMode(id); }); modes.append(b); return b; });
   const actions = el('div', 'g-actions');
-  const action = (name, label, cls = '', key = '') => { const b = el('button', 'g-btn ' + cls, label); b.type = 'button'; if (key) b.append(' ', el('kbd', '', key)); b.addEventListener('click', () => onAction(name)); actions.append(b); return b; };
-  action('reset', 'Reset'); action('test', 'Test Drive', '', 'T'); action('back', 'Back to Studio', 'primary', 'Esc');
+  const action = (name, label, cls = '', key = '') => { const b = el('button', 'g-btn ' + cls, label); b.type = 'button'; if (key) b.append(' ', el('kbd', '', key)); b.dataset.action = name; b.addEventListener('click', () => { more(false); onAction(name); }); actions.append(b); return b; };
+  // the phone layout (mobile.css): "More" puts Reset, Test Drive and the Sandbox switch in the view switch's place
+  const more = (on) => { root.classList.toggle('more', on); moreBtn.setAttribute('aria-expanded', String(on)); };
+  const moreBtn = el('button', 'g-btn g-more', 'More'); moreBtn.type = 'button'; moreBtn.setAttribute('aria-expanded', 'false'); moreBtn.addEventListener('click', () => more(!root.classList.contains('more')));
+  action('reset', 'Reset'); action('test', 'Test Drive', '', 'T'); action('back', 'Back to Studio', 'primary', 'Esc'); actions.append(moreBtn);
   top.append(title, modes, actions);
   // Stage 5: the credits and the Sandbox switch
   let creditsEl = null, sandboxBox = null;
@@ -76,6 +79,8 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   const partsPanel = el('section', 'g-panel g-parts'); partsPanel.setAttribute('aria-label', 'Parts');
   const tabs = el('div', 'g-tabs'); tabs.setAttribute('role', 'tablist');
   const tabButtons = GARAGE_UI.tabs.map((id) => { const b = el('button', '', TAB_LABEL[id]); b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.tab = id; b.addEventListener('click', () => setTab(id)); tabs.append(b); return b; });
+  // the phone layout has no room for the performance panel beside the car: it is a seventh tab there
+  const statsTab = el('button', 'g-statstab', 'Stats'); statsTab.type = 'button'; statsTab.setAttribute('role', 'tab'); statsTab.addEventListener('click', () => { root.classList.add('stats'); renderTabs(); }); tabs.append(statsTab);
   const list = el('div', 'g-list'); list.setAttribute('role', 'tabpanel');
   const shopNote = el('p', 'g-shopnote'); shopNote.setAttribute('aria-live', 'polite');
   partsPanel.append(tabs, list, shopNote);
@@ -122,8 +127,13 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
     build.textContent = buildName(state.equipped);
     for (const b of modeButtons) { const on = b.dataset.mode === state.mode; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
   }
+  function renderTabs() {
+    const s = root.classList.contains('stats');
+    for (const b of tabButtons) { const on = b.dataset.tab === state.tab && !s; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
+    statsTab.setAttribute('aria-selected', String(s));
+  }
   function renderList() {
-    for (const b of tabButtons) { const on = b.dataset.tab === state.tab; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; }
+    renderTabs();
     const focused = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;      // keep the keyboard's place across a rebuild
     list.replaceChildren(); list.className = 'g-list' + (state.tab === 'livery' || state.tab === 'glow' ? ' g-swatches' : '');
     for (const id of itemsOf(state.tab)) {
@@ -196,7 +206,7 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
     const send = () => onPreview(state.hover ? candidate() : null);
     if (fromPointer && id) state.timer = setTimeout(send, GARAGE_UI.previewDelay); else send();
   }
-  function setTab(tab) { if (!GARAGE_UI.tabs.includes(tab)) return; state.tab = tab; state.confirm = null; state.note = ''; state.hover = null; clearTimeout(state.timer); onPreview(null); renderList(); renderPerf(); }
+  function setTab(tab) { if (!GARAGE_UI.tabs.includes(tab)) return; root.classList.remove('stats'); state.tab = tab; state.confirm = null; state.note = ''; state.hover = null; clearTimeout(state.timer); onPreview(null); renderList(); renderPerf(); }
   function setMode(mode) {
     state.mode = mode; renderTop(); hint.hidden = mode !== 'off'; readout.hidden = mode === 'off';
     cells = (CELLS[mode] || []).map(([label, get]) => { const c = el('span', 'g-cell'), b = el('b'); c.append(el('small', '', label), b); return { c, b, get, text: '' }; });
@@ -238,9 +248,9 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
     const t = e.target, group = t.closest?.('.g-tabs, .g-list, .g-seg'); if (!group) return;
     const horizontal = !group.classList.contains('g-list');                // the tab row and the mode switch run left to right, the cards top to bottom
     const step = (e.code === 'ArrowRight' && horizontal) || e.code === 'ArrowDown' ? 1 : (e.code === 'ArrowLeft' && horizontal) || e.code === 'ArrowUp' ? -1 : 0; if (!step) return;
-    const items = [...group.querySelectorAll('button')], i = items.indexOf(t); if (i < 0) return;
+    const items = [...group.querySelectorAll('button')].filter((b) => b.offsetWidth > 0), i = items.indexOf(t); if (i < 0) return;
     e.preventDefault(); const next = items[(i + step + items.length) % items.length]; next.focus();
-    if (group.classList.contains('g-tabs')) setTab(next.dataset.tab); else if (group.classList.contains('g-seg')) next.click();
+    if (group.classList.contains('g-tabs') || group.classList.contains('g-seg')) next.click();
     if (group.classList.contains('g-tabs')) tabs.querySelector('[aria-selected="true"]').focus();
   }
   root.addEventListener('keydown', onKey);
