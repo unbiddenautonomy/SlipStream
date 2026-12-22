@@ -40,3 +40,26 @@ test('the Studio preview passes no brokenUntil and draws everything', () => {
   kit.update(5, null); assert.equal(kit.parts, all);
   kit.dispose();
 });
+
+test('with the modelled pieces loaded, a down obstacle loses its model too', async () => {
+  const { Matrix4 } = await import('three');
+  const { adoptModel, disposeModels } = await import('../../src/render/modelKit.js');
+  const { OBSTACLE_PIECES } = await import('../../src/render/obstacleModels.js');
+  const { readModels } = await import('../model-info.mjs');
+  const files = new Map((await readModels()).map((m) => [m.id, m])), IDENT = new Matrix4();
+  for (const pid of OBSTACLE_PIECES) {
+    const m = files.get(pid);
+    adoptModel(pid, { updateWorldMatrix() {}, traverse(fn) { fn({ isMesh: true, geometry: m.shape.body, material: { name: m.shape.surfaces[0] }, matrixWorld: IDENT }); } });
+  }
+  const modelCounts = (k) => k.group.getObjectByName('obstacleModels').children.map((im) => im.count);
+  const tau = 12, down = new Float64Array(track.obstacles.length), id = track.obstacles.find((o) => o.kind === 'pylon').id;
+  const kit = make(), others = make();
+  others.setObstacles(track.obstacles.filter((o) => o.id !== id)); others.update(tau);
+  kit.update(tau, down);
+  assert.ok(modelCounts(kit).reduce((a, b) => a + b, 0) > modelCounts(others).reduce((a, b) => a + b, 0), 'the pylon is modelled');
+  down[id] = tau + 3;
+  kit.update(tau, down);
+  assert.deepEqual(modelCounts(kit), modelCounts(others), 'its turret is gone with its lights');
+  for (const k of [kit, others]) k.dispose();
+  disposeModels();
+});

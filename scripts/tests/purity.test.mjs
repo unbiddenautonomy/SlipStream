@@ -3,7 +3,8 @@
 //     plan reference run-purity.mjs, with its scanner self-checks).
 //  2. Engine purity: src/engine, src/tracks and src/contracts.js never call Math.random, the wall clock, window or
 //     document, and never import render/, ui/ or main.js.
-//  3. Zero external media: no string literal in src/ or index.html ends in an asset extension.
+//  3. No image, audio or font files: no string literal in src/ or index.html ends in such an extension. 3D model files
+//     (.glb, .gltf, .obj, .fbx) are allowed.
 //  4. package.json lists only three and vite.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -173,10 +174,10 @@ test('purity: the progression modules are free of clocks, randomness, DOM, three
   assert.deepEqual(hits, []);
 });
 
-const ASSET_EXT = ['glb', 'gltf', 'obj', 'fbx', 'png', 'jpg', 'jpeg', 'webp', 'hdr', 'exr', 'mp3', 'wav', 'ogg', 'ttf', 'woff', 'woff2'];
+const ASSET_EXT = ['png', 'jpg', 'jpeg', 'webp', 'hdr', 'exr', 'mp3', 'wav', 'ogg', 'ttf', 'woff', 'woff2'];
 const ASSET_RE = new RegExp(`['"\`][^'"\`\\n]*\\.(${ASSET_EXT.join('|')})['"\`]`, 'i');
 
-test('purity: no asset files referenced from src/ or index.html', () => {
+test('purity: no image, audio or font files referenced from src/ or index.html', () => {
   const files = [...listJs(path.join(ROOT, 'src')), path.join(ROOT, 'index.html')];
   for (const e of fs.existsSync(path.join(ROOT, 'src')) ? fs.readdirSync(path.join(ROOT, 'src'), { recursive: true }) : []) {
     if (/\.css$/.test(e)) files.push(path.join(ROOT, 'src', e));
@@ -186,8 +187,9 @@ test('purity: no asset files referenced from src/ or index.html', () => {
     fs.readFileSync(f, 'utf8').split('\n').forEach((line, k) => { if (ASSET_RE.test(line)) hits.push(`${path.relative(ROOT, f)}:${k + 1}`); });
   }
   assert.deepEqual(hits, []);
-  assert.ok(ASSET_RE.test("const m = 'car.glb';"));
-  assert.ok(!ASSET_RE.test("const m = 'car.glbx';"));
+  assert.ok(ASSET_RE.test("const t = 'paint.png';"));
+  assert.ok(!ASSET_RE.test("const t = 'paint.pngx';"));
+  assert.ok(!ASSET_RE.test("const m = 'car.glb';"), 'model files are allowed');
 });
 
 test('purity: no media file under src/ or public/, and no data:image in any source file', () => {

@@ -6,7 +6,8 @@ import { obstacleParts, obstaclePaint, ROLE, FLAG, STRIDE, MAX_PARTS, PARTS_PER_
 import * as RP from '../../src/render/roadProfile.js';
 import { planLandmarks, BEACONS, beaconReach, createLandmarks } from '../../src/render/anchors.js';
 import { planSigns, createTrackSigns } from '../../src/render/trackSigns.js';
-import { planScenery, createScenery } from '../../src/render/scenery.js';
+import { planScenery, createScenery, propClearance } from '../../src/render/scenery.js';
+import { obstacleModelParts, partExtent, MSTRIDE, MAX_MODEL_PARTS } from '../../src/render/obstacleModels.js';
 import { meshesOf, countIntrusions, hideInCorridor } from '../../src/render/jetCorridor.js';
 
 export const POSES_PER_OBSTACLE = 96;
@@ -40,6 +41,7 @@ export function obstaclePaintOf(tr, rings, defs = tr.obstacles) {
  */
 export function measureObstacles(id, tr, acc, rings = RP.buildRings(tr, RP.prepFrames(tr))) {
   const out = new Float32Array(MAX_PARTS * STRIDE), iv = [0, 0, 0, 0], F = tr.frames, L = tr.length;
+  const mout = new Float32Array(MAX_MODEL_PARTS * MSTRIDE);
   const { items, paint } = obstaclePaintOf(tr, rings);
   for (const it of items) if (!(it.s0 >= 0 && it.s0 < L && it.s1 > it.s0 && it.halfWidth > 0)) acc.paintBad++;
   for (const v of paint.position) if (!Number.isFinite(v)) { acc.paintBad++; break; }
@@ -66,6 +68,19 @@ export function measureObstacles(id, tr, acc, rings = RP.buildRings(tr, RP.prepF
           let inside = false;
           for (let b = 0; b < nb; b++) if (lo >= iv[2 * b] - 0.05 && hi <= iv[2 * b + 1] + 0.05) inside = true;
           if (!inside) { acc.intrusion++; const key = `${d.kind} geo${geo} role${out[o + 1]}`; acc.bad[key] = (acc.bad[key] || 0) + 1; }
+        }
+      }
+      // the modelled pieces drawn over the same obstacle (obstacleModels.js) answer to the same rule
+      const nm = obstacleModelParts(d, W, time, 'asphalt', mout);
+      acc.modelParts = (acc.modelParts || 0) + nm;
+      for (let p = 0; p < nm; p++) {
+        const o = p * MSTRIDE;
+        if (mout[o + 9] & FLAG.TRANSIT) continue;
+        const [lo, hi, bottom] = partExtent(mout, o);
+        if (bottom < 2.0 && hi > -W / 2 + 1e-6 && lo < W / 2 - 1e-6) {
+          let inside = false;
+          for (let b = 0; b < nb; b++) if (lo >= iv[2 * b] - 0.05 && hi <= iv[2 * b + 1] + 0.05) inside = true;
+          if (!inside) { acc.intrusion++; const key = `${d.kind} model ${mout[o]}`; acc.bad[key] = (acc.bad[key] || 0) + 1; }
         }
       }
       for (let g = 0; g < 3; g++) if (count[g] > PARTS_PER_KIND[d.kind][g]) acc.overCount++;
@@ -139,9 +154,9 @@ export function measureScenery(id, tr, kit, acc) {
   acc.props.max = Math.max(acc.props.max, n); acc.props.min = Math.min(acc.props.min, n); acc.props.sum += n;
   const F = tr.frames;
   for (const p of all[2]) {
-    const R = kit.props.find((k) => k.id === p.prop).radius * p.scale;
+    const def = kit.props.find((k) => k.id === p.prop);
     for (let j = 0; j < F.length; j++) {
-      const f = F[j], d = Math.hypot(f.position.x - p.x, f.position.y - p.y, f.position.z - p.z) - R - 0.5 * f.width;
+      const d = propClearance(def, p, F[j]);
       if (d < acc.propGap) acc.propGap = d;
     }
   }

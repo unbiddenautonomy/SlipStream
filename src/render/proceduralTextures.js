@@ -121,7 +121,7 @@ export function trimLayers(size, style) {
     const vs = (v * 4) % 1, seam = vs < 0.02 || vs > 0.98 ? 1 : 0;                       // a panel joint every 3 m
     if (seam) { p.r *= 0.5; p.g *= 0.5; p.b *= 0.5; p.h -= 0.3; p.rough = 0.6; }
     if (u < 0.125) {                                                                    // curb bevel: the rail light strip
-      const s = soft(u, 0.07, 0.03, 0.008);
+      const s = soft(u, 0.07, 0.02, 0.006);
       p.er = glow[0] * s; p.eg = glow[1] * s; p.eb = glow[2] * s;
       p.r += (dark[0] - p.r) * (1 - s) * 0.6; p.g += (dark[1] - p.g) * (1 - s) * 0.6; p.b += (dark[2] - p.b) * (1 - s) * 0.6; p.h += 0.2 * s;
     } else if (u >= 0.375) {                                                            // underside and keel: dark with glowing ribs

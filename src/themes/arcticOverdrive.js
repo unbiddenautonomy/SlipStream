@@ -6,6 +6,8 @@ import { THEME_PALETTES } from '../contracts.js';
 const dir = (x, y, z) => Object.freeze(new Vector3(x, y, z).normalize());
 const panel = (p) => Object.freeze({ pos: Object.freeze(p.pos), size: Object.freeze(p.size), color: p.color, power: p.power });
 
+const DROP = 140;                                   // metres from the lowest road point down to the ground (ground.js, scenery placement)
+
 /** @type {Readonly<Object>} ThemeDef */
 export default Object.freeze({
   id: 'arctic_overdrive', label: 'ARCTIC OVERDRIVE', mode: 3,
@@ -21,10 +23,24 @@ export default Object.freeze({
     panel({ pos: [34, 6, 12], size: [1, 8, 24], color: 0x9be7ff, power: 4 }),
   ]),
   signColor: 0xffc857, landmarkGlow: 0x5cffc9,
-  // macro scenery (6.9): planScenery's kit. radius covers propBound(PROP_SHAPES[id]()) by at most 0.02
-  scenery: Object.freeze({ seed: 404, fill: 0.60, body: Object.freeze({ color: 0x9fc4d6, metalness: 0.1, roughness: 0.35 }), props: Object.freeze([
-    Object.freeze({ id: 'iceberg', weight: 3, radius: 1.01, sMin: 40, sMax: 140, yMin: -260, yMax: -70, tilt: 0.25 }),
-    Object.freeze({ id: 'spire', weight: 2, radius: 2.59, sMin: 20, sMax: 60, yMin: -200, yMax: 0, glow: 0x9be7ff }),
-    Object.freeze({ id: 'mast', weight: 1, radius: 3.16, sMin: 20, sMax: 50, yMin: -160, yMax: 30, glow: 0xff4d6a }),
+  // the ground far below the road (src/render/ground.js): a dark sea with pack ice
+  ground: Object.freeze({ kind: 'sea', drop: DROP, base: 0x0a1a24, light: 0xe8f4fa, light2: 0x5a8aa0 }),
+  // macro scenery: planScenery's kit. Modelled pieces (modelKit.js) are placed at their real size (scale ~1) on the
+  // ground ('ground') or the sea ('sea'); a built-in shape's radius covers propBound(PROP_SHAPES[id]()) by at most 0.02
+  scenery: Object.freeze({ seed: 404, fill: 0.6, cell: 200, drop: DROP, body: Object.freeze({ color: 0x9fc4d6, metalness: 0.1, roughness: 0.35 }),
+    surfaces: Object.freeze({
+      ice: Object.freeze({ kind: 'ice', style: Object.freeze({ ice: 0x8fbcd0, snow: 0xeef6fa, seed: 15 }) }),
+      steel: Object.freeze({ kind: 'steel', style: Object.freeze({ a: 0xc8482a, b: 0xe8e8e4, bands: 10, seed: 16 }) }),
+    }),
+    props: Object.freeze([
+    Object.freeze({ id: 'iceberg_a', weight: 2, sMin: 0.6, sMax: 1.5, yMin: 0, yMax: 0, place: 'sea' }),
+    Object.freeze({ id: 'iceberg_b', weight: 2, sMin: 0.7, sMax: 1.6, yMin: 0, yMax: 0, place: 'sea' }),
+    Object.freeze({ id: 'iceberg_c', weight: 2, sMin: 0.6, sMax: 1.3, yMin: 0, yMax: 0, place: 'sea' }),
+    Object.freeze({ id: 'iceberg_d', weight: 2, sMin: 0.7, sMax: 1.4, yMin: 0, yMax: 0, place: 'sea' }),
+    Object.freeze({ id: 'ice_spire_a', weight: 1, sMin: 18, sMax: 40, yMin: 0, yMax: 0, place: 'ground' }),
+    Object.freeze({ id: 'ice_spire_b', weight: 1, sMin: 18, sMax: 40, yMin: 0, yMax: 0, place: 'ground' }),
+    Object.freeze({ id: 'mast', weight: 1, radius: 3.16, sMin: 20, sMax: 50, yMin: -120, yMax: 30, glow: 0xff2a1a }),
+    // backdrop: a ring of polar peaks beyond the pack ice
+    Object.freeze({ id: 'peak_polar_a', far: true, count: 7, dMin: 1700, dMax: 2800, sMin: 1.3, sMax: 2.0, place: 'ground' }),
   ]) }),
 });

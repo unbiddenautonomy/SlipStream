@@ -13,7 +13,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { profileFor, resolveQuality, effectivePixelRatio, effectiveSamples } from './quality.js';
 
-export const BLOOM = Object.freeze({ threshold: 0.85, strength: 0.65, radius: 0.4 });
+export const BLOOM = Object.freeze({ threshold: 0.85, strength: 0.4, radius: 0.3 });
 
 /**
  * @param {{canvas?: HTMLCanvasElement, parent?: HTMLElement, quality?: string, phone?: boolean}} [opts]  With `canvas` the

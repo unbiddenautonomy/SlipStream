@@ -5,6 +5,8 @@
 // Five InstancedMeshes: BOX body and PRISM body (lit metal, bloom-guarded), BOX glow and PRISM glow (unlit emitters whose
 // level is the instance colour) and the WALL curtain. Every part comes from obstaclePose.obstacleParts, which poses it
 // from the engine's blocked intervals, so a skin cannot disagree with a hit test. Obstacle time is the race time.
+// A kind whose modelled pieces are loaded (obstacleModels.js) is drawn with them instead of the box bodies; its lights and
+// curtains still come from here.
 import {
   BoxGeometry, Color, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial,
   PlaneGeometry, ShaderMaterial,
@@ -12,6 +14,7 @@ import {
 import { createTrackFrame } from '../contracts.js';
 import { GEO, ROLE, STRIDE, MAX_PARTS, obstacleParts } from './obstaclePose.js';
 import { GLOW, RENDER_ORDER, glowColor, bloomGuard } from './glow.js';
+import { createObstacleModels, keepsPart } from './obstacleModels.js';
 
 const CACHE = 13;                                     // per obstacle: P xyz, X xyz, Y xyz, Z xyz, W
 
@@ -66,6 +69,9 @@ export function createObstacleSkins({ track, def }) {
   const wall = mk(new PlaneGeometry(1, 1), field, RENDER_ORDER.curtain);
   const meshes = [...bodies, ...glows, wall];
   for (const im of [...glows, wall]) im.setColorAt(0, white);   // instanceColor exists before the first compile
+  const models = createObstacleModels({ track, def });
+  group.add(models.group);
+  let skin = def.roadSkin;
 
   const levels = [];                                  // indexed by ROLE; BODY has none
   function setLevels(d) {
@@ -94,6 +100,7 @@ export function createObstacleSkins({ track, def }) {
       frames[o + 9] = -f.tangent.x; frames[o + 10] = -f.tangent.y; frames[o + 11] = -f.tangent.z;
       frames[o + 12] = f.width;
     });
+    models.setObstacles(shown, frames);
   }
 
   /**
@@ -110,9 +117,10 @@ export function createObstacleSkins({ track, def }) {
       const Xx = frames[c + 3], Xy = frames[c + 4], Xz = frames[c + 5];
       const Yx = frames[c + 6], Yy = frames[c + 7], Yz = frames[c + 8];
       const Zx = frames[c + 9], Zy = frames[c + 10], Zz = frames[c + 11];
-      const n = obstacleParts(shown[i], W, tau, out);
+      const n = obstacleParts(shown[i], W, tau, out), modelled = models.ready(shown[i].kind);
       for (let k = 0; k < n; k++) {
         const o = k * STRIDE, geo = out[o], role = out[o + 1], x = out[o + 2], y = out[o + 3];
+        if (modelled && !keepsPart(shown[i].kind, role, skin)) continue;
         const sx = out[o + 4], sy = out[o + 5], sz = out[o + 6];
         const slot = geo === GEO.WALL ? 4 : role === ROLE.BODY ? geo : 2 + geo;
         const mesh = meshes[slot], j = count[slot]++;
@@ -133,6 +141,7 @@ export function createObstacleSkins({ track, def }) {
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
     }
     field.uniforms.uTime.value = tau;
+    models.update(tau, brokenUntil);
   }
 
   return {
@@ -145,11 +154,13 @@ export function createObstacleSkins({ track, def }) {
     setLook(nextDef) {
       body.color.set(nextDef.palette.obstacle);
       setLevels(nextDef);
+      skin = nextDef.roadSkin; models.setLook(nextDef);
     },
     dispose() {
       group.removeFromParent();
       for (const im of meshes) im.dispose();
       for (const o of owned) o.dispose();
+      models.dispose();
       owned.length = 0; shown = [];
     },
   };

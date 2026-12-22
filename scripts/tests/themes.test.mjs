@@ -5,6 +5,8 @@ import { BackSide } from 'three';
 import { THEME_IDS, THEME_PALETTES } from '../../src/contracts.js';
 import { THEME_DEFS } from '../../src/themes/themeManager.js';
 import { SKY_VERT, SKY_FRAG, createSkyMaterial } from '../../src/themes/skyShader.js';
+import { MODEL_INFO } from '../../src/render/modelKit.js';
+import { PROP_SHAPES } from '../../src/render/scenery.js';
 
 const COLOUR_FIELDS = ['fog', 'zenith', 'nadir', 'horizon', 'floor', 'accent', 'accent2', 'sunColor', 'hemiSky', 'hemiGround', 'signColor', 'landmarkGlow'];
 const isColour = (v) => Number.isInteger(v) && v >= 0 && v <= 0xffffff;
@@ -62,15 +64,19 @@ test('themes: createSkyMaterial', () => {
   }
 });
 
-test('themes: each theme carries a scenery kit of three props with positive weights', () => {
+test('themes: each theme carries a scenery kit of props with positive weights; each is a modelled piece or a built-in shape', () => {
   for (const def of Object.values(THEME_DEFS)) {
     const k = def.scenery;
     assert.ok(k && Object.isFrozen(k), `${def.id}.scenery frozen`);
     assert.ok(Number.isInteger(k.seed) && k.fill > 0 && k.fill <= 1, `${def.id}.scenery seed and fill`);
     assert.ok(isColour(k.body.color) && k.body.metalness >= 0 && k.body.roughness > 0, `${def.id}.scenery body`);
-    assert.equal(k.props.length, 3, `${def.id}: three props`);
+    assert.ok(k.props.length >= 3, `${def.id}: at least three props`);
     for (const p of k.props) {
-      assert.ok(p.weight > 0 && p.radius > 0 && p.sMin > 0 && p.sMax >= p.sMin && p.yMax >= p.yMin, `${def.id}.${p.id}`);
+      assert.ok(MODEL_INFO[p.id] || PROP_SHAPES[p.id], `${def.id}.${p.id}: a piece or a shape`);
+      assert.ok(!p.place || (MODEL_INFO[p.id] && (p.place === 'sea') === (MODEL_INFO[p.id].anchor === 'waterline')), `${def.id}.${p.id}: placed by its anchor`);
+      if (p.far) assert.ok(MODEL_INFO[p.id] && p.place && p.count > 0 && p.dMin > 0 && p.dMax >= p.dMin && p.sMin > 0 && p.sMax >= p.sMin, `${def.id}.${p.id}: a backdrop piece`);
+      else assert.ok(p.weight > 0 && (MODEL_INFO[p.id] || p.radius > 0) && p.sMin > 0 && p.sMax >= p.sMin && p.yMax >= p.yMin, `${def.id}.${p.id}`);
+      assert.ok(!p.far || !k.props.some((q) => q !== p && q.id === p.id), `${def.id}.${p.id}: a backdrop id is not also a near prop (createScenery draws by id)`);
       assert.ok(p.glow === undefined || isColour(p.glow), `${def.id}.${p.id}.glow`);
     }
   }

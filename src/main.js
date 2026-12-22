@@ -9,6 +9,7 @@
 //         speedScale=0.8..1.5 hops=0 break=1 reducedMotion=1   (mode, laps, rivals and skill apply to a race from the URL;
 //         the Studio's own choices apply to its races)
 //   quality=low|medium|high                                      render quality for this page (V cycles and stores it)
+//   road=asphalt|neon                                            road skin for this page (the Studio's Road switch stores it)
 //   touch=1 | touch=0                                            show the phone controls and layout on a computer, or never
 //   debug=1                                                      Stage 1's flat debug scene, bloom off (the Stage 2 world
 //                                                                scene is the default)
@@ -45,9 +46,13 @@ import { createAeroLabScene } from './garage/aeroLabScene.js';
 import { createGarageUi } from './garage/garageUi.js';
 import { createDebugScene } from './render/debugScene.js';
 import { createWorldScene } from './render/worldScene.js';
+import { loadModels, modelsUsedBy } from './render/modelKit.js';
+import { FURNITURE_MODELS } from './render/roadFurniture.js';
+import { OBSTACLE_PIECES } from './render/obstacleModels.js';
 import { createPipeline } from './render/pipeline.js';
-import { createThemeManager } from './themes/themeManager.js';
+import { createThemeManager, THEME_DEFS } from './themes/themeManager.js';
 import { resolveQuality, nextQuality, createResolutionState, resolutionStep } from './render/quality.js';
+import { resolveRoadSkin } from './render/roadSkins.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
 import { createDevice, startsAsTouch } from './ui/device.js';
@@ -73,7 +78,7 @@ const settings = loadSettings();
 // value is read here (Stage 2 prompt section 5.6). `?quality=` applies to this page only and is never stored.
 // A phone that has never chosen starts on LOW, which is sharp there (quality.js PHONE_LOW); a stored choice always wins.
 const phone = startsAsTouch(params.get('touch'));
-{ const raw = storage.get(STORAGE_KEYS.settings, null); settings.quality = raw && raw.quality ? resolveQuality(raw.quality) : phone ? 'LOW' : resolveQuality(null); }
+{ const raw = storage.get(STORAGE_KEYS.settings, null); settings.quality = raw && raw.quality ? resolveQuality(raw.quality) : phone ? 'LOW' : resolveQuality(null); settings.roadSkin = resolveRoadSkin(raw && raw.roadSkin); }
 // Renderer, MSAA target, composer with bloom (render/pipeline.js).
 const pipeline = createPipeline({ canvas, quality: resolveQuality(params.get('quality') ?? settings.quality), phone });
 // a phone drops the picture when the game waits in the background: the race stops, and a tap loads the page again
@@ -84,7 +89,11 @@ const camera = new PerspectiveCamera(68, 1, 0.3, 6000);
 // The scene (Stage 2 prompt 6.15 item 2): the world scene with the theme manager, or Stage 1's debug scene with the
 // contract's no-op theme hooks. The debug scene's flat colours are not set by luminance, so bloom is off while it draws.
 const useWorld = params.get('debug') !== '1';
+// The modelled environment kit (render/modelKit.js): fetched before the first world is built, so no theme builds without
+// its pieces. A file that is missing or slow only leaves its pieces out (the scenery falls back to what it has).
+if (useWorld) await Promise.race([loadModels(modelsUsedBy([...Object.values(THEME_DEFS).map((d) => d.scenery), { models: [...FURNITURE_MODELS, ...OBSTACLE_PIECES] }])).catch(() => null), new Promise((done) => setTimeout(done, 8000))]);
 const themes = useWorld ? createThemeManager({ pipeline }) : null;
+if (themes) themes.setRoadSkin(params.get('road') ?? settings.roadSkin);
 const scene = useWorld ? createWorldScene({ pipeline, themes, camera }) : createDebugScene();
 if (!useWorld) { pipeline.setBloomStrength(0); scene.scene.background = new Color(0x05070d); }
 const cameraRig = createCameraRig(camera);
@@ -241,6 +250,7 @@ const studio = createTrackStudio(ui, {
   onSound: () => applySound(),
   garage: () => openGarage(),
   onJetOptions: (key) => applyJetOption(key),
+  onRoadSkin: (skin) => setRoadSkin(skin),
   setControls: (change) => setControls(change), controlNote: () => controlNote,
   quality: () => pipeline.quality, nextQuality: () => input.press('qualityCycle'),
   canVibrate: haptics.can,
@@ -841,6 +851,14 @@ function setLook(id) {
   if (next === state.look || !state.hooks.progression.isUnlocked('theme', next)) return;      // always unlocked today; Stage 5 answers here
   state.look = next; state.hooks.theme = themes.hooksFor(next); scene.setLook?.(state.hooks);
   hud.toast('THEME: ' + themes.get(next).label);
+}
+
+/** The road skin (Studio's Road switch, ?road=asphalt|neon for this page): every look is rebuilt in it. Not a race input. */
+function setRoadSkin(skin) {
+  if (!themes) return;
+  themes.setRoadSkin(skin);
+  if (!state.track || !state.hooks) return;
+  state.hooks.theme = themes.hooksFor(state.look); scene.setLook?.(state.hooks);
 }
 
 /** UI actions, polled once per rendered frame. Menus own their presses: no camera or ghost toggles while one is open. */

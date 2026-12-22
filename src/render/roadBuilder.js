@@ -75,11 +75,12 @@ export function createRoad({ track, rings, def, assets }) {
   };
 
   const buf = buildRoadBuffers(rings), caps = buildGapCaps(rings), canopy = buildCanopy(rings), median = buildMedian(rings);
-  const deck = litMaterial(assets.deck, def.deck.glow, deckLevel);
-  const trim = litMaterial(assets.trim, def.trim.glow, GLOW.rail);
+  const glowOf = (d) => d.roadGlow || { deck: deckLevel, rail: GLOW.rail, glass: 1.0 };   // the road skin's levels (roadSkins.js)
+  const deck = litMaterial(assets.deck, def.deck.glow, glowOf(def).deck);
+  const trim = litMaterial(assets.trim, def.trim.glow, glowOf(def).rail);
   const capMat = new MeshBasicMaterial({ color: glowColor(def.palette.gapLip, GLOW.gapCap) });
   capMat.userData.glow = true;
-  const glass = glassMaterial(def), paintMat = paintMaterial(def);
+  const glass = glassMaterial(def, glowOf(def).glass), paintMat = paintMaterial(def);
   built.push(deck, trim, capMat, glass, paintMat);
 
   add(geo([['position', buf.deck.position, 3], ['normal', buf.deck.normal, 3], ['uv', buf.deck.uv, 2]], buf.deck.index), deck);
@@ -107,10 +108,10 @@ export function createRoad({ track, rings, def, assets }) {
       canopy: canopy.index.length / 3, paint: paint.index.length / 3, paintItems: items.length, forkCaps: buf.trim.forkCaps, lips: caps.lips.length },
     /** Restyle for another theme: maps, emissive gains and colours. No geometry changes. */
     setLook(nextDef, nextAssets) {
-      setMaps(deck, nextAssets.deck); deck.emissiveIntensity = glowGain(nextDef.deck.glow, deckLevel); deck.needsUpdate = true;
-      setMaps(trim, nextAssets.trim); trim.emissiveIntensity = glowGain(nextDef.trim.glow, GLOW.rail); trim.needsUpdate = true;
+      setMaps(deck, nextAssets.deck); deck.emissiveIntensity = glowGain(nextDef.deck.glow, glowOf(nextDef).deck); deck.needsUpdate = true;
+      setMaps(trim, nextAssets.trim); trim.emissiveIntensity = glowGain(nextDef.trim.glow, glowOf(nextDef).rail); trim.needsUpdate = true;
       glowColor(nextDef.palette.gapLip, GLOW.gapCap, capMat.color);
-      glowColor(nextDef.palette.rail, 1.0, glass.uniforms.uColor.value);
+      glowColor(nextDef.palette.rail, glowOf(nextDef).glass, glass.uniforms.uColor.value);
       PAINT_COLS.forEach((k, i) => glowColor(k ? nextDef.palette[k] : 0xffffff, 1.0, paintMat.uniforms.uCols.value[i]));
     },
     /** The deck markings of the obstacles in `defs` (the one place besides load and look where the road allocates). */
@@ -138,10 +139,10 @@ export function createRoad({ track, rings, def, assets }) {
 }
 
 /** The tunnel glass (port of the harness glassMaterial, text for text). Its ribs and closing edge are emitters. */
-function glassMaterial(theme) {
+function glassMaterial(theme, level = 1.0) {
   const m = new ShaderMaterial({
     transparent: true, depthWrite: false, side: DoubleSide, fog: true,     // fog: true makes three refresh fogColor and fogDensity from scene.fog
-    uniforms: { uColor: { value: glowColor(theme.palette.rail, 1.0) }, uTime: { value: 0 }, fogColor: { value: new Color(theme.fog) }, fogDensity: { value: theme.fogDensity } },
+    uniforms: { uColor: { value: glowColor(theme.palette.rail, level) }, uTime: { value: 0 }, fogColor: { value: new Color(theme.fog) }, fogDensity: { value: theme.fogDensity } },
     vertexShader: /* glsl */`
       attribute vec3 aAcs; varying vec3 vAcs; varying vec3 vView;
       void main() { vAcs = aAcs; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = mv.xyz; gl_Position = projectionMatrix * mv; }`,
