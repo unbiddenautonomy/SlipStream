@@ -1253,6 +1253,28 @@ export const CAR_BODY_NODE = 'body';
 export const kitNodeName = (slot) => 'kit_' + slot;
 
 /**
+ * A wheel, a reactor or a wing saved as a model file: one file per part, never per chassis. `CAR_PART_NODES[slot]` is
+ * the node that holds the part's meshes. The node's origin is the part's origin, the axes are the car's (+X right,
+ * +Y up, +Z rearward), the sizes are metres, the materials are CAR_MATERIALS. The game puts the origin on the mount.
+ *   wheel    the right-hand wheel and everything that spins. Origin at the hub centre, axle along X, outer face +X.
+ *            Custom properties `radius`, `width` (measured from the mesh when missing). The game mirrors it for the
+ *            left and scales radius and width to each seat. `wheel_fixed` (optional, beside it, same origin): what
+ *            does not spin (calliper, disc, upright).
+ *   reactor  origin on `mount_reactor`: the housing reaches ahead of it (-Z), the nozzle behind (+Z). Custom properties
+ *            `width`, `height`, `depth`. Scaled uniformly to the smaller of seat width / width and seat height /
+ *            height, and moved forward until its rearmost point is inside the footprint. Every empty whose name starts
+ *            with `nozzle` (one to four, custom property `radius`) is the centre of an outlet: a flame leaves it toward +Z.
+ *   wing     origin on `mount_wing`: the middle of its base on the deck, span along X, trailing edge +Z. Custom
+ *            properties `width`, `length` of the base. Never stretched; shrunk uniformly where the pad is smaller.
+ *            `flap` (optional, a child): an air brake, turned about X through its own origin (trailing edge up).
+ */
+export const CAR_PART_NODES = Object.freeze({ wheels: 'wheel', reactor: 'reactor', wing: 'wing' });
+export const CAR_WHEEL_FIXED_NODE = 'wheel_fixed';
+export const CAR_WING_FLAP_NODE = 'flap';
+export const CAR_NOZZLE_PREFIX = 'nozzle';
+export const CAR_NOZZLE_MAX = 4;
+
+/**
  * The material names of a part file and what the game does with each. A material whose name STARTS with one of these
  * (so `.001` or `ss_glass_quarter` is fine) is driven by the build; any other material keeps its saved look. A mesh's
  * vertex colour (COLOR_0) multiplies the colour either way: it holds baked shading. Glass keeps its saved opacity.

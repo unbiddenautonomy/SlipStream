@@ -15,10 +15,10 @@ import { CAR_MOUNTS, KIT_NONE } from '../contracts.js';
 import { createCarMaterial, createGhostMaterial, paneMaterial, setLivery, setLamps, CAR_GLOW } from './carMaterial.js';
 import { mirrorX } from './carGeo.js';
 import { DEFAULT_PARTS, KITS, sanitizeKit, kitOfPieces } from './carParts.js';
-import { adoptedChassis } from './partStandard.js';
+import { adoptedChassis, adoptedPart, mirrorIndexed } from './partStandard.js';
 import { glowColor, RENDER_ORDER } from '../render/glow.js';
 
-/** Behind a chassis id: the generated chassis, even where a model file has been adopted under the id. */
+/** Behind a part id: the generated part, even where a model file has been adopted under the id. */
 export const GEN = '@generated';
 export const RIG = Object.freeze({ travelGain: 0.35, droop: 0.12, steerLock: 0.35, lean: 0.03, leanSpeed: 60, leanLambda: 8, wheelLambdaGround: 30, wheelLambdaAir: 10, flameLambda: 12, nodeLambda: 9, brakeLambda: 14, brakeSpeed: 20, hazardHz: 3, hazardLow: 0.12 });
 
@@ -46,11 +46,13 @@ export function createCarKit({ quality = 'high' } = {}) {
   const memo = (key, make) => { let v = cache.get(key); if (v === undefined) { v = make(); cache.set(key, v); } return v; };
   const keep = (g) => { if (g) owned.push(g); return g; };
   const id = (table, x, slot) => (table[x] ? x : DEFAULT_PARTS[slot]);
+  /** A wheel, reactor or wing as asked for: the id the table knows, the model file adopted under it (none behind GEN) and the cache key. */
+  const pick = (table, x, slot) => { const gen = typeof x === 'string' && x.endsWith(GEN), pid = id(table, gen ? x.slice(0, -GEN.length) : x, slot), file = gen ? null : adoptedPart(slot, pid); return { pid, file, key: pid + (file ? '' : GEN) }; };
   const pool = { lit: [], ghost: [], flame: [] }; let gone = false;
   // the exhaust plume: an outer cone and a short inner core (both open, unit radius at the nozzle, unit length along +Z)
   const cone = (r0, r1, len) => new CylinderGeometry(r1, r0, len, 20, 6, true).rotateX(Math.PI / 2).translate(0, 0, len / 2);
   const plume = [cone(1, 0.22, 1), cone(0.56, 0.08, 0.5)], flameGeo = mergeGeometries(plume); for (const g of plume) g.dispose();
-  const node = (n) => ({ kind: n.kind, side: n.side || 0, pos: n.pos, geo: keep(fuse(n.list)) });
+  const node = (n) => ({ kind: n.kind, side: n.side || 0, pos: n.pos, geo: keep(fuse(n.list)), rest: 0.10 });
 
   const seatOf = (id) => CAR_MOUNTS[id].seat;
   /**
@@ -79,26 +81,44 @@ export function createCarKit({ quality = 'high' } = {}) {
     const f = frame(x), sel = sanitizeKit(pieces, f.id, f.kits), on = (k) => k === 'body' || sel[k] !== KIT_NONE, names = Object.keys(f.pieces).filter(on);
     return memo(`c:${f.key}:${names.join()}`, () => ({ ...f, geo: keep(fuse(names.map((k) => f.pieces[k].clone()))), panes: f.panes.filter((p) => on(p.piece)) }));
   };
-  const reactor = (x) => memo('r:' + id(REACTORS, x, 'reactor'), () => { const r = REACTORS[id(REACTORS, x, 'reactor')](q); return { geo: keep(fuse(r.list)), exit: r.exit, flames: r.flames, nodes: r.nodes.map(node) }; });
-  /** An aero kit is fitted to its chassis: the room above and behind the wing mount and the nose differ. */
-  const wing = (x, chassisId) => { const ch = frame(chassisId); return memo('a:' + id(WINGS, x, 'wing') + ':' + ch.key, () => {
-    const H = ch.hard, w = WINGS[id(WINGS, x, 'wing')](q, { top: ENV.top - H.wingMount[1], tailRoom: ENV.tail - 0.01 - H.wingMount[2], nose: H.frontNose, noseHalf: H.noseHalf });
-    if (!ch.front) for (const g of [...w.front, ...w.nodes.filter((n) => n.kind === 'canard').flatMap((n) => n.list)]) g.dispose();      // the car has a splitter of its own
-    return { rear: keep(fuse(w.rear)), front: ch.front ? keep(fuse(w.front)) : null, nodes: w.nodes.filter((n) => ch.front || n.kind !== 'canard').map(node) };
+  /** `size`: the seat a reactor is built for (null: the contract's). A reactor from a file has no moving nodes. */
+  const reactor = (x) => { const p = pick(REACTORS, x, 'reactor'); return memo('r:' + p.key, () => {
+    if (p.file) return { geo: p.file.geo, exit: p.file.exit, flames: p.file.flames, nodes: [], size: p.file };
+    const r = REACTORS[p.pid](q); return { geo: keep(fuse(r.list)), exit: r.exit, flames: r.flames, nodes: r.nodes.map(node), size: null };
   }); };
-  /** One wheel: `side` -1 left, +1 right. The fixed half carries the chassis' fender, if it has one. */
-  const wheel = (x, rear, side, chassisId) => { const ch = frame(chassisId), wid = id(WHEELS, x, 'wheels'); return memo(`w:${wid}:${rear ? 1 : 0}:${side}:${ch.fender ? ch.key : '-'}`, () => {
-    const w = WHEELS[wid](rear, q), fixed = ch.fender ? [...w.fixed, fender(ch.fender, w.R, w.W)] : w.fixed;
-    return { R: w.R, W: w.W, spin: keep(fuse(side > 0 ? w.spin : mirrored(w.spin))), fixed: keep(fuse(side > 0 ? fixed : mirrored(fixed))) };
+  /**
+   * An aero kit is fitted to its chassis: the room above and behind the wing mount and the nose differ. A wing from a
+   * file is one shape: `k` shrinks it where the chassis' pad is smaller than its base, and it has no front element.
+   */
+  const wing = (x, chassisId) => { const ch = frame(chassisId), p = pick(WINGS, x, 'wing'); return memo('a:' + p.key + ':' + ch.key, () => {
+    if (p.file) {
+      const f = p.file, seat = ch.seats.wing, k = Math.min(1, seat.width / f.width, seat.length / f.length);
+      return { rear: f.rear, front: null, k, nodes: f.flap ? [{ kind: 'flap', side: 0, pos: f.flap.pos, geo: f.flap.geo, rest: 0 }] : [] };
+    }
+    const H = ch.hard, w = WINGS[p.pid](q, { top: ENV.top - H.wingMount[1], tailRoom: ENV.tail - 0.01 - H.wingMount[2], nose: H.frontNose, noseHalf: H.noseHalf });
+    if (!ch.front) for (const g of [...w.front, ...w.nodes.filter((n) => n.kind === 'canard').flatMap((n) => n.list)]) g.dispose();      // the car has a splitter of its own
+    return { rear: keep(fuse(w.rear)), front: ch.front ? keep(fuse(w.front)) : null, k: 1, nodes: w.nodes.filter((n) => ch.front || n.kind !== 'canard').map(node) };
+  }); };
+  /**
+   * One wheel: `side` -1 left, +1 right. The fixed half carries the chassis' fender, if it has one. `seat`: the seat the
+   * wheel is built for (null: the contract's); a wheel from a file is built for its own radius and width.
+   */
+  const wheel = (x, rear, side, chassisId) => { const ch = frame(chassisId), p = pick(WHEELS, x, 'wheels'); return memo(`w:${p.key}:${rear ? 1 : 0}:${side}:${ch.fender ? ch.key : '-'}`, () => {
+    if (p.file) {
+      const f = p.file, fixed = [f.fixed && f.fixed.toNonIndexed(), ch.fender && fender(ch.fender, f.R, f.W)].filter(Boolean);
+      return { R: f.R, W: f.W, seat: { radius: f.R, width: f.W }, spin: side > 0 ? f.spin : keep(mirrorIndexed(f.spin)), fixed: keep(fuse(side > 0 ? fixed : mirrored(fixed))) };
+    }
+    const w = WHEELS[p.pid](rear, q), fixed = ch.fender ? [...w.fixed, fender(ch.fender, w.R, w.W)] : w.fixed;
+    return { R: w.R, W: w.W, seat: null, spin: keep(fuse(side > 0 ? w.spin : mirrored(w.spin))), fixed: keep(fuse(side > 0 ? fixed : mirrored(fixed))) };
   }); };
   /**
    * One axle of a build (right side): where the hub is, how far the wheel is scaled to the seat, and the wishbones (the
    * model mirrors the mesh for the left). A closed body from a file has no wishbones: geo is null.
    * The mount is the hub of the seat's own wheel: a narrower wheel moves out until its outer face is the seat's.
    */
-  const arm = (chassisId, wheelsId, rear) => { const ch = frame(chassisId), wid = id(WHEELS, wheelsId, 'wheels'); return memo(`s:${ch.key}:${wid}:${rear ? 1 : 0}`, () => {
-    const mount = rear ? 'wheel_rr' : 'wheel_fr', seat = ch.seats[mount], std = seatOf(mount), sr = seat.radius / std.radius, sw = seat.width / std.width;
-    const w = wheel(wid, rear, 1, chassisId), W = w.W * sw, hubX = ch.mounts[mount][0] + (seat.width - W) / 2, base = { hubX, z: ch.mounts[mount][2], sr, sw, R: w.R * sr, W };
+  const arm = (chassisId, wheelsId, rear) => { const ch = frame(chassisId), p = pick(WHEELS, wheelsId, 'wheels'); return memo(`s:${ch.key}:${p.key}:${rear ? 1 : 0}`, () => {
+    const mount = rear ? 'wheel_rr' : 'wheel_fr', seat = ch.seats[mount], w = wheel(wheelsId, rear, 1, chassisId), std = w.seat || seatOf(mount), sr = seat.radius / std.radius, sw = seat.width / std.width;
+    const W = w.W * sw, hubX = ch.mounts[mount][0] + (seat.width - W) / 2, base = { hubX, z: ch.mounts[mount][2], sr, sw, R: w.R * sr, W };
     if (!ch.hard.pivot) return { ...base, geo: null, px: 0, mid: 0, len: 1 };
     const [px, yLo, yHi] = ch.hard.pivot[rear ? 'r' : 'f'], len = hubX - W / 2 - 0.05 - px, mid = (yLo + yHi) / 2;
     return { ...base, geo: keep(fuse([wishbones(len, yLo - mid, yHi - mid)])), px, mid, len };
@@ -119,7 +139,7 @@ export function createCarKit({ quality = 'high' } = {}) {
 /**
  * request: { parts: { chassis, wheels, reactor, wing }, pieces?: { <kit slot>: piece id } (default: stock), livery: what carMaterial.setLivery takes (loadouts.paintOf(loadout)),
  *            glow: hex, trail?: hex of the exhaust flame and the trails (default: glow),
- *            fileChassis?: false builds the generated chassis even where a model file has been adopted (default true),
+ *            partFiles?: false builds every part generated, even where a model file has been adopted (default true),
  *            role: 'player' | 'rival' | 'ghost', envMap?, envMapIntensity? }
  * Returns a ShipModel with update(cue, dt), plus setLivery, setGlow, setTrail, anchors, corners and info.
  * Every part is placed from the chassis' mounts (contracts CAR_MOUNTS): the reactor in `reactor`, the aero kit's rear
@@ -128,25 +148,25 @@ export function createCarKit({ quality = 'high' } = {}) {
  */
 export function buildCarModel(kit, request) {
   const { pieces = null, livery, glow, role = 'player', envMap = null, envMapIntensity = 1 } = request, ghost = role === 'ghost';
-  const parts = request.fileChassis === false ? { ...request.parts, chassis: request.parts.chassis + GEN } : request.parts;
+  const parts = request.partFiles === false ? Object.fromEntries(Object.entries(request.parts).map(([slot, x]) => [slot, x + GEN])) : request.parts;
   const ch = kit.chassis(parts.chassis, pieces), re = kit.reactor(parts.reactor), wi = kit.wing(parts.wing, parts.chassis), M = ch.mounts;
-  const std = CAR_MOUNTS.reactor.seat, seat = ch.seats.reactor, rs = Math.min(seat.width / std.width, seat.height / std.height);      // a smaller socket takes a smaller reactor
+  const std = re.size || CAR_MOUNTS.reactor.seat, seat = ch.seats.reactor, rs = Math.min(seat.width / std.width, seat.height / std.height);      // a smaller socket takes a smaller reactor
   const rc = [M.reactor[0], M.reactor[1], Math.min(M.reactor[2], ENV.tail - 0.01 - re.exit * rs)];      // the reactor slides forward until its nozzle is inside the envelope
   const material = ghost ? kit.take('ghost', () => createGhostMaterial(glow)) : kit.take('lit', () => createCarMaterial());
   if (ghost) glowColor(glow, CAR_GLOW.ghost, material.color);
   else { material.envMap = envMap; material.envMapIntensity = envMapIntensity; setLivery(material, livery); setLamps(material, glow); }
   const root = new Group(), body = new Group(); root.add(body);
   const put = (geo, pos, parent = body) => { if (!geo) return null; const m = new Mesh(geo, material); if (pos) m.position.set(pos[0], pos[1], pos[2]); parent.add(m); return m; };
-  put(ch.geo); put(re.geo, rc).scale.setScalar(rs); put(wi.rear, M.wing); put(wi.front);
+  put(ch.geo); put(re.geo, rc).scale.setScalar(rs); const rear = put(wi.rear, M.wing); if (rear) rear.scale.setScalar(wi.k); put(wi.front);
 
   for (const p of ch.panes) { const m = put(p.geo); if (!ghost) { m.material = paneMaterial(material, p.opacity); m.renderOrder = RENDER_ORDER.glass; } }
 
   // animated nodes
   const nodes = [];
   const at = (o, p, k = 1) => [o[0] + p[0] * k, o[1] + p[1] * k, o[2] + p[2] * k];
-  const addNode = (n, origin, k = 1) => nodes.push({ kind: n.kind, side: n.side, k, mesh: put(n.geo, at(origin, n.pos, k)), v: 0 });
+  const addNode = (n, origin, k = 1) => { const mesh = put(n.geo, at(origin, n.pos, k)); if (mesh && n.kind !== 'iris') mesh.scale.setScalar(k); nodes.push({ kind: n.kind, side: n.side, k, rest: n.rest, mesh, v: 0 }); };
   for (const n of re.nodes) addNode(n, rc, rs);
-  for (const n of wi.nodes) addNode(n, n.kind === 'flap' ? M.wing : [0, 0, 0]);
+  for (const n of wi.nodes) addNode(n, n.kind === 'flap' ? M.wing : [0, 0, 0], n.kind === 'flap' ? wi.k : 1);
 
   // wheels and wishbones
   const wheels = [], corners = [];
@@ -188,7 +208,7 @@ export function buildCarModel(kit, request) {
     }
     for (const n of nodes) {
       if (n.kind === 'iris') { n.v = damp(n.v, boost, RIG.nodeLambda, dt); const k = (0.86 + 0.24 * n.v) * n.k; n.mesh.scale.set(k, k, n.k); }
-      else if (n.kind === 'flap') { const brake = (1 - cue.throttle) * Math.min(cue.speed / 40, 1); n.v = damp(n.v, cue.driftDir ? 0.62 : brake, RIG.nodeLambda, dt); n.mesh.rotation.x = -(0.10 + 0.40 * n.v); }
+      else if (n.kind === 'flap') { const brake = (1 - cue.throttle) * Math.min(cue.speed / 40, 1); n.v = damp(n.v, cue.driftDir ? 0.62 : brake, RIG.nodeLambda, dt); n.mesh.rotation.x = -(n.rest + 0.40 * n.v); }
       else if (n.kind === 'canard') { n.v = damp(n.v, cue.isAirborne ? 0.5 : cue.steer * n.side, RIG.nodeLambda, dt); n.mesh.rotation.x = -0.22 * n.v; }
     }
     // lamps: tail lamps brighten off the throttle at speed (the same cue raises the air brake); amber hazard flash in Limp Mode

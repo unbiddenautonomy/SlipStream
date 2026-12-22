@@ -2,14 +2,14 @@
 // saved model file. The file is made here, with the numbers of the first modelled car.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Group, Object3D, Mesh, BoxGeometry, MeshStandardMaterial, Color, Float32BufferAttribute } from 'three';
-import { CAR_MOUNTS, CAR_MOUNT_IDS, CAR_LOOK_SLOTS, CAR_KIT_SLOTS, CAR_MATERIALS, carMaterialRole } from '../../src/contracts.js';
+import { Group, Object3D, Mesh, BoxGeometry, CylinderGeometry, MeshStandardMaterial, Color, Float32BufferAttribute, Box3 } from 'three';
+import { CAR_MOUNTS, CAR_MOUNT_IDS, CAR_LOOK_SLOTS, CAR_KIT_SLOTS, CAR_MATERIALS, CAR_PART_NODES, CAR_FOOTPRINT, carMaterialRole } from '../../src/contracts.js';
 import { createCarKit, buildCarModel } from '../../src/garage/carAssembler.js';
 import { MATERIAL_SURFACE, SURF, createCarMaterial, setLivery } from '../../src/garage/carMaterial.js';
 import { DEFAULT_PARTS, KITS, KIT_LABEL, allBuilds, kitOptions, sanitizeKit } from '../../src/garage/carParts.js';
 import { DEFAULT_LOADOUT, DEFAULT_LOOK, LIVERIES, GLOWS, LOOKS, LOOK_LABEL, liveryOf, glowOf, paintOf, trailOf, sanitizeLook, sanitizeLoadout, sameLoadout, rivalLoadouts } from '../../src/garage/loadouts.js';
-import { readChassis, adoptChassis, adoptedChassis, dropChassis } from '../../src/garage/partStandard.js';
-import { CHASSIS_FILES } from '../../src/garage/chassisFiles.js';
+import { readChassis, adoptChassis, adoptedChassis, dropChassis, readPart, adoptPart, adoptedPart, dropPart, partKind } from '../../src/garage/partStandard.js';
+import { CHASSIS_FILES, PART_FILES, carFiles } from '../../src/garage/carFiles.js';
 import { usesFile } from '../../src/garage/garageHooks.js';
 import { GEN } from '../../src/garage/carAssembler.js';
 import fs from 'node:fs';
@@ -134,6 +134,94 @@ test('a saved chassis that breaks the standard is rejected with the reason', () 
   fails((o) => o.traverse((n) => { if (n.isMesh) n.material.name = 'x'; }), /ss_paint/);
 });
 
+// ------------------------------------------------------------------------------------------------ saved wheels, reactors, wings
+// Each file is saved away from the scene's origin: only the node's own origin counts.
+const node = (name, pos = [0, 0, 0], data = {}) => { const o = new Object3D(); o.name = name; o.position.set(...pos); Object.assign(o.userData, data); return o; };
+function wheelFile({ radius = 0.30, width = 0.24, fixed = true, props = true } = {}) {
+  const root = new Group(), w = node('wheel', [3, 1, 0], props ? { radius, width } : {}), tyre = new Mesh(new CylinderGeometry(radius, radius, width, 24).rotateZ(Math.PI / 2), mat('ss_tyre')); tyre.name = 'tyre';
+  w.add(tyre, box('spoke', mat('ss_rim'), [0.02, radius * 1.2, 0.04], [width / 2 - 0.02, 0, 0])); root.add(w);
+  if (fixed) { const f = node('wheel_fixed', [3, 1, 0]); f.add(box('calliper', mat('ss_accent'), [0.05, 0.08, 0.15], [0, radius * 0.5, 0])); root.add(f); }
+  return root;
+}
+function reactorFile({ width = 0.80, height = 0.26, depth = 0.30, tail = 0.12, nozzles = [[-0.2, 0.07], [0.2, 0.07]] } = {}) {
+  const root = new Group(), r = node('reactor', [0, 2, 5], { width, height, depth });
+  r.add(box('housing', mat('ss_trim'), [width, height, depth], [0, 0, -depth / 2]), box('pipe', mat('steel', { color: 0x888888, metalness: 1, roughness: 0.3 }), [0.5, 0.12, tail], [0, 0, tail / 2]));
+  nozzles.forEach(([x, radius], i) => r.add(node('nozzle_' + i, [x, 0, tail], radius === null ? {} : { radius }))); root.add(r); return root;
+}
+function wingFile({ width = 0.60, length = 0.24, span = 1.5, flap = true } = {}) {
+  const root = new Group(), w = node('wing', [-4, 0, 1], { width, length });
+  w.add(box('plane', mat('ss_trim'), [span, 0.02, 0.25], [0, 0.22, 0.05]), box('stand_l', mat('ss_trim'), [0.03, 0.22, length], [-width / 2 + 0.015, 0.11, 0]), box('stand_r', mat('ss_trim'), [0.03, 0.22, length], [width / 2 - 0.015, 0.11, 0]));
+  if (flap) { const f = node('flap', [0, 0.24, 0.14]); f.add(box('blade', mat('ss_paint'), [span, 0.01, 0.10], [0, 0, 0.05])); w.add(f); }
+  root.add(w); return root;
+}
+const FILES = { wheels: wheelFile, reactor: reactorFile, wing: wingFile };
+const extent = (o) => new Box3().setFromObject(o);
+
+test('part files: a wheel, a reactor and a wing are read in their own space, with their sizes and markers', () => {
+  assert.deepEqual(Object.keys(FILES), Object.keys(CAR_PART_NODES)); assert.equal(partKind(whiteCar()), 'chassis'); assert.equal(partKind(new Group()), null);
+  for (const slot of Object.keys(FILES)) assert.equal(partKind(FILES[slot]()), slot);
+  const w = readPart('wheels', wheelFile()); assert.deepEqual(w.issues.errors, []);
+  near(w.part.R, 0.30); near(w.part.W, 0.24); w.part.spin.computeBoundingBox(); near(w.part.spin.boundingBox.max.y, 0.30, 1e-6, 'counted from the hub'); near(w.part.spin.boundingBox.min.x, -0.12, 1e-6);
+  assert.ok(w.part.fixed && w.part.spin.attributes.aTint && w.part.spin.attributes.aSurf && w.part.spin.index);
+  const bare = readPart('wheels', wheelFile({ fixed: false, props: false })).part; assert.equal(bare.fixed, null); near(bare.R, 0.30, 1e-6, 'measured'); near(bare.W, 0.24, 1e-6, 'measured');
+  const r = readPart('reactor', reactorFile()); assert.deepEqual(r.issues.errors, []);
+  near(r.part.exit, 0.12); assert.deepEqual([r.part.width, r.part.height, r.part.depth], [0.80, 0.26, 0.30]);
+  assert.deepEqual(r.part.flames.map((f) => f.pos.map((v) => +v.toFixed(6))), [[-0.2, 0, 0.12], [0.2, 0, 0.12]]); assert.deepEqual(r.part.flames.map((f) => f.r), [0.07, 0.07]);
+  assert.ok(r.issues.warnings.some((x) => /steel/.test(x)), 'a material outside the standard keeps its look and is named');
+  const g = readPart('wing', wingFile()); assert.deepEqual(g.issues.errors, []);
+  assert.deepEqual(g.part.flap.pos.map((v) => +v.toFixed(6)), [0, 0.24, 0.14]); near(g.part.box.max[2], 0.24, 1e-6, 'the flap counts'); near(g.part.box.max[0], 0.75); assert.equal(readPart('wing', wingFile({ flap: false })).part.flap, null);
+});
+
+test('part files: what breaks the standard is rejected or named', () => {
+  const fails = (slot, change, re) => { const o = FILES[slot](); change(o); const r = readPart(slot, o); assert.equal(r.part, null); assert.ok(r.issues.errors.some((e) => re.test(e)), r.issues.errors.join('; ')); };
+  const warns = (slot, o, re) => { const r = readPart(slot, o); assert.ok(r.part, r.issues.errors.join('; ')); assert.ok(r.issues.warnings.some((e) => re.test(e)), r.issues.warnings.join('; ')); };
+  fails('wheels', (o) => { o.getObjectByName('wheel').name = 'tyre_group'; }, /node wheel is missing/);
+  fails('wheels', (o) => { o.getObjectByName('wheel').userData.radius = -1; }, /radius must be/);
+  fails('wheels', (o) => o.add(box('stray', mat('ss_rim'), [1, 1, 1], [0, 0, 0])), /stray is in no piece/);
+  fails('reactor', (o) => { o.getObjectByName('nozzle_0').userData.radius = 'wide'; }, /radius must be/);
+  fails('reactor', (o) => { for (let i = 2; i < 5; i++) o.getObjectByName('reactor').add(node('nozzle_' + i, [0, 0, 0.1], { radius: 0.05 })); }, /at most 4/);
+  fails('wing', (o) => { const w = o.getObjectByName('wing'); for (const c of [...w.children]) if (c.isMesh) c.removeFromParent(); }, /no mesh of its own/);
+  warns('wheels', (() => { const o = wheelFile(); o.getObjectByName('wheel').userData.radius = 0.25; return o; })(), /radius is saved as 0.25 but the mesh measures 0.300/);
+  warns('wheels', (() => { const o = wheelFile(); o.getObjectByName('tyre').position.x = 0.1; return o; })(), /not centred/);
+  warns('reactor', reactorFile({ nozzles: [] }), /no flame/); warns('reactor', reactorFile({ nozzles: [[0, null]] }), /has no radius/);
+  assert.throws(() => readPart('chassis', whiteCar()), /no part files/);
+});
+
+test('part files: fitted on a saved chassis and on every generated one, scaled to the seats, mirrored, and the generated part stays behind GEN', () => {
+  const ids = { wheels: 'mag_claws', reactor: 'overdrive_turbine', wing: 'tri_wing_downforce' }, livery = paintOf(DEFAULT_LOADOUT);
+  assert.ok(adoptChassis('test_white', whiteCar()).chassis); for (const slot of Object.keys(ids)) assert.ok(adoptPart(slot, ids[slot], FILES[slot]()).part, slot);
+  const kit = createCarKit({ quality: 'low' }), cue = { speed: 60, steer: 0, throttle: 0, suspension: 0, isAirborne: false, boost: 0, driftDir: 0, driftTier: 0, isLimpMode: false, time: 1 };
+  for (const chassis of ['test_white', ...new Set(allBuilds().map((b) => b.chassis))]) {
+    const m = buildCarModel(kit, { parts: { chassis, ...ids }, livery, glow: 0x9fe8ff }), ch = kit.chassis(chassis), M = ch.mounts;
+    m.root.updateMatrixWorld(true);
+    m.wheels.forEach((w, i) => {
+      const c = m.corners[i], seat = ch.seats[i < 2 ? 'wheel_fr' : 'wheel_rr'], at = M[i < 2 ? 'wheel_fr' : 'wheel_rr'], b = extent(w.children[0]);
+      near(c.R, seat.radius, 1e-9, `${chassis}: the wheel fills its seat`); near(c.W, seat.width, 1e-9); near(w.position.y - c.R, CAR_FOOTPRINT.road, 1e-6, 'on the road'); near(Math.abs(w.position.x), at[0], 1e-6);
+      near(b.max.y - b.min.y, 2 * seat.radius, 1e-4, 'drawn at the seat\'s radius'); near(b.max.x - b.min.x, seat.width, 1e-4);
+      assert.equal(w.children.length, 2, 'the fixed half is there');
+    });
+    // left and right wheels are mirror images with their faces outward
+    const L = m.wheels[0].children[0].geometry, R = m.wheels[1].children[0].geometry; assert.notEqual(L, R); near(L.attributes.position.getX(5), -R.attributes.position.getX(5)); near(L.attributes.normal.getX(5), -R.attributes.normal.getX(5)); assert.equal(L.index.array[1], R.index.array[2]);
+    // the reactor: on its mount, scaled to the seat, inside the footprint; a flame at each nozzle
+    const seat = ch.seats.reactor, rs = Math.min(seat.width / 0.80, seat.height / 0.26), rc = m.anchors.rearCore;
+    near(rc[2], Math.min(M.reactor[2], CAR_FOOTPRINT.tail - 0.01 - 0.12 * rs), 1e-6, `${chassis}: the reactor's place`); assert.equal(m.flames.length, 2);
+    near(m.flames[1].position.x, 0.2 * rs, 1e-6); near(m.flames[1].position.z, rc[2] + 0.12 * rs, 1e-6); near(m.flames[1].userData.spec.r, 0.07 * rs, 1e-9);
+    // the wing: on its mount, never stretched; the flap turns about its hinge
+    const flap = []; m.body.traverse((o) => { if (o.isMesh && o.geometry === adoptedPart('wing', ids.wing).flap.geo) flap.push(o); });
+    const k = Math.min(1, ch.seats.wing.width / 0.60, ch.seats.wing.length / 0.24); assert.equal(flap.length, 1); near(flap[0].scale.x, k); near(flap[0].position.y, M.wing[1] + 0.24 * k, 1e-6); near(flap[0].rotation.x, 0, 1e-9, 'at rest as it was saved');
+    m.update(cue, 10); assert.ok(flap[0].rotation.x < -0.3, 'the air brake rises off the throttle');
+    const gen = buildCarModel(kit, { parts: { chassis, ...ids }, livery, glow: 0x9fe8ff, partFiles: false }); assert.equal(gen.flames.length, 1, 'the generated turbine has one nozzle'); assert.notEqual(gen.info.triangles, m.info.triangles);
+    const ghost = buildCarModel(kit, { parts: { chassis, ...ids }, livery, glow: 0x9fe8ff, role: 'ghost' });
+    for (const x of [m, gen, ghost]) { x.root.updateMatrixWorld(true); x.root.traverse((o) => { for (const v of o.matrixWorld.elements) assert.ok(Number.isFinite(v)); }); x.dispose(); }
+  }
+  // a pad smaller than the wing's base shrinks it
+  const small = whiteCar(); Object.assign(small.getObjectByName('mount_wing').userData, { width: 0.30, length: 0.24 }); assert.ok(adoptChassis('test_small', small).chassis);
+  const s = buildCarModel(kit, { parts: { chassis: 'test_small', ...ids }, livery, glow: 0x9fe8ff }); let rear = null; s.body.traverse((o) => { if (o.isMesh && o.geometry === adoptedPart('wing', ids.wing).rear) rear = o; }); near(rear.scale.x, 0.5); s.dispose();
+  // the parts that have no file are still the generated ones
+  const other = buildCarModel(kit, { parts: { chassis: 'test_white', ...DEFAULT_PARTS, chassis: 'test_white' }, livery, glow: 0x9fe8ff }); assert.ok(other.info.triangles > 0); other.dispose();
+  kit.dispose(); dropChassis('test_white'); dropChassis('test_small'); for (const slot of Object.keys(ids)) { dropPart(slot, ids[slot]); assert.equal(adoptedPart(slot, ids[slot]), null); }
+});
+
 // ------------------------------------------------------------------------------------------------ the shipped files
 async function shipped(file) {
   const { bare } = withoutTextures(fs.readFileSync(new URL('../../public/cars/' + file, import.meta.url)));
@@ -142,7 +230,8 @@ async function shipped(file) {
 }
 
 test('every shipped chassis file passes the standard, and KITS lists exactly its pieces', async () => {
-  assert.deepEqual(fs.readdirSync(new URL('../../public/cars/', import.meta.url)).sort(), Object.values(CHASSIS_FILES).sort(), 'every file is a chassis of the table');
+  assert.deepEqual(fs.readdirSync(new URL('../../public/cars/', import.meta.url)).sort(), carFiles().map((f) => f.file).sort(), 'every file is in a table, and every table entry has its file');
+  for (const slot of Object.keys(PART_FILES)) for (const [id, file] of Object.entries(PART_FILES[slot])) { assert.ok(allBuilds().some((b) => b[slot] === id), `${slot} ${id} is a part of the game`); const r = readPart(slot, await shipped(file)); assert.deepEqual(r.issues.errors, [], file); }
   for (const [id, file] of Object.entries(CHASSIS_FILES)) {
     const { chassis: c, issues } = readChassis(await shipped(file));
     assert.deepEqual(issues.errors, [], file);
@@ -157,7 +246,7 @@ test('every shipped chassis file passes the standard, and KITS lists exactly its
 test('the white car: the player gets the file, rivals its stand-in; pieces come off; the default build is its reference look', async () => {
   const id = 'interceptor_v8'; assert.ok(adoptChassis(id, await shipped(CHASSIS_FILES[id])).chassis);
   const kit = createCarKit({ quality: 'high' }), req = (more) => ({ parts: DEFAULT_PARTS, livery: paintOf(DEFAULT_LOADOUT), glow: 0x9fe8ff, ...more });
-  const file = buildCarModel(kit, req()), gen = buildCarModel(kit, req({ fileChassis: false })), bare = buildCarModel(kit, req({ pieces: { splitter: 'none', skirts: 'none', diffuser: 'none', scoop: 'none', cover: 'none', vents: 'none' } }));
+  const file = buildCarModel(kit, req()), gen = buildCarModel(kit, req({ partFiles: false })), bare = buildCarModel(kit, req({ pieces: { splitter: 'none', skirts: 'none', diffuser: 'none', scoop: 'none', cover: 'none', vents: 'none' } }));
   assert.ok(file.info.triangles > 250000); assert.ok(gen.info.triangles < 42000, 'the generated Interceptor is still there'); assert.equal(kit.chassis(id + GEN).file, null);
   const off = file.info.triangles - bare.info.triangles; assert.ok(off > 26000 && off < 27000, `splitter, skirts, diffuser and scoop came off (${off} triangles); cover and vents stayed`);
   assert.ok(file.info.meshes <= 24, `${file.info.meshes} draw calls`);

@@ -17,7 +17,7 @@ import { createJetKit, buildJetModel } from '../render/jetRig.js';
 export const kitLevel = (quality, role) => (quality === 'HIGH' || (quality === 'MEDIUM' && role === 'player') ? 'high' : 'low');
 
 /**
- * Whether a racer's car is built from its chassis' model file, where it has one (chassisFiles.js). The first modelled
+ * Whether a racer's car is built from its parts' model files, where they have one (carFiles.js). The first modelled
  * chassis is 265,000 triangles, six times a generated car, so until it has a light version only the player's own car
  * and its ghost get it, and only from the high kit. Everyone else drives the chassis' generated stand-in.
  */
@@ -57,7 +57,7 @@ export function createGarageHooks({ storage, isUnlocked = () => true, onLoadoutC
       if (request.vehicleType !== 'car') return null;                 // any other class falls back to the rig's own model
       const l = sanitizeLoadout(request.loadout);                     // null (no build) gives the default build in the default paint
       return buildCarModel(kit(kitLevel(request.quality, request.role)), {
-        parts: l.parts, pieces: l.kit, fileChassis: usesFile(request.quality, request.role), livery: paintOf(l), glow: request.glow, trail: request.trail ?? request.glow, role: request.role,
+        parts: l.parts, pieces: l.kit, partFiles: usesFile(request.quality, request.role), livery: paintOf(l), glow: request.glow, trail: request.trail ?? request.glow, role: request.role,
         envMap: request.envMap ?? null, envMapIntensity: request.envMapIntensity ?? 1,
       });
     },
