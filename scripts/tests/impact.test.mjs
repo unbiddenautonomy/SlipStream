@@ -219,6 +219,20 @@ test('breakables: a broken obstacle never comes back in front of a close car', (
   assert.ok(race.brokenUntil[0] <= race.time && race.brokenUntil[0] > t0, `${race.brokenUntil[0]} ${race.time}`);
 });
 
+test('breakables: a rival steers around a standing pylon on its line and keeps its line through one that is down', () => {
+  const pass = (lane, down) => {
+    const { race, car, aux, row, lo, hi } = rigRace({ lane, lead: 150, speed: 80, autopilot: true, breakables: true });
+    if (down) race.brokenUntil[0] = race.time + 60;
+    let xAt = NaN;
+    const ev = run(race, 2.5, null, () => { if (Number.isNaN(xAt) && aux.s >= row.s) xAt = car.x; });
+    return { xAt, inside: xAt > lo && xAt < hi, met: ev.filter((e) => ['hit', 'impact', 'near_miss', 'obstacle_break'].includes(e.type)).map((e) => e.type) };
+  };
+  const clear = pass(-1, true), standing = pass(1, false), down = pass(1, true);       // the driver's own line runs through the right lane here
+  assert.ok(!standing.inside && !standing.met.includes('hit'), `around it: ${standing.xAt}`);
+  assert.ok(down.inside && down.met.length === 0, `through its place: ${down.xAt} ${down.met}`);
+  assert.equal(down.xAt, clear.xAt);
+});
+
 // ------------------------------------------------------------------------------------------------ damage, the spring, the rammer
 test('damage: hits add up, hard rail impacts add, it repairs itself, a wreck clears it, and nothing reads it', () => {
   const r = crash({ square: 1, secs: 2 });
