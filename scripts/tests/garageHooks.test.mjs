@@ -7,8 +7,8 @@ import {
   createPartLoadoutHooks, createStageHooks,
 } from '../../src/contracts.js';
 import { createStorage } from '../../src/engine/storage.js';
-import { allBuilds, DEFAULT_PARTS } from '../../src/garage/carParts.js';
-import { DEFAULT_LOADOUT, LIVERIES, GLOWS, sameLoadout } from '../../src/garage/loadouts.js';
+import { allBuilds, DEFAULT_PARTS, sanitizeKit } from '../../src/garage/carParts.js';
+import { DEFAULT_LOADOUT, DEFAULT_LOOK, LIVERIES, GLOWS, sameLoadout } from '../../src/garage/loadouts.js';
 import { createGarageHooks, kitLevel } from '../../src/garage/garageHooks.js';
 
 function fakeLocalStorage() {
@@ -25,8 +25,11 @@ const FAST = { parts: { chassis: 'dart_mk1', wheels: 'mag_claws', reactor: 'over
 const request = (role, quality, loadout = DEFAULT_LOADOUT, more = {}) => ({ vehicleType: 'car', role, body: 0xffffff, glow: 0x4ad8ff, loadout, quality, ...more });
 const stored = (r) => JSON.parse(r.ls.map.get(STORAGE_KEYS.garage));
 
+/** A build as the garage returns it: with the default looks and body kit where the test names none. */
+const full = (l) => ({ look: { ...DEFAULT_LOOK }, kit: sanitizeKit(null, l.parts.chassis), ...l });
+
 test('contract set 4: version 3, the garage key and storage key, three new hook members with stock defaults', () => {
-  assert.equal(CONTRACT_VERSION, 6);
+  assert.equal(CONTRACT_VERSION, 7);
   assert.deepEqual(KEYMAP.garage, ['KeyB']);
   const used = Object.entries(KEYMAP).filter(([name]) => name !== 'garage').flatMap(([, codes]) => codes);
   assert.ok(!used.includes('KeyB') && !used.includes('KeyT'), 'KeyB and KeyT are bound to nothing else');
@@ -55,10 +58,10 @@ test('a fresh garage holds the default build and writes nothing; the build is fr
 test('setLoadout: sanitized, stored as { v: 1, loadout }, announced once with the resolved spec; the same build again does nothing', () => {
   const r = rig();
   const fitted = r.garage.setLoadout({ ...FAST, glowId: 'no_such_glow', extra: 1 });
-  assert.deepEqual(fitted, { ...FAST, glowId: 'ice' });
+  assert.deepEqual(fitted, full({ ...FAST, glowId: 'ice' }));
   assert.equal(r.garage.getLoadout(), fitted);
   assert.ok(Object.isFrozen(fitted) && Object.isFrozen(fitted.parts));
-  assert.deepEqual(stored(r), { v: 1, loadout: { ...FAST, glowId: 'ice' } });
+  assert.deepEqual(stored(r), { v: 1, loadout: full({ ...FAST, glowId: 'ice' }) });
   assert.equal(r.calls.length, 1);
   assert.equal(r.calls[0].loadout, fitted);
   assert.deepEqual(validateVehicleSpec(r.calls[0].spec), []);
@@ -79,14 +82,14 @@ test('the fitted build survives a reload; a damaged or foreign stored value give
   const r = rig();
   r.garage.setLoadout(FAST);
   const again = rig({ ls: r.ls });
-  assert.deepEqual(again.garage.getLoadout(), FAST);
+  assert.deepEqual(again.garage.getLoadout(), full(FAST));
   assert.equal(again.calls.length, 0, 'loading announces nothing');
   for (const text of ['{not json', '{"v":2,"loadout":{}}', '{"v":1}', '{"v":1,"loadout":7}', '{"v":1,"loadout":{"parts":{"chassis":"wing"},"liveryId":3}}']) {
     const ls = fakeLocalStorage(); ls.map.set(STORAGE_KEYS.garage, text);
     assert.deepEqual(rig({ ls }).garage.getLoadout(), DEFAULT_LOADOUT, text);
   }
   const ls = fakeLocalStorage(); ls.map.set(STORAGE_KEYS.garage, JSON.stringify({ v: 1, loadout: { parts: { chassis: 'titan_rig', wheels: 'low_drag_fin' }, liveryId: 'graphite', glowId: 'violet' } }));
-  assert.deepEqual(rig({ ls }).garage.getLoadout(), { parts: { ...DEFAULT_PARTS, chassis: 'titan_rig' }, liveryId: 'graphite', glowId: 'violet' }, 'a part in the wrong slot falls back alone');
+  assert.deepEqual(rig({ ls }).garage.getLoadout(), full({ parts: { ...DEFAULT_PARTS, chassis: 'titan_rig' }, liveryId: 'graphite', glowId: 'violet' }), 'a part in the wrong slot falls back alone');
 });
 
 test('unlocks: a locked item is replaced by the starter of its slot, at load and when fitting; starters are never locked', () => {
@@ -94,10 +97,10 @@ test('unlocks: a locked item is replaced by the starter of its slot, at load and
   const isUnlocked = (kind, id) => { asked.push(kind); return !locked.has(id); };
   const ls = fakeLocalStorage(); ls.map.set(STORAGE_KEYS.garage, JSON.stringify({ v: 1, loadout: { ...FAST, parts: { ...FAST.parts, chassis: 'titan_rig' } } }));
   const r = rig({ ls, deps: { isUnlocked } });
-  assert.deepEqual(r.garage.getLoadout(), { parts: { ...FAST.parts, chassis: 'interceptor_v8' }, liveryId: 'arctic_silver', glowId: 'ice' });
+  assert.deepEqual(r.garage.getLoadout(), full({ parts: { ...FAST.parts, chassis: 'interceptor_v8' }, liveryId: 'arctic_silver', glowId: 'ice' }));
   assert.deepEqual([...new Set(asked)].sort(), ['glow', 'livery', 'part']);
   const fitted = r.garage.setLoadout({ parts: { ...DEFAULT_PARTS, chassis: 'titan_rig', wing: 'tri_wing_downforce' }, liveryId: 'cobalt_blue', glowId: 'amber' });
-  assert.deepEqual(fitted, { parts: { ...DEFAULT_PARTS, wing: 'tri_wing_downforce' }, liveryId: 'cobalt_blue', glowId: 'ice' });
+  assert.deepEqual(fitted, full({ parts: { ...DEFAULT_PARTS, wing: 'tri_wing_downforce' }, liveryId: 'cobalt_blue', glowId: 'ice' }));
   // everything locked: the default build is still fitted, because starters are not asked about
   const none = rig({ deps: { isUnlocked: () => false } });
   assert.deepEqual(none.garage.setLoadout(FAST), DEFAULT_LOADOUT);
@@ -111,7 +114,7 @@ test('reset: back to the default build, stored and announced', () => {
   const r = rig();
   r.garage.setLoadout(FAST);
   assert.deepEqual(r.garage.reset(), DEFAULT_LOADOUT);
-  assert.deepEqual(stored(r).loadout, { parts: { ...DEFAULT_PARTS }, liveryId: 'arctic_silver', glowId: 'ice' });
+  assert.deepEqual(stored(r).loadout, full({ parts: { ...DEFAULT_PARTS }, liveryId: 'arctic_silver', glowId: 'ice' }));
   assert.equal(r.calls.length, 2);
   assert.equal(r.garage.reset(), r.garage.getLoadout());
   assert.equal(r.calls.length, 2);
@@ -137,8 +140,9 @@ test('resolveVehicleSpec: the stock loadout gives the Stage 1 car, every build a
 
 test('describeLivery: the paint and the glow palette of the build; anything else gives the defaults', () => {
   const { hooks } = rig();
-  assert.deepEqual(hooks.describeLivery(FAST), { body: LIVERIES.racing_red.primary, glow: GLOWS.amber.color });
-  const def = { body: LIVERIES.arctic_silver.primary, glow: GLOWS.ice.color };
+  assert.deepEqual(hooks.describeLivery(FAST), { body: LIVERIES.racing_red.primary, glow: GLOWS.amber.color, trail: GLOWS.amber.color });
+  assert.equal(hooks.describeLivery({ ...FAST, look: { trail: 'lime' } }).trail, GLOWS.lime.color, 'a trail colour of its own');
+  const def = { body: LIVERIES.arctic_silver.primary, glow: GLOWS.ice.color, trail: GLOWS.ice.color };
   assert.deepEqual(hooks.describeLivery(createPartLoadoutHooks().getDefaultLoadout()), def);
   assert.deepEqual(hooks.describeLivery(null), def);
 });

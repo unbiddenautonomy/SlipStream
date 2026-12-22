@@ -464,6 +464,31 @@ Not a stage: physics only, cars only. Nothing draws `RacerState.damage` yet, and
 - **The breaking switch.** `RaceConfig.breakables` (off; `?break=1` in the URL, no menu entry; never in a cup, daily, challenge or jet race). A pylon or low barrier goes down for 7 s when a car drives into it and never comes back with a car within 300 m behind it. `race.brokenUntil[id]` is the race time it is back; rivals, projectiles and the renderer read it. Such a race is not a standard race: no records, ghosts or medals.
 - **An outward shove relies on rails.** Every obstacle row stands on a railed frame (generator rule V4). If that rule changes, `impactGeometry` must throw inward at an open edge.
 
+### Car customization standard — more slots, looks, and cars saved as model files
+
+Not a stage: the garage only. Physics, the 81 builds and their balance do not change; the three generated chassis look as before with the default looks.
+
+| File | What it does |
+|---|---|
+| `src/contracts.js` | Set 8: `CAR_PART_SLOTS`, `CAR_KIT_SLOTS`, `CAR_LOOK_SLOTS`, `CAR_KIT_REMOVABLE`, `KIT_STOCK`, `KIT_NONE`, `CAR_FOOTPRINT`, `CAR_MOUNTS`, `CAR_BODY_NODE`, `kitNodeName`, `CAR_MATERIALS`, `carMaterialRole`; `PartLoadout.look` and `kit`. |
+| `src/garage/carParts.js` | `KITS` (the body kit pieces each chassis offers), `kitOptions`, `sanitizeKit`, `KIT_LABEL`, `KIT_PIECES`. |
+| `src/garage/loadouts.js` | `LOOKS` (finish, accent, rims, tint, decal, trail), `DEFAULT_LOOK`, `sanitizeLook`, `paintOf(loadout)`, `trailOf(loadout)`, `copyLoadout`; rivals draw their looks from a generator of their own. |
+| `src/garage/carMaterial.js` | Paint slots 3 (rims), 4 (windows) and 5 (accent), the decal, the pearl tone, `MATERIAL_SURFACE`, `STOCK_TRIM`, `paneMaterial`. |
+| `src/garage/carVisuals.js` | `chassisMounts(hard, fender)`; each chassis returns its diffuser as a kit piece of its own. |
+| `src/garage/carAssembler.js` | Parts are placed from the chassis' mounts and scaled to its seats; `kit.chassis(id, pieces)`; a chassis adopted from a file; `setTrail`. |
+| `src/garage/partStandard.js` | `readChassis(object)`, `adoptChassis(id, object)`, `adoptedChassis`, `dropChassis`: a chassis model file read into the assembler's record, or the reasons it is rejected. |
+| `src/garage/garageUi.js` | A tab lists several slots in titled sections; the `Body` tab; `setHover(slot, id)`. |
+| `scripts/check-part.mjs` | `node scripts/check-part.mjs chassis.glb`: what the game reads from a chassis file, and exit code 1 when it rejects it. |
+
+- **One file per part, never one per build.** A build is put together at load. The game has three kinds of slot. Four **part** slots (chassis, wheels, reactor, wing) change the `VehicleSpec` and each plugs into a mount. Six **body kit** slots (splitter, skirts, diffuser, scoop, vents, cover) are pieces that follow one body's skin, so each chassis lists its own in `KITS`; vents and cover close a hole and cannot be taken off. Six **look** slots are settings of the shared material and need no model at all.
+- **Mounts.** Every chassis has the markers of `CAR_MOUNTS`, each with a seat. A wheel mount is the hub centre of the seat's wheel; a narrower wheel is set flush with the seat's outer face and every wheel stands on the road. A chassis file may save its own seat sizes on a marker (glTF extras): wheels are scaled in radius and width, the reactor uniformly, from the contract's seat to that one. The generated chassis compute the same mounts from their hard points, so both kinds go through one code path.
+- **Materials.** A part file's material whose name starts with a `CAR_MATERIALS` name is driven by the build; the longest name wins (`ss_glass_quarter` is glass). Any other material keeps its colour, metalness and roughness. `COLOR_0` multiplies the colour in both cases. Glass saved see-through is drawn apart from the solid car at its saved opacity, with a material that shares the car's uniforms.
+- **One material, one program.** Looks are uniforms of the car material. `setLivery` writes every one of them on every call, because materials are recycled between cars.
+- **The decal is car-space mathematics, not a texture:** up to two stripes along the car and a sill band, in the livery's second colour, on surfaces tagged `paint`. A part built in a space of its own uses `panel`.
+- **Defaults are the old look.** The first id of every `LOOKS` table reproduces the car as it was. A stored build, a ghost or a rival without `look` or `kit` gets the defaults; `STORED_VERSION` stays 1.
+- **Free for now.** `isUnlocked` is not asked for looks or kit pieces, so the price ladder is unchanged.
+- **Not done yet.** No chassis file is in `public/models/` and nothing loads one in the browser: `adoptChassis` is ready for the loader that comes with the first modelled car. Wheels, reactors and wings are still generated. The spare mounts (`roof`, `nose`, `side_l`, `side_r`) carry nothing. Jets have no mounts.
+
 ## 5. Extension Seams for Later Stages
 
 | Seam | Where | Used by |
@@ -535,3 +560,4 @@ Not a stage: physics only, cars only. Nothing draws `RacerState.damage` yet, and
 | — (hardening pass) | Comments only, `CONTRACT_VERSION` stays 5: `RaceMeta.dayKey` is the UTC date. Outside `contracts.js`: `TUNING.car` gains `WALL_TOUCH`, `WALL_PRESS_REF`, `WALL_REBOUND`, `WALL_REBOUND_MAX` and loses `WALL_HEADING_KEEP`; `TUNING.jet` gains `WALL_RISE`, `MOUTH_FUNNEL`, `MOUTH_LEAD`; `tk.jet.mouth`; the stored `daily.log`; `encodeShare({ compact })`; `dailyRun`'s fifth parameter. |
 | — (mobile) | No contract change, `CONTRACT_VERSION` stays 5. `createInput` gains `touch`, `press`, `releaseTouch`, `useDevice`, `lastDevice`; `createHud` takes an optional `isTouch`. Settings `controlMode` (`'touch'`), `tiltGas` (false), `touchThrottle` (`'hold'`), `touchSteer` (`'stick'`), `touchSwap` (false), `touchScale` (1), `seenCarCard` and `seenJetCard` (false), `haptics` (true). `createPipeline` takes `phone` and gains `setScale`; `effectivePixelRatio` takes a fifth parameter, `scale`. `pauseItems` and `resultItems` take a `touch` flag and then end with `Photo`. |
 | 7 (impact pass) | `CONTRACT_VERSION` 6; `RacerState.damage` (0); `RaceConfig.breakables` (`false`); `RACE_EVENTS.IMPACT` and `OBSTACLE_BREAK`, appended last (37 members). Outside `contracts.js`: `TUNING.impact`; `race.brokenUntil` (read-only for rendering); `applyHeavyHit` takes `keep` and `square` and returns a `HEAVY` code. `GRAMMAR_VERSION`, the share code, saves and ghosts do not change. |
+| 8 (car customization standard) | `CONTRACT_VERSION` 7; the constants and helpers listed under "Car customization standard"; optional `PartLoadout.look` and `kit`; optional `trail` in the result of `describeLivery` and in `ShipModelRequest`. Outside `contracts.js`: `buildCarModel` takes `pieces` and `trail` and its model gains `setTrail` and `anchors.mounts`; `setLivery` takes `pearl`, `accent`, `rim`, `glass`, `decal`; `createGarageUi().setHover(slot, id)`; `GARAGE_UI.tabs` gains `body`. Saves, ghosts, the share code and the physics fingerprints do not change. |

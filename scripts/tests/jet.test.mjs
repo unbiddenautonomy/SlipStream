@@ -36,7 +36,7 @@ const count = (events, type, detail) => events.filter((e) => e.type === type && 
 
 // ------------------------------------------------------------------------------------------------ contract set 5
 test('contract set 5: version 4, four appended events, the jet spec, jet chunks and aerial kinds', () => {
-  assert.equal(CONTRACT_VERSION, 6);                                  // 6 since contract set 7 (impacts)
+  assert.equal(CONTRACT_VERSION, 7);                                  // 7 since contract set 8 (car customization)
   assert.deepEqual(Object.values(RACE_EVENTS).slice(31, 35), ['barrel_roll', 'deflect', 'ring', 'boundary']);
   assert.deepEqual(JET_CHUNK_IDS, ['abyss_canyon_slalom', 'vertical_reactor_shaft', 'inverted_sky_rings', 'orbital_debris_field', 'twin_helix_weave', 'atmosphere_reentry_dive']);
   assert.deepEqual(AERIAL_KINDS, ['sky_net', 'drone_curtain', 'debris_block', 'shutter']);

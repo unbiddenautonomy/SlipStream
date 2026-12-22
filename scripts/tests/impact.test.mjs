@@ -21,7 +21,7 @@ const of = (r, type) => r.events.filter((e) => e.type === type);
 const run = (race, secs, input = null, onStep = null) => { const ev = []; for (let k = 0; k < Math.round(secs / DT); k++) { race.step(input); race.drainEvents((e) => ev.push(e)); if (onStep) onStep(k); } return ev; };
 
 test('contract set 7: version 6, two appended events, the damage field, the breaking switch off', () => {
-  assert.equal(CONTRACT_VERSION, 6);
+  assert.equal(CONTRACT_VERSION, 7);
   assert.deepEqual(Object.values(RACE_EVENTS).slice(35), ['impact', 'obstacle_break']);
   assert.equal(createRacerState(0).damage, 0);
   assert.equal(createRaceConfig().breakables, false);

@@ -222,16 +222,17 @@ export function createShipRig({ track, prep, def, hooks, quality, carEnv = null 
   function build(id, r) {
     const ghost = id === GHOST_ID, player = !ghost && r.isPlayer;
     const loadouts = (race.config && race.config.loadouts) || null;              // contract set 4: the builds of this race
-    let body, glow, loadout = null;
+    let body, glow, trailHex, loadout = null;
     if (ghost) { body = palette.ghostCar; glow = palette.ghostCar; loadout = (race.ghost && race.ghost.loadout) || (loadouts && loadouts[0]) || null; }
     else if (player) {
       loadout = (loadouts && loadouts[id]) || hooks.parts.getDefaultLoadout();
       const livery = hooks.parts.describeLivery(loadout);
       body = livery && livery.body !== undefined ? livery.body : palette.playerCar;
       glow = livery && livery.glow !== undefined ? livery.glow : palette.rail;
+      trailHex = livery && livery.trail !== undefined ? livery.trail : undefined;      // contract set 8: the build's own trail colour
     } else { body = palette.rivalCar; glow = RIVAL_GLOWS[(id - 1) % RIVAL_GLOWS.length]; loadout = (loadouts && loadouts[id]) || null; }
     const request = {
-      vehicleType: r.vehicleType || 'car', role: ghost ? 'ghost' : player ? 'player' : 'rival', body, glow, loadout, quality,
+      vehicleType: r.vehicleType || 'car', role: ghost ? 'ghost' : player ? 'player' : 'rival', body, glow, trail: trailHex ?? glow, loadout, quality,
       racerId: id, envMap: carEnv ? carEnv.texture : null, envMapIntensity: CAR_ENV.intensity,
     };
     const jet = request.vehicleType === 'jet';
@@ -240,7 +241,7 @@ export function createShipRig({ track, prep, def, hooks, quality, carEnv = null 
     model.root.matrixAutoUpdate = false;
     group.add(model.root);
     const cue = { speed: 0, steer: 0, throttle: 0, suspension: 0, isAirborne: false, boost: 0, driftDir: 0, driftTier: 0, isLimpMode: false, time: 0, overdrive: false, pitchIn: 0, roll: 0 };
-    return { model, cue, glow, boost: 0, flame: 0, limp: false, shown: false, jet };
+    return { model, cue, glow, trail: trailHex ?? glow, boost: 0, flame: 0, limp: false, shown: false, jet };
   }
 
   /** Writes the root matrix from an interpolated pose; returns the height the drone holds it at. */
@@ -405,7 +406,7 @@ export function createShipRig({ track, prep, def, hooks, quality, carEnv = null 
     getTrail(id) {
       const s = slots[id], a = s && s.shown && s.model.anchors ? s.model.anchors.trail : null;
       if (!a) return null;
-      trail.anchors = a; trail.glow = s.glow;
+      trail.anchors = a; trail.glow = s.trail;
       return trail;
     },
     /** The two wing tips (model space, following the sweep) of a shown jet model, or null. */

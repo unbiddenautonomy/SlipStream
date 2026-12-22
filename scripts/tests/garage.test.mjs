@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import {
   createVehicleSpec, validateVehicleSpec, createPartLoadoutHooks, DEFAULT_CAR_SPEC, VEHICLE_SPEC_RANGES, VEHICLE_SPEC_OPTIONAL_RANGES,
 } from '../../src/contracts.js';
-import { SLOTS, PARTS, PART_IDS, AERO_BALANCE, DEFAULT_PARTS, partsOf, resolveSpec, allBuilds, fastestTopSpeed } from '../../src/garage/carParts.js';
+import { SLOTS, PARTS, PART_IDS, AERO_BALANCE, DEFAULT_PARTS, sanitizeKit, partsOf, resolveSpec, allBuilds, fastestTopSpeed } from '../../src/garage/carParts.js';
 import {
   LIVERIES, LIVERY_IDS, GLOWS, GLOW_IDS, PAINT, DEFAULT_LOADOUT, STARTER, liveryOf, glowOf, sanitizeLoadout, sameLoadout,
-  toStored, fromStored, rivalLoadouts,
+  toStored, fromStored, rivalLoadouts, DEFAULT_LOOK,
 } from '../../src/garage/loadouts.js';
 import {
   STATS, TRAITS, BAR_FLOOR, PART_TEXT, SLOT_LABEL, gripAt, sprintTime, deriveStats, statRanges, barLength, compareStats, traits,
@@ -88,17 +88,20 @@ test('liveries and glow palettes: eight two-tone paints with one paint finish, s
   assert.deepEqual(STARTER, { part: Object.values(DEFAULT_PARTS), livery: ['arctic_silver'], glow: ['ice'] });
 });
 
+/** A build as sanitizeLoadout returns it: with the default looks and body kit where the test names none. */
+const full = (l) => ({ look: { ...DEFAULT_LOOK }, kit: sanitizeKit(null, l.parts.chassis), ...l });
+
 test('sanitizeLoadout: a valid loadout from anything, locked items fall back to the starter set', () => {
   for (const raw of [undefined, null, 7, 'x', [], {}, { parts: null }, createPartLoadoutHooks().getDefaultLoadout()]) assert.deepEqual(sanitizeLoadout(raw), { ...DEFAULT_LOADOUT, parts: { ...DEFAULT_PARTS } });
   assert.deepEqual(sanitizeLoadout({ parts: { chassis: 'mag_claws', wheels: '__proto__', reactor: 'toString', wing: 'nope' }, liveryId: 'constructor', glowId: 7 }), { ...DEFAULT_LOADOUT, parts: { ...DEFAULT_PARTS } });
   const mine = { parts: { ...FAST }, liveryId: 'racing_red', glowId: 'ember' };
   const clean = sanitizeLoadout(mine);
-  assert.deepEqual(clean, mine); assert.notEqual(clean, mine); assert.notEqual(clean.parts, mine.parts);
+  assert.deepEqual(clean, full(mine)); assert.notEqual(clean, mine); assert.notEqual(clean.parts, mine.parts);
   // everything locked: only the starter items survive, and those can never be locked
   assert.deepEqual(sanitizeLoadout(mine, () => false), { ...DEFAULT_LOADOUT, parts: { ...DEFAULT_PARTS } });
   const seen = [];
   const some = sanitizeLoadout(mine, (kind, id) => { seen.push(kind); return id !== 'overdrive_turbine' && id !== 'racing_red'; });
-  assert.deepEqual(some, { parts: { ...FAST, reactor: 'capacitor_bank' }, liveryId: 'arctic_silver', glowId: 'ember' });
+  assert.deepEqual(some, full({ parts: { ...FAST, reactor: 'capacitor_bank' }, liveryId: 'arctic_silver', glowId: 'ember' }));
   assert.deepEqual([...new Set(seen)].sort(), ['glow', 'livery', 'part']);
   assert.ok(sameLoadout(clean, mine)); assert.ok(!sameLoadout(some, mine));
 });
@@ -106,8 +109,9 @@ test('sanitizeLoadout: a valid loadout from anything, locked items fall back to 
 test('the stored loadout: { v: 1, loadout } and back; another version or a damaged value gives the default', () => {
   const mine = { parts: { ...FAST }, liveryId: 'cobalt_blue', glowId: 'lime' };
   const stored = toStored(mine);
-  assert.equal(stored.v, 1); assert.deepEqual(stored.loadout, mine); assert.notEqual(stored.loadout.parts, mine.parts);
-  assert.deepEqual(fromStored(JSON.parse(JSON.stringify(stored))), mine);
+  assert.equal(stored.v, 1); assert.deepEqual(stored.loadout, full(mine)); assert.notEqual(stored.loadout.parts, mine.parts);
+  assert.deepEqual(fromStored(JSON.parse(JSON.stringify(stored))), full(mine));
+  assert.deepEqual(fromStored({ v: 1, loadout: mine }), full(mine), 'a build stored before the looks existed keeps its parts and paint');
   for (const bad of [null, undefined, {}, { v: 2, loadout: mine }, { v: 1 }, { v: 1, loadout: 'x' }]) assert.deepEqual(fromStored(bad), { ...DEFAULT_LOADOUT, parts: { ...DEFAULT_PARTS } });
 });
 

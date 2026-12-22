@@ -4,9 +4,10 @@
 // and `set` (the value of a field). The factors of all four slots are multiplied in SLOTS order, then the `set` values
 // are applied, then every field is clamped to its contract range. The numbers were balanced by measurement: change one
 // only together with `npm run validate -- --balance` (section 8.3).
-import { VEHICLE_SPEC_RANGES, VEHICLE_SPEC_OPTIONAL_RANGES } from '../contracts.js';
+import { VEHICLE_SPEC_RANGES, VEHICLE_SPEC_OPTIONAL_RANGES, CAR_PART_SLOTS, CAR_KIT_SLOTS, KIT_STOCK, KIT_NONE } from '../contracts.js';
 
-export const SLOTS = Object.freeze(['chassis', 'wheels', 'reactor', 'wing']);
+/** The four slots whose parts change the spec. Body kit and look slots (contract set 8) never reach resolveSpec. */
+export const SLOTS = CAR_PART_SLOTS;
 
 export const PARTS = Object.freeze({
   // ---- chassis
@@ -29,6 +30,25 @@ export const PARTS = Object.freeze({
 export const PART_IDS = Object.freeze(Object.keys(PARTS));
 /** Display-only: the share of the downforce the aero lab draws on the front axle, per aero kit. No effect on physics. */
 export const AERO_BALANCE = Object.freeze({ low_drag_fin: 0.47, tri_wing_downforce: 0.40, active_canards: 0.51 });
+/**
+ * Body kit pieces (contract set 8) follow one body's skin, so they are listed per chassis: KITS[chassisId][slot] is the
+ * list of piece ids that chassis offers for the slot, its own piece ('stock') first. A slot a chassis does not list
+ * cannot be changed on that car. The generated chassis are one sculpted body with a separate diffuser; a chassis saved
+ * as a model file lists one entry per `kit_<slot>` node it has, with 'none' where CAR_KIT_REMOVABLE allows it.
+ */
+const GENERATED_KIT = Object.freeze({ diffuser: Object.freeze([KIT_STOCK, KIT_NONE]) });
+export const KITS = Object.freeze({ dart_mk1: GENERATED_KIT, interceptor_v8: GENERATED_KIT, titan_rig: GENERATED_KIT });
+/** Names of kit pieces, for the garage. */
+export const KIT_LABEL = Object.freeze({ splitter: 'Front splitter', skirts: 'Side skirts', diffuser: 'Rear diffuser', scoop: 'Roof scoop', vents: 'Fender vents', cover: 'Engine cover' });
+export const KIT_PIECES = Object.freeze({ [KIT_STOCK]: 'Stock', [KIT_NONE]: 'None' });
+/** The piece ids `chassisId` offers for a kit slot; [] when the car has no such piece. */
+export const kitOptions = (chassisId, slot, table = KITS) => (table[chassisId] && table[chassisId][slot]) || [];
+/** A valid kit map for a chassis from anything: every slot the chassis has, an unknown id replaced by 'stock'. */
+export function sanitizeKit(raw, chassisId, table = KITS) {
+  const src = raw && typeof raw === 'object' ? raw : {}, out = {};
+  for (const slot of CAR_KIT_SLOTS) { const ids = kitOptions(chassisId, slot, table); if (ids.length) out[slot] = ids.includes(src[slot]) ? src[slot] : ids[0]; }
+  return out;
+}
 export const partsOf = (slot) => PART_IDS.filter((id) => PARTS[id].slot === slot);
 export const DEFAULT_PARTS = Object.freeze({ chassis: 'interceptor_v8', wheels: 'hybrid_tread', reactor: 'capacitor_bank', wing: 'active_canards' });
 

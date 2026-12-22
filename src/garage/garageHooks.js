@@ -6,7 +6,7 @@
 //   -> { hooks, getLoadout(), setLoadout(loadout), reset(), kit(level), jetKit(level), dispose() }
 import { STORAGE_KEYS, createPartLoadoutHooks, createVehicleSpec, completeVehicleSpec } from '../contracts.js';
 import { resolveSpec, fastestTopSpeed as fastestOf } from './carParts.js';
-import { LIVERIES, GLOWS, DEFAULT_LOADOUT, sanitizeLoadout, sameLoadout, toStored, fromStored, liveryOf, rivalLoadouts } from './loadouts.js';
+import { LIVERIES, GLOWS, DEFAULT_LOADOUT, sanitizeLoadout, sameLoadout, toStored, fromStored, paintOf, trailOf, rivalLoadouts } from './loadouts.js';
 import { createCarKit, buildCarModel } from './carAssembler.js';
 import { createJetKit, buildJetModel } from '../render/jetRig.js';
 
@@ -16,7 +16,7 @@ import { createJetKit, buildJetModel } from '../render/jetRig.js';
  */
 export const kitLevel = (quality, role) => (quality === 'HIGH' || (quality === 'MEDIUM' && role === 'player') ? 'high' : 'low');
 
-const frozen = (l) => Object.freeze({ parts: Object.freeze({ ...l.parts }), liveryId: l.liveryId, glowId: l.glowId });
+const frozen = (l) => Object.freeze({ parts: Object.freeze({ ...l.parts }), liveryId: l.liveryId, glowId: l.glowId, look: Object.freeze({ ...l.look }), kit: Object.freeze({ ...l.kit }) });
 
 /**
  * @param {Object} deps
@@ -40,7 +40,7 @@ export function createGarageHooks({ storage, isUnlocked = () => true, onLoadoutC
     // NOT sanitized: the contract's stock loadout ({ parts: {} }) must resolve to the base unchanged, so that a caller who
     // never heard of the garage still gets the Stage 1 car. A base that is not a car (Stage 4) passes through untouched.
     resolveVehicleSpec: (loadout, base) => (base.type !== 'car' ? { ...base } : resolveSpec((loadout && loadout.parts) || {}, completeVehicleSpec(base))),
-    describeLivery: (loadout) => { const l = sanitizeLoadout(loadout); return { body: LIVERIES[l.liveryId].primary, glow: GLOWS[l.glowId].color }; },
+    describeLivery: (loadout) => { const l = sanitizeLoadout(loadout); return { body: LIVERIES[l.liveryId].primary, glow: GLOWS[l.glowId].color, trail: trailOf(l) }; },
     createShipModel: (request) => {
       if (request.vehicleType === 'jet') {                            // Stage 4: no parts and no build; the livery's colours or the theme's
         return buildJetModel(jetKit(kitLevel(request.quality, request.role)), {
@@ -50,7 +50,7 @@ export function createGarageHooks({ storage, isUnlocked = () => true, onLoadoutC
       if (request.vehicleType !== 'car') return null;                 // any other class falls back to the rig's own model
       const l = sanitizeLoadout(request.loadout);                     // null (no build) gives the default build in the default paint
       return buildCarModel(kit(kitLevel(request.quality, request.role)), {
-        parts: l.parts, livery: liveryOf(l.liveryId), glow: request.glow, role: request.role,
+        parts: l.parts, pieces: l.kit, livery: paintOf(l), glow: request.glow, trail: request.trail ?? request.glow, role: request.role,
         envMap: request.envMap ?? null, envMapIntensity: request.envMapIntensity ?? 1,
       });
     },

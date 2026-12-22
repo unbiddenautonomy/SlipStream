@@ -1,7 +1,8 @@
 // src/garage/loadouts.js — liveries, glow palettes, the stored loadout and the rivals' builds (Stage 3 prompt section 6.2).
 // Pure data and pure functions: no three.js, no DOM, no storage.
 import { mulberry32, hash32, randInt } from '../engine/prng.js';
-import { SLOTS, PARTS, DEFAULT_PARTS, partsOf } from './carParts.js';
+import { CAR_LOOK_SLOTS } from '../contracts.js';
+import { SLOTS, PARTS, DEFAULT_PARTS, partsOf, sanitizeKit } from './carParts.js';
 
 /** Two-tone metallic liveries: `primary` on the body, `secondary` on wings, reactor housing, mirrors and callipers. */
 export const LIVERIES = Object.freeze({
@@ -21,16 +22,105 @@ export const GLOWS = Object.freeze({
   ice: { name: 'Ice', color: 0x9fe8ff }, amber: { name: 'Amber', color: 0xffb347 }, ion_blue: { name: 'Ion Blue', color: 0x4aa8ff },
   ember: { name: 'Ember', color: 0xff5a3c }, lime: { name: 'Lime', color: 0x9dff6a }, violet: { name: 'Violet', color: 0xb08cff },
 });
+/**
+ * Looks that need no fitting (contract set 8): one table per CAR_LOOK_SLOTS entry. They are settings of the shared car
+ * material and of the trail effect, so every one works on every part. The first id of a table is the default and gives
+ * the car exactly the look it had before these slots existed.
+ *   finish  how the paint reflects: metalness and roughness of both livery colours; `pearl` 0..1 adds a second tone
+ *           that shows where the body turns away from the eye
+ *   accent  the colour of small painted details (brake callipers; `ss_accent` of a saved part file): `trim: true`
+ *           takes the livery's second colour instead
+ *   rims    colour, metalness and roughness of the wheel rims; `body: true` takes the livery's main colour instead
+ *   tint    colour, metalness and roughness of the windows
+ *   decal   bands of the livery's second colour on the body paint, in car space (metres): `bands` is up to two
+ *           [centre x, half width] stripes running nose to tail, `sill` the height below which the body is banded
+ *   trail   the colour of the exhaust flame and the light trails: a GLOWS id, or 'match' for the fitted glow colour
+ */
+export const LOOKS = Object.freeze({
+  finish: Object.freeze({
+    metallic: { name: 'Metallic', metalness: 0.85, roughness: 0.22, pearl: 0 },
+    gloss: { name: 'Gloss', metalness: 0.10, roughness: 0.10, pearl: 0 },
+    satin: { name: 'Satin', metalness: 0.60, roughness: 0.42, pearl: 0 },
+    matte: { name: 'Matte', metalness: 0.25, roughness: 0.68, pearl: 0 },
+    pearl: { name: 'Pearl', metalness: 0.50, roughness: 0.16, pearl: 0.5 },
+    chrome: { name: 'Chrome', metalness: 1.00, roughness: 0.05, pearl: 0 },
+  }),
+  accent: Object.freeze({
+    trim: { name: 'Match Trim', color: 0xffffff, trim: true },
+    teal: { name: 'Teal', color: 0x12b5a6 }, red: { name: 'Red', color: 0xc8201a }, yellow: { name: 'Yellow', color: 0xe0b010 }, orange: { name: 'Orange', color: 0xe06a12 },
+    blue: { name: 'Blue', color: 0x1c5fd0 }, lime: { name: 'Lime', color: 0x7fd41e }, white: { name: 'White', color: 0xe6e6e6 }, black: { name: 'Black', color: 0x0c0c0e },
+  }),
+  rims: Object.freeze({
+    alloy: { name: 'Alloy', color: 0xb4b7bd, metalness: 1.0, roughness: 0.30 },
+    black: { name: 'Gloss Black', color: 0x0c0c0e, metalness: 0.6, roughness: 0.30 },
+    gunmetal: { name: 'Gunmetal', color: 0x4a4d53, metalness: 1.0, roughness: 0.36 },
+    bronze: { name: 'Bronze', color: 0x9a6a3a, metalness: 1.0, roughness: 0.32 },
+    gold: { name: 'Gold', color: 0xd4a640, metalness: 1.0, roughness: 0.24 },
+    white: { name: 'White', color: 0xe6e6e6, metalness: 0.1, roughness: 0.40 },
+    chrome: { name: 'Chrome', color: 0xe8eaee, metalness: 1.0, roughness: 0.06 },
+    body: { name: 'Body Colour', color: 0xffffff, metalness: 0.85, roughness: 0.22, body: true },
+  }),
+  tint: Object.freeze({
+    smoke: { name: 'Smoke', color: 0x05070a, metalness: 0.0, roughness: 0.04 },
+    cobalt: { name: 'Cobalt', color: 0x0a2550, metalness: 0.0, roughness: 0.04 },
+    amber: { name: 'Amber', color: 0x4a2a06, metalness: 0.0, roughness: 0.04 },
+    crimson: { name: 'Crimson', color: 0x3a0609, metalness: 0.0, roughness: 0.04 },
+    mirror: { name: 'Mirror', color: 0xbfc6cf, metalness: 1.0, roughness: 0.03 },
+  }),
+  decal: Object.freeze({
+    none: { name: 'None', bands: [], sill: null },
+    centre_stripe: { name: 'Centre Stripe', bands: [[0, 0.11]], sill: null },
+    twin_stripes: { name: 'Twin Stripes', bands: [[-0.11, 0.055], [0.11, 0.055]], sill: null },
+    offset_stripe: { name: 'Offset Stripe', bands: [[0.20, 0.07], [0.31, 0.015]], sill: null },
+    sill_band: { name: 'Sill Band', bands: [], sill: -0.06 },
+    stripe_and_sill: { name: 'Stripe and Sill', bands: [[0, 0.11]], sill: -0.06 },
+  }),
+  trail: Object.freeze({
+    match: { name: 'Match Glow', glowId: null },
+    ...Object.fromEntries(Object.keys(GLOWS).map((id) => [id, { name: GLOWS[id].name, glowId: id }])),
+  }),
+});
+export const LOOK_SLOTS = CAR_LOOK_SLOTS;
+export const LOOK_LABEL = Object.freeze({ finish: 'Finish', accent: 'Accent', rims: 'Rims', tint: 'Window tint', decal: 'Decal', trail: 'Trail' });
+export const looksOf = (slot) => Object.keys(LOOKS[slot] || {});
+export const DEFAULT_LOOK = Object.freeze(Object.fromEntries(LOOK_SLOTS.map((s) => [s, looksOf(s)[0]])));
+/** A valid look map from anything: every look slot, an unknown id replaced by the slot's default. */
+export function sanitizeLook(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {}, out = {};
+  for (const slot of LOOK_SLOTS) { const id = src[slot]; out[slot] = typeof id === 'string' && Object.hasOwn(LOOKS[slot], id) ? id : DEFAULT_LOOK[slot]; }
+  return out;
+}
 export const LIVERY_IDS = Object.freeze(Object.keys(LIVERIES));
 export const GLOW_IDS = Object.freeze(Object.keys(GLOWS));
 /** The starter build. Its six ids are never locked: Stage 5 must answer isUnlocked(...) = true for them. */
-export const DEFAULT_LOADOUT = Object.freeze({ parts: DEFAULT_PARTS, liveryId: 'arctic_silver', glowId: 'ice' });
+export const DEFAULT_LOADOUT = Object.freeze({ parts: DEFAULT_PARTS, liveryId: 'arctic_silver', glowId: 'ice', look: DEFAULT_LOOK, kit: Object.freeze(sanitizeKit(null, DEFAULT_PARTS.chassis)) });
 export const STARTER = Object.freeze({ part: Object.freeze(Object.values(DEFAULT_PARTS)), livery: Object.freeze([DEFAULT_LOADOUT.liveryId]), glow: Object.freeze([DEFAULT_LOADOUT.glowId]) });
 export const STORED_VERSION = 1;
 
 /** The livery record a car material takes: { primary, secondary, metalness, roughness }. Unknown ids (and 'stock') give the default. */
 export const liveryOf = (id) => ({ ...(LIVERIES[id] || LIVERIES[DEFAULT_LOADOUT.liveryId]), ...PAINT });
 export const glowOf = (id) => (GLOWS[id] || GLOWS[DEFAULT_LOADOUT.glowId]).color;
+/**
+ * Everything the car material takes for a build (carMaterial.setLivery): the livery's two colours in the chosen finish,
+ * the rims, the window tint and the decal. A loadout without `look` gives the same record as liveryOf(liveryId) plus
+ * the default accent, rims, tint and no decal.
+ */
+export function paintOf(loadout) {
+  const l = loadout || {}, look = sanitizeLook(l.look), liv = LIVERIES[l.liveryId] || LIVERIES[DEFAULT_LOADOUT.liveryId];
+  const f = LOOKS.finish[look.finish], a = LOOKS.accent[look.accent], r = LOOKS.rims[look.rims], t = LOOKS.tint[look.tint], d = LOOKS.decal[look.decal];
+  return {
+    primary: liv.primary, secondary: liv.secondary, metalness: f.metalness, roughness: f.roughness, pearl: f.pearl,
+    rim: r.body ? { color: liv.primary, metalness: f.metalness, roughness: f.roughness } : { color: r.color, metalness: r.metalness, roughness: r.roughness },
+    accent: a.trim ? liv.secondary : a.color,
+    glass: { color: t.color, metalness: t.metalness, roughness: t.roughness },
+    decal: { bands: d.bands, sill: d.sill },
+  };
+}
+/** The colour of a build's exhaust flame and light trails: its trail look, or its glow colour for 'match'. */
+export function trailOf(loadout) {
+  const l = loadout || {}, t = LOOKS.trail[sanitizeLook(l.look).trail];
+  return glowOf(t.glowId || l.glowId);
+}
 
 /**
  * A valid loadout from anything: a stored object, a shared code of Stage 5, the contract's stock loadout. Every id that is
@@ -46,14 +136,25 @@ export function sanitizeLoadout(raw, isUnlocked = () => true) {
     parts,
     liveryId: typeof liv === 'string' && Object.hasOwn(LIVERIES, liv) && ok('livery', liv) ? liv : DEFAULT_LOADOUT.liveryId,
     glowId: typeof glow === 'string' && Object.hasOwn(GLOWS, glow) && ok('glow', glow) ? glow : DEFAULT_LOADOUT.glowId,
+    look: sanitizeLook(src.look),                  // looks and stock kit pieces are free: isUnlocked is not asked
+    kit: sanitizeKit(src.kit, parts.chassis),      // per chassis: a piece of another chassis falls back to 'stock'
   };
 }
-export const sameLoadout = (a, b) => a.liveryId === b.liveryId && a.glowId === b.glowId && SLOTS.every((s) => a.parts[s] === b.parts[s]);
-/** What goes into storage under STORAGE_KEYS.garage, and back out of it. */
-export const toStored = (loadout) => ({ v: STORED_VERSION, loadout: { parts: { ...loadout.parts }, liveryId: loadout.liveryId, glowId: loadout.glowId } });
+const sameMap = (a, b) => { const ka = Object.keys(a), kb = Object.keys(b); return ka.length === kb.length && ka.every((k) => a[k] === b[k]); };
+/** The same build and the same looks. A loadout without `look` or `kit` counts as one with the defaults. */
+export const sameLoadout = (a, b) => a.liveryId === b.liveryId && a.glowId === b.glowId && SLOTS.every((s) => a.parts[s] === b.parts[s]) 
+  && sameMap(sanitizeLook(a.look), sanitizeLook(b.look)) && sameMap(sanitizeKit(a.kit, a.parts.chassis), sanitizeKit(b.kit, b.parts.chassis));
+/** A deep copy of a sanitized loadout. */
+export const copyLoadout = (l) => ({ parts: { ...l.parts }, liveryId: l.liveryId, glowId: l.glowId, look: { ...l.look }, kit: { ...l.kit } });
+/**
+ * What goes into storage under STORAGE_KEYS.garage, and back out of it. Still version 1: `look` and `kit` are optional
+ * fields, so a build stored before they existed loads with the default looks.
+ */
+export const toStored = (loadout) => ({ v: STORED_VERSION, loadout: copyLoadout(sanitizeLoadout(loadout)) });
 export const fromStored = (stored, isUnlocked) => sanitizeLoadout(stored && stored.v === STORED_VERSION ? stored.loadout : null, isUnlocked);
 
 export const RIVAL_SALT = 0x4c4f4144;      // 'LOAD'
+export const RIVAL_LOOK_SALT = 0x4c4f4f4b; // 'LOOK'
 /**
  * The builds of the rivals of one race: `count` loadouts, index = racer id - 1. Deterministic in (seed, raceSeed).
  *   - Parts: each slot deals its parts from shuffled bags, so on a grid of seven every part appears two or three times.
@@ -90,7 +191,15 @@ export function rivalLoadouts({ seed, raceSeed = 0, count = 7, player = DEFAULT_
       t = c[i]; c[i] = c[j]; c[j] = t;
     }
   }
+  // Looks come from a generator of their own, so the draws above (and with them every rival's parts, paint and glow)
+  // are what they were before the look slots existed. Rivals keep the default trail: in a race the rig colours their
+  // lamps and trails by RIVAL_GLOWS.
+  const lrng = mulberry32(hash32(seed >>> 0, raceSeed >>> 0, RIVAL_LOOK_SALT)), pick = (slot) => { const ids = looksOf(slot); return ids[randInt(lrng, ids.length)]; };
   const out = [];
-  for (let i = 0; i < count; i++) { const parts = {}; for (const slot of SLOTS) parts[slot] = col[slot][i]; out.push({ parts, liveryId: liveries[i % liveries.length], glowId: glows[i % glows.length] }); }
+  for (let i = 0; i < count; i++) {
+    const parts = {}; for (const slot of SLOTS) parts[slot] = col[slot][i];
+    const look = { ...DEFAULT_LOOK, finish: pick('finish'), accent: pick('accent'), rims: pick('rims'), tint: pick('tint'), decal: pick('decal') };
+    out.push({ parts, liveryId: liveries[i % liveries.length], glowId: glows[i % glows.length], look, kit: sanitizeKit(null, parts.chassis) });
+  }
   return out;
 }
