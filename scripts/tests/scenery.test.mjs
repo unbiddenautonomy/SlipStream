@@ -7,7 +7,7 @@ import { THEME_DEFS } from '../../src/themes/themeManager.js';
 import { planScenery, PROP_SHAPES, propBound, propClearance } from '../../src/render/scenery.js';
 import { MODEL_INFO } from '../../src/render/modelKit.js';
 
-const TOUR = { 'cyber_grid-pro-04': [68, 140, 210], 'arctic_overdrive-hyper-01': [53, 100, 151], 'cyber_grid-pro-03': [72, 132, 204] };
+const TOUR = { 'cyber_grid-pro-04': [66, 131, 198], 'arctic_overdrive-hyper-01': [54, 103, 157], 'cyber_grid-pro-03': [71, 126, 195] };
 const cat = buildCatalog(CATALOG_MASTER_SEED, {});
 const key = (p) => `${p.prop},${p.x},${p.y},${p.z},${p.scale},${p.yaw},${p.tiltX},${p.tiltZ}`;
 
@@ -38,6 +38,6 @@ test('scenery: every kit radius covers its unit shape by at most 2 cm', () => {
     for (const g of [shape.body, shape.accent]) if (g) g.dispose();
     n++;
   }
-  assert.ok(n >= 6, 'the built-in shapes still in a kit');
+  assert.ok(n >= 3, 'the built-in shapes still in a kit (the ruins, the mast, the monolith)');
   assert.deepEqual(Object.keys(PROP_SHAPES).sort(), ['antenna', 'arch', 'column', 'crystal', 'iceberg', 'mast', 'mesa', 'monolith', 'orb', 'slab', 'spire', 'tower']);
 });

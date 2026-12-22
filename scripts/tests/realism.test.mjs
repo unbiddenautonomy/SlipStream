@@ -85,9 +85,10 @@ test('road furniture: rails are 4 m orthonormal segments on open road; piers sta
   const gy = groundHeight(tr, def.ground), piers = planPiers(tr, rings, gy);
   assert.ok(piers.length > 10, `piers placed (${piers.length})`);
   for (const q of piers) assert.ok(q.height >= FURNITURE.minHeight && Math.abs(q.p[1] - q.height - gy) < 1e-6);
-  assert.deepEqual(furnitureSet(skinDef(def, 'neon')), { rail: 'rail_neon', cap: 'pylon_cap', shaft: 'pylon_shaft', foot: 'pier_footing' });
+  assert.deepEqual(furnitureSet(skinDef(def, 'neon')), { rail: 'rail_neon', cap: 'pylon_cap', shaft: 'pylon_shaft', foot: 'pier_footing', lamp: null });
+  assert.equal(furnitureSet(skinDef(THEME_DEFS.cyber_grid, 'asphalt')).lamp, 'lamp_post', 'street lamps on the night city asphalt');
   assert.equal(furnitureSet(skinDef(def, 'asphalt')).rail, 'rail_wbeam');
-  for (const id of THEME_IDS) for (const skin of ROAD_SKIN_IDS) for (const piece of Object.values(furnitureSet(skinDef(THEME_DEFS[id], skin)))) {
+  for (const id of THEME_IDS) for (const skin of ROAD_SKIN_IDS) for (const piece of Object.values(furnitureSet(skinDef(THEME_DEFS[id], skin))).filter(Boolean)) {
     assert.ok(MODEL_INFO[piece], `${id}/${skin}: ${piece} is a modelled piece`);
     assert.ok(FURNITURE_MODELS.includes(piece), `${id}/${skin}: ${piece} is fetched at boot`);
   }

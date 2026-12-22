@@ -6,7 +6,7 @@ import { THEME_PALETTES } from '../contracts.js';
 const dir = (x, y, z) => Object.freeze(new Vector3(x, y, z).normalize());
 const panel = (p) => Object.freeze({ pos: Object.freeze(p.pos), size: Object.freeze(p.size), color: p.color, power: p.power });
 
-const DROP = 260;                                   // metres from the lowest road point down to the ground (ground.js, scenery placement)
+const DROP = 220;                                   // metres from the lowest road point down to the ground (ground.js, scenery placement)
 
 /** @type {Readonly<Object>} ThemeDef */
 export default Object.freeze({
@@ -35,9 +35,12 @@ export default Object.freeze({
       concrete: Object.freeze({ kind: 'concrete', style: Object.freeze({ color: 0x8a8a88, seed: 8 }) }),
     }),
     props: Object.freeze([
-    Object.freeze({ id: 'tower_setback', weight: 3, sMin: 0.8, sMax: 1.4, yMin: 0, yMax: 0, place: 'ground', glow: 0xff2a1a }),
-    Object.freeze({ id: 'tower_slab', weight: 3, sMin: 0.8, sMax: 1.3, yMin: 0, yMax: 0, place: 'ground', glow: 0xff2a1a }),
-    Object.freeze({ id: 'slab', weight: 2, radius: 1.84, sMin: 30, sMax: 80, yMin: -200, yMax: -40 }),
-    Object.freeze({ id: 'antenna', weight: 1, radius: 3.13, sMin: 20, sMax: 50, yMin: -120, yMax: 40, glow: 0xff2a1a }),
+    Object.freeze({ id: 'tower_needle', weight: 2, sMin: 0.75, sMax: 1.05, yMin: 0, yMax: 0, place: 'ground', glow: 0xff2a1a }),
+    Object.freeze({ id: 'tower_octa', weight: 3, sMin: 0.8, sMax: 1.25, yMin: 0, yMax: 0, place: 'ground', glow: 0xff2a1a }),
+    Object.freeze({ id: 'tv_tower', weight: 1, sMin: 0.95, sMax: 1.15, yMin: 0, yMax: 0, place: 'ground', glow: 0xff2a1a }),
+    Object.freeze({ id: 'arcology_a', weight: 1, sMin: 0.7, sMax: 1.0, yMin: 0, yMax: 0, place: 'ground', glow: 0xff2a1a }),
+    Object.freeze({ id: 'tower_setback', weight: 3, sMin: 0.9, sMax: 1.4, yMin: 0, yMax: 0, place: 'ground', glow: 0xff2a1a }),
+    Object.freeze({ id: 'tower_slab', weight: 3, sMin: 0.9, sMax: 1.3, yMin: 0, yMax: 0, place: 'ground', glow: 0xff2a1a }),
+    Object.freeze({ id: 'tower_block', weight: 2, sMin: 0.8, sMax: 1.3, yMin: 0, yMax: 0, place: 'ground', glow: 0xff2a1a }),
   ]) }),
 });

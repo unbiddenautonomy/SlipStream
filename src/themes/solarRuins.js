@@ -34,10 +34,13 @@ export default Object.freeze({
     }),
     props: Object.freeze([
     Object.freeze({ id: 'mesa_a', weight: 2, sMin: 1.0, sMax: 2.2, yMin: 0, yMax: 0, place: 'ground' }),
-    Object.freeze({ id: 'mesa_b', weight: 2, sMin: 1.0, sMax: 2.0, yMin: 0, yMax: 0, place: 'ground' }),
+    Object.freeze({ id: 'canyon_wall_a', weight: 2, sMin: 0.8, sMax: 1.4, yMin: 0, yMax: 0, place: 'ground' }),
+    Object.freeze({ id: 'canyon_wall_b', weight: 2, sMin: 0.8, sMax: 1.5, yMin: 0, yMax: 0, place: 'ground' }),
     Object.freeze({ id: 'butte_a', weight: 2, sMin: 0.8, sMax: 1.8, yMin: 0, yMax: 0, place: 'ground' }),
     Object.freeze({ id: 'boulder_b', weight: 1, sMin: 8, sMax: 25, yMin: 0, yMax: 0, place: 'ground' }),
     Object.freeze({ id: 'column', weight: 1, radius: 2.98, sMin: 14, sMax: 40, yMin: -140, yMax: -20 }),
     Object.freeze({ id: 'arch', weight: 1, radius: 3.07, sMin: 12, sMax: 35, yMin: -140, yMax: -10 }),
+    // backdrop: big mesas on the horizon
+    Object.freeze({ id: 'mesa_b', far: true, count: 7, dMin: 1500, dMax: 2600, sMin: 2.4, sMax: 3.8, place: 'ground' }),
   ]) }),
 });

@@ -16,6 +16,8 @@
 // Six draws per grid cell whatever happens, so a lower density only removes props and the ones that remain do not move:
 // the plan at density d is exactly the plan at density 1 filtered by rank < d. createScenery therefore plans once at
 // density 1, sorts each prop's instances by rank, and setDensity only sets InstancedMesh.count.
+// A kit prop with `far: true` is backdrop (mountains, distant mesas): `count` of them spread round the track, `dMin` to
+// `dMax` metres beyond its extent, on the ground. They are drawn after the cells, so they never move a near prop.
 import {
   BoxGeometry, BufferGeometry, Color, ConeGeometry, CylinderGeometry, Euler, Float32BufferAttribute, Group, IcosahedronGeometry,
   InstancedMesh, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Quaternion, SphereGeometry, Vector3,
@@ -74,7 +76,7 @@ export function planScenery(track, kit, density) {
   for (const f of F) { x0 = Math.min(x0, f.position.x); x1 = Math.max(x1, f.position.x); z0 = Math.min(z0, f.position.z); z1 = Math.max(z1, f.position.z); }
   x0 -= S.margin; x1 += S.margin; z0 -= S.margin; z1 += S.margin;
   const nx = Math.ceil((x1 - x0) / cell), nz = Math.ceil((z1 - z0) / cell), kept = [];
-  const wSum = kit.props.reduce((a, p) => a + p.weight, 0), groundY = kitGroundY(track, kit);
+  const near = kit.props.filter((p) => !p.far), wSum = near.reduce((a, p) => a + p.weight, 0), groundY = kitGroundY(track, kit);
   for (let cz = 0; cz < nz; cz++) for (let cx = 0; cx < nx; cx++) {
     const r1 = rng(), r2 = rng(), r3 = rng(), r4 = rng(), r5 = rng(), r6 = rng();
     const rank = r1 / kit.fill;
@@ -83,8 +85,8 @@ export function planScenery(track, kit, density) {
     let best = 1e18, bj = 0;
     for (let j = 0; j < N; j += S.frameStride) { const dx = F[j].position.x - px, dz = F[j].position.z - pz, d2 = dx * dx + dz * dz; if (d2 < best) { best = d2; bj = j; } }
     if (best > S.reach * S.reach) continue;
-    let w = r4 * wSum, prop = kit.props[kit.props.length - 1];
-    for (const p of kit.props) { w -= p.weight; if (w <= 0) { prop = p; break; } }
+    let w = r4 * wSum, prop = near[near.length - 1];
+    for (const p of near) { w -= p.weight; if (w <= 0) { prop = p; break; } }
     const scale = prop.sMin + (prop.sMax - prop.sMin) * r5 * r5;
     const py = placedOnGround(prop) ? groundY : F[bj].position.y + prop.yMin + (prop.yMax - prop.yMin) * r6;
     const tilt = placedOnGround(prop) ? 0 : (prop.tilt || 0);
@@ -99,6 +101,22 @@ export function planScenery(track, kit, density) {
     }
     if (!ok) continue;
     kept.push({ p, def: prop, foot });
+  }
+  // the backdrop: `far` props (ground or sea) spread round the track `dMin` to `dMax` metres beyond its extent, drawn after
+  // the cells so the near plan never changes; the same clearance, overlap and rank rules
+  const cxm = (x0 + x1) / 2, czm = (z0 + z1) / 2, reachOut = Math.hypot(x1 - x0, z1 - z0) / 2 - S.margin * Math.SQRT2;
+  for (const prop of kit.props) {
+    if (!prop.far) continue;
+    for (let k = 0; k < prop.count; k++) {
+      const r1 = rng(), r2 = rng(), r3 = rng(), r4 = rng(), r5 = rng();
+      const a = 2 * Math.PI * (k + r2) / prop.count, d = reachOut + prop.dMin + (prop.dMax - prop.dMin) * r3;
+      const p = { prop: prop.id, x: cxm + Math.cos(a) * d, y: groundY, z: czm + Math.sin(a) * d, scale: prop.sMin + (prop.sMax - prop.sMin) * r4, yaw: 2 * Math.PI * r5, tiltX: 0, tiltZ: 0, rank: r1 };
+      let ok = true;
+      for (let j = 0; j < N && ok; j += S.frameStride) if (propClearance(prop, p, F[j]) < S.clearance) ok = false;
+      const foot = propDims(prop).foot * p.scale;
+      for (const q of kept) if (ok && Math.hypot(q.p.x - p.x, q.p.z - p.z) < 0.85 * (foot + q.foot)) ok = false;
+      if (ok) kept.push({ p, def: prop, foot });
+    }
   }
   return kept.filter((k) => k.p.rank < density).map((k) => k.p);
 }

@@ -74,7 +74,9 @@ test('themes: each theme carries a scenery kit of props with positive weights; e
     for (const p of k.props) {
       assert.ok(MODEL_INFO[p.id] || PROP_SHAPES[p.id], `${def.id}.${p.id}: a piece or a shape`);
       assert.ok(!p.place || (MODEL_INFO[p.id] && (p.place === 'sea') === (MODEL_INFO[p.id].anchor === 'waterline')), `${def.id}.${p.id}: placed by its anchor`);
-      assert.ok(p.weight > 0 && (MODEL_INFO[p.id] || p.radius > 0) && p.sMin > 0 && p.sMax >= p.sMin && p.yMax >= p.yMin, `${def.id}.${p.id}`);
+      if (p.far) assert.ok(MODEL_INFO[p.id] && p.place && p.count > 0 && p.dMin > 0 && p.dMax >= p.dMin && p.sMin > 0 && p.sMax >= p.sMin, `${def.id}.${p.id}: a backdrop piece`);
+      else assert.ok(p.weight > 0 && (MODEL_INFO[p.id] || p.radius > 0) && p.sMin > 0 && p.sMax >= p.sMin && p.yMax >= p.yMin, `${def.id}.${p.id}`);
+      assert.ok(!p.far || !k.props.some((q) => q !== p && q.id === p.id), `${def.id}.${p.id}: a backdrop id is not also a near prop (createScenery draws by id)`);
       assert.ok(p.glow === undefined || isColour(p.glow), `${def.id}.${p.id}.glow`);
     }
   }

@@ -36,7 +36,11 @@ export default Object.freeze({
     Object.freeze({ id: 'iceberg_a', weight: 2, sMin: 0.6, sMax: 1.5, yMin: 0, yMax: 0, place: 'sea' }),
     Object.freeze({ id: 'iceberg_b', weight: 2, sMin: 0.7, sMax: 1.6, yMin: 0, yMax: 0, place: 'sea' }),
     Object.freeze({ id: 'iceberg_c', weight: 2, sMin: 0.6, sMax: 1.3, yMin: 0, yMax: 0, place: 'sea' }),
-    Object.freeze({ id: 'spire', weight: 1, radius: 2.59, sMin: 20, sMax: 60, yMin: -120, yMax: 0 }),
+    Object.freeze({ id: 'iceberg_d', weight: 2, sMin: 0.7, sMax: 1.4, yMin: 0, yMax: 0, place: 'sea' }),
+    Object.freeze({ id: 'ice_spire_a', weight: 1, sMin: 18, sMax: 40, yMin: 0, yMax: 0, place: 'ground' }),
+    Object.freeze({ id: 'ice_spire_b', weight: 1, sMin: 18, sMax: 40, yMin: 0, yMax: 0, place: 'ground' }),
     Object.freeze({ id: 'mast', weight: 1, radius: 3.16, sMin: 20, sMax: 50, yMin: -120, yMax: 30, glow: 0xff2a1a }),
+    // backdrop: a ring of polar peaks beyond the pack ice
+    Object.freeze({ id: 'peak_polar_a', far: true, count: 7, dMin: 1700, dMax: 2800, sMin: 1.3, sMax: 2.0, place: 'ground' }),
   ]) }),
 });

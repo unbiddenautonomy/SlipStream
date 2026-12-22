@@ -2,7 +2,8 @@
 // the deck down to the ground (realism pass).
 //
 // FURNITURE                                     spacing and limits
-// furnitureSet(def) -> { rail, cap, shaft, foot } the kit pieces a theme uses under its road skin
+// furnitureSet(def) -> { rail, cap, shaft, foot, lamp } the kit pieces a theme uses under its road skin (lamp: street
+//                                                lamps on Asphalt roads in the night themes, else null)
 // FURNITURE_MODELS                               every kit piece furnitureSet can name, for modelsUsedBy (either skin can
 //                                                be chosen at any time, so all of them are fetched)
 // planRails(rings, step) -> [{ p, x, y, z, len }]     pure: one 4 m rail segment per entry, on both outer edges of open,
@@ -23,6 +24,9 @@ import { GLOW, glowColor } from './glow.js';
 
 export const FURNITURE = Object.freeze({
   railStep: 4,          // metres: the kit's rail pieces are 4 m long
+  lampEvery: 12,        // rail segments between street lamps (48 m)
+  lampOut: 0.45,        // metres outside the rail line: the post clears the rail
+  lampColor: 0xffe2b8, lampLevel: 0.95,   // a warm white lamp head
   pierStep: 64,         // metres of road between piers
   minUp: 0.8,           // a pier only under road whose normal is this close to vertical
   minHeight: 10,        // metres from the deck's keel to the ground
@@ -32,12 +36,17 @@ export const FURNITURE = Object.freeze({
 
 /** The kit pieces of a theme under its road skin: guardrail, pier cap, shaft and footing. */
 export function furnitureSet(def) {
-  if (def.roadSkin === 'neon') return { rail: 'rail_neon', cap: 'pylon_cap', shaft: 'pylon_shaft', foot: 'pier_footing' };
-  return { rail: def.id === 'cyber_grid' || def.id === 'astral_vortex' ? 'rail_parapet' : 'rail_wbeam', cap: 'pier_cap', shaft: 'pier_shaft', foot: 'pier_footing' };
+  if (def.roadSkin === 'neon') return { rail: 'rail_neon', cap: 'pylon_cap', shaft: 'pylon_shaft', foot: 'pier_footing', lamp: null };
+  return {
+    rail: def.id === 'cyber_grid' || def.id === 'astral_vortex' ? 'rail_parapet' : 'rail_wbeam', cap: 'pier_cap', shaft: 'pier_shaft', foot: 'pier_footing',
+    lamp: LAMP_THEMES.has(def.id) ? 'lamp_post' : null,
+  };
 }
 
 /** Every piece furnitureSet names under either skin, so the loader fetches them before the first road is furnished. */
-export const FURNITURE_MODELS = Object.freeze(['rail_wbeam', 'rail_parapet', 'rail_neon', 'pier_cap', 'pier_shaft', 'pylon_cap', 'pylon_shaft', 'pier_footing']);
+export const FURNITURE_MODELS = Object.freeze(['rail_wbeam', 'rail_parapet', 'rail_neon', 'pier_cap', 'pier_shaft', 'pylon_cap', 'pylon_shaft', 'pier_footing', 'lamp_post']);
+/** Themes whose Asphalt roads are lit by street lamps (the night ones). */
+const LAMP_THEMES = new Set(['cyber_grid', 'arctic_overdrive', 'astral_vortex']);
 
 const OPEN = 0;
 const v3 = (a, i) => [a[i], a[i + 1], a[i + 2]];
@@ -127,12 +136,15 @@ export function createRoadFurniture({ track, rings, def, groundY }) {
   const set = furnitureSet(def), owned = [], meshes = [], mats = new Map();
   const glowMat = new MeshBasicMaterial({ color: glowColor(def.palette.rail, GLOW.rail * 0.8) });
   glowMat.userData.glow = true; owned.push(glowMat);
+  const lampMat = new MeshBasicMaterial({ color: glowColor(FURNITURE.lampColor, FURNITURE.lampLevel) });
+  lampMat.userData.glow = true; owned.push(lampMat);
   const matOf = (k) => {
     if (k === 'glow' || k === 'glow2') return glowMat;
+    if (k === 'lamp') return lampMat;
     if (!mats.has(k)) { const m = surfaceMaterial(MODEL_SURFACES[k] || MODEL_SURFACES.concrete, true); mats.set(k, m); owned.push(m); }
     return mats.get(k);
   };
-  const stats = { rails: 0, piers: 0 };
+  const stats = { rails: 0, piers: 0, lamps: 0 };
   /** One InstancedMesh of a kit piece with these matrices (nothing when the piece has not loaded or the list is empty). */
   const place = (id, matrices) => {
     const shape = modelShape(id);
@@ -150,6 +162,16 @@ export function createRoadFurniture({ track, rings, def, groundY }) {
     s.x[2], s.y[2], s.z[2] * s.len / FURNITURE.railStep, s.p[2],
     0, 0, 0, 1));
   place(set.rail, rails); stats.rails = rails.length;
+
+  // street lamps: on the rail line every lampEvery segments, a little outside it, the arm reaching over the road
+  if (set.lamp) {
+    const lamps = planRails(rings).filter((_, i) => i % FURNITURE.lampEvery === 0).map((s) => new Matrix4().set(
+      s.x[0], s.y[0], s.z[0], s.p[0] + s.x[0] * FURNITURE.lampOut,
+      s.x[1], s.y[1], s.z[1], s.p[1] + s.x[1] * FURNITURE.lampOut,
+      s.x[2], s.y[2], s.z[2], s.p[2] + s.x[2] * FURNITURE.lampOut,
+      0, 0, 0, 1));
+    place(set.lamp, lamps); stats.lamps = lamps.length;
+  }
 
   // piers: a cap under the keel, a shaft scaled to the height, a footing on the ground. Upright whatever the road does.
   const piers = planPiers(track, rings, groundY), caps = [], shafts = [], feet = [];
