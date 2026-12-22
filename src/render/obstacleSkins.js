@@ -141,7 +141,7 @@ export function createObstacleSkins({ track, def }) {
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
     }
     field.uniforms.uTime.value = tau;
-    models.update(tau);
+    models.update(tau, brokenUntil);
   }
 
   return {
