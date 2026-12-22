@@ -77,7 +77,7 @@ const FRAG = /* glsl */`
     float ice = smoothstep(0.66, 0.68, floes + 0.10 * (crack - 0.5)) * smoothstep(0.45, 0.7, fbm(p / 1500.0 + 4.0));   // sparse floes: the icebergs carry the scene
     water = 1.0 - ice;
     vec3 iceCol = mix(uLight2, uLight, 0.35 + 0.35 * vnoise(p / 18.0)) * 0.75;
-    float fres = pow(1.0 - max(dot(-view, vec3(0.0, 1.0, 0.0)), 0.0), 5.0);
+    float fres = pow(max(1.0 - max(dot(-view, vec3(0.0, 1.0, 0.0)), 0.0), 0.0), 5.0);
     vec3 waterCol = mix(uBase, uHaze * 1.4, 0.15 + 0.85 * fres) + uSky * 0.04 * vnoise(p / 6.0 + uTime * 0.2);
     return mix(waterCol, iceCol, ice);
   }
@@ -91,7 +91,7 @@ const FRAG = /* glsl */`
     else { float water; col = sea(p, view, water); sunK = mix(1.0, 0.25, water); }
     float diff = max(dot(n, uSunDir), 0.0);
     vec3 lit = col * (uSunColor * diff * sunK * 0.55 + uSky * 0.35 * skyK) + emit;
-    float haze = 1.0 - exp(-pow(dist * uHazeDensity, 1.8));
+    float haze = 1.0 - exp(-pow(max(dist * uHazeDensity, 0.0), 1.8));
     gl_FragColor = vec4(mix(lit, uHaze, clamp(haze, 0.0, 1.0)), 1.0);
   }`;
 
