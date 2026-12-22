@@ -7,7 +7,7 @@
 // obstacleModelParts(def, W, time, skin, out, at?) -> n    pure: writes n instances, MSTRIDE numbers each
 // keepsPart(kind, role, skin) -> boolean   which of obstaclePose's parts still draw over a modelled kind
 // partExtent(out, o) -> [lo, hi, bottom]   an instance's extent across the road and its lowest point (frame metres)
-// createObstacleModels({ track, def }) -> { group, ready(kind), setObstacles(shown, frames), update(tau), setLook(def), dispose() }
+// createObstacleModels({ track, def }) -> { group, ready(kind), setObstacles(shown, frames), update(tau, brokenUntil?), setLook(def), dispose() }
 //
 // Presentation only, like obstacleSkins.js: every instance is posed from obstaclePose's own parts and the engine's
 // blocked intervals, and fitted inside the footprint the box parts had, so whatever stands on the road below car height
@@ -202,10 +202,12 @@ export function createObstacleModels({ track, def }) {
     ready(kind) { return !!readyKind[kind]; },
     /** The obstacles obstacleSkins shows, with its frame cache (CACHE numbers each). */
     setObstacles(list, cache) { shown = list; frames = cache; },
-    update(tau) {
+    /** Poses every shown obstacle at obstacle time `tau`; one broken until a later time (race.brokenUntil, by id) is not drawn. */
+    update(tau, brokenUntil = null) {
       count.fill(0);
       const skin = look.roadSkin;
       for (let i = 0; i < shown.length; i++) {
+        if (brokenUntil && brokenUntil[shown[i].id] > tau) continue;
         if (!readyKind[shown[i].kind]) continue;
         const c = i * CACHE, W = frames[c + 12];
         const px = frames[c], py = frames[c + 1], pz = frames[c + 2];

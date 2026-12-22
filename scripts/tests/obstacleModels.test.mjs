@@ -64,3 +64,26 @@ test('obstacle models: box bodies give way, lights and curtains stay', () => {
   assert.equal(keepsPart('barrier_low', ROLE.FIELD, 'asphalt'), false, 'no energy curtain over a realistic barricade');
   assert.equal(keepsPart('pylon', ROLE.DANGER, 'neon'), false);
 });
+
+test('obstacle models: a broken obstacle is not drawn while it is broken', async () => {
+  const { adoptModel, disposeModels } = await import('../../src/render/modelKit.js');
+  const { createObstacleModels } = await import('../../src/render/obstacleModels.js');
+  const { THEME_DEFS } = await import('../../src/themes/themeManager.js');
+  const { Matrix4 } = await import('three');
+  const files = new Map((await readModels()).map((m) => [m.id, m])), IDENT = new Matrix4();
+  for (const id of OBSTACLE_PIECES) {
+    const m = files.get(id);
+    adoptModel(id, { updateWorldMatrix() {}, traverse(fn) { fn({ isMesh: true, geometry: m.shape.body, material: { name: m.shape.surfaces[0] }, matrixWorld: IDENT }); } });
+  }
+  const defs = [{ id: 1, t: 0.2, lane: 0, kind: 'pylon', widthRatio: 0.14, frequency: 0, phaseOffset: 0 }, { id: 2, t: 0.4, lane: 1, kind: 'barrier_low', widthRatio: 0.28, frequency: 0, phaseOffset: 0 }];
+  const models = createObstacleModels({ track: { obstacles: defs }, def: THEME_DEFS.cyber_grid });
+  const frames = new Float32Array(2 * 13);
+  for (let i = 0; i < 2; i++) frames.set([0, 0, i * 50, 1, 0, 0, 0, 1, 0, 0, 0, 1, 24], i * 13);
+  models.setObstacles(defs, frames);
+  const drawn = () => models.group.children.reduce((s, im) => s + im.count, 0);
+  models.update(1); const all = drawn();
+  assert.ok(all >= 4, `both drawn (${all} pieces)`);
+  models.update(1, { 1: 5 }); assert.equal(drawn(), all - 3, 'the broken pylon (island, base, head) is gone');
+  models.update(6, { 1: 5 }); assert.equal(drawn(), all, 'and back once the time has passed');
+  models.dispose(); disposeModels();
+});
