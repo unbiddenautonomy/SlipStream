@@ -17,11 +17,13 @@ import { createJetKit, buildJetModel } from '../render/jetRig.js';
 export const kitLevel = (quality, role) => (quality === 'HIGH' || (quality === 'MEDIUM' && role === 'player') ? 'high' : 'low');
 
 /**
- * Whether a racer's car is built from its parts' model files, where they have one (carFiles.js). The first modelled
- * chassis is 265,000 triangles, six times a generated car, so until it has a light version only the player's own car
- * and its ghost get it, and only from the high kit. Everyone else drives the chassis' generated stand-in.
+ * How a racer's car draws a chassis that is saved with a reduced copy (carFiles.CHASSIS_FAR_FILES; buildCarModel's
+ * `detail`). The first modelled chassis is 265,000 triangles, six times a generated car, and its reduced copy a quarter
+ * of that: up close the copy's glossy panels show uneven reflections, a few car lengths away the two look the same.
+ * So the player's car is always the full model, every other car is the full model near the camera and the copy
+ * beyond, and LOW draws the copy on every car.
  */
-export const usesFile = (quality, role) => role !== 'rival' && kitLevel(quality, role) === 'high';
+export const fileDetail = (quality, role) => (quality === 'LOW' ? 'far' : role === 'player' ? 'full' : 'swap');
 
 const frozen = (l) => Object.freeze({ parts: Object.freeze({ ...l.parts }), liveryId: l.liveryId, glowId: l.glowId, look: Object.freeze({ ...l.look }), kit: Object.freeze({ ...l.kit }) });
 
@@ -57,7 +59,7 @@ export function createGarageHooks({ storage, isUnlocked = () => true, onLoadoutC
       if (request.vehicleType !== 'car') return null;                 // any other class falls back to the rig's own model
       const l = sanitizeLoadout(request.loadout);                     // null (no build) gives the default build in the default paint
       return buildCarModel(kit(kitLevel(request.quality, request.role)), {
-        parts: l.parts, pieces: l.kit, partFiles: usesFile(request.quality, request.role), livery: paintOf(l), glow: request.glow, trail: request.trail ?? request.glow, role: request.role,
+        parts: l.parts, pieces: l.kit, detail: fileDetail(request.quality, request.role), livery: paintOf(l), glow: request.glow, trail: request.trail ?? request.glow, role: request.role,
         envMap: request.envMap ?? null, envMapIntensity: request.envMapIntensity ?? 1,
       });
     },

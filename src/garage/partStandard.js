@@ -4,6 +4,7 @@
 //   readChassis(object)          -> { chassis, issues: { errors, warnings } }   the loaded glTF scene; chassis is null on an error
 //   adoptChassis(id, object)     -> the same, and `id` can then be fitted (createCarKit().chassis(id))
 //   adoptedChassis(id)           -> the record, or null
+//   adoptChassisFar(id, object)  -> { ok, issues }   a reduced copy of an adopted chassis, for cars far from the camera
 //   dropChassis(id)              -> forgets it and frees its geometry (tests, hot reload)
 //   readPart(slot, object)       -> { part, issues }   a wheel, reactor or wing file (CAR_PART_NODES); part is null on an error
 //   adoptPart(slot, id, object)  -> the same, and the assembler then builds part `id` of `slot` from it
@@ -14,6 +15,7 @@
 //   panes    [{ piece, geo, opacity }]                  see-through glass: drawn apart from the solid car, at its saved opacity
 //   mounts   { <mount id>: [x, y, z] }                  from the markers
 //   seats    { <mount id>: { radius, width, ... } }     the contract's seat, overridden by the marker's custom properties
+//   far      { pieces, panes } | null                   the reduced copy (adoptChassisFar): the same pieces with fewer triangles
 // The part records, each in its own space (the origin of its node):
 //   wheels   { R, W, spin, fixed }                 right-hand wheel; fixed is null without a wheel_fixed node
 //   reactor  { geo, width, height, depth, exit, flames: [{ pos, r, sx, sy }] }     exit: how far it reaches behind its origin
@@ -101,13 +103,30 @@ export function readChassis(object) {
   const panes = [...glass.values()].map((p) => ({ piece: p.piece, opacity: p.opacity, geo: join(p.list) }));
   // optional markers a car can do without: the light trails then start at the rear hubs, behind the wheels
   for (const s of ['l', 'r']) mounts['trail_' + s] ??= [mounts['wheel_r' + s][0], mounts['wheel_r' + s][1], mounts.reactor[2]];
-  return { chassis: { pieces, panes, mounts, seats }, issues: { errors, warnings } };
+  return { chassis: { pieces, panes, mounts, seats, far: null }, issues: { errors, warnings } };
 }
 
 const adopted = new Map();
 export function adoptChassis(id, object) { const r = readChassis(object); if (r.chassis) { dropChassis(id); adopted.set(id, r.chassis); } return r; }
 export const adoptedChassis = (id) => adopted.get(id) || null;
-export function dropChassis(id) { const c = adopted.get(id); if (!c) return; for (const g of Object.values(c.pieces)) g.dispose(); for (const p of c.panes) p.geo.dispose(); adopted.delete(id); }
+const freeChassis = (c) => { for (const g of Object.values(c.pieces)) g.dispose(); for (const p of c.panes) p.geo.dispose(); };
+export function dropChassis(id) { const c = adopted.get(id); if (!c) return; freeChassis(c); if (c.far) freeChassis(c.far); adopted.delete(id); }
+/**
+ * Gives the chassis adopted under `id` its reduced copy: the same file saved with fewer triangles. It must have the
+ * same pieces and the same markers; it is drawn in place of the full model where a car is far from the camera.
+ */
+export function adoptChassisFar(id, object) {
+  const c = adopted.get(id), r = readChassis(object), errors = [...r.issues.errors];
+  if (!c) errors.push(`no chassis is adopted as ${id}`);
+  if (c && r.chassis) {
+    if (Object.keys(r.chassis.pieces).sort().join() !== Object.keys(c.pieces).sort().join()) errors.push('the reduced copy does not have the same pieces as the chassis');
+    for (const k of Object.keys(c.mounts)) if (!r.chassis.mounts[k] || r.chassis.mounts[k].some((v, i) => Math.abs(v - c.mounts[k][i]) > 0.001)) errors.push(`the reduced copy's marker ${k} is not where the chassis has it`);
+  }
+  if (errors.length) { if (r.chassis) freeChassis(r.chassis); return { ok: false, issues: { errors, warnings: r.issues.warnings } }; }
+  if (c.far) freeChassis(c.far);
+  c.far = { pieces: r.chassis.pieces, panes: r.chassis.panes };
+  return { ok: true, issues: { errors, warnings: r.issues.warnings } };
+}
 
 // ---------------------------------------------------------------------------------------------- wheels, reactors, wings
 const worldPos = (node) => new Vector3().setFromMatrixPosition(node.matrixWorld);

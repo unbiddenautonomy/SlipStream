@@ -8,7 +8,7 @@
 // shader program lives exactly as long as one material uses it, so without this the last car material would take the car's
 // program with it and the next model would compile it again, on every part swap in the garage and at every race start.
 // A car is 17 to 23 draw calls; all lit meshes of a car share one material instance, and every car shares one shader program.
-import { Group, Mesh, CylinderGeometry, ShaderMaterial, AdditiveBlending, Color } from 'three';
+import { Group, Mesh, LOD, CylinderGeometry, ShaderMaterial, AdditiveBlending, Color } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CHASSIS, WHEELS, REACTORS, WINGS, fender, wishbones, chassisMounts, ENV, QUALITY } from './carVisuals.js';
 import { CAR_MOUNTS, KIT_NONE } from '../contracts.js';
@@ -20,6 +20,11 @@ import { glowColor, RENDER_ORDER } from '../render/glow.js';
 
 /** Behind a part id: the generated part, even where a model file has been adopted under the id. */
 export const GEN = '@generated';
+/**
+ * Where a chassis with a reduced copy swaps to it: metres from the camera to the car, and the share of that distance the
+ * car must come back inside before the full model returns (so a car at the line does not flicker between the two).
+ */
+export const FAR = Object.freeze({ distance: 14, hysteresis: 0.12 });
 export const RIG = Object.freeze({ travelGain: 0.35, droop: 0.12, steerLock: 0.35, lean: 0.03, leanSpeed: 60, leanLambda: 8, wheelLambdaGround: 30, wheelLambdaAir: 10, flameLambda: 12, nodeLambda: 9, brakeLambda: 14, brakeSpeed: 20, hazardHz: 3, hazardLow: 0.12 });
 
 export const FLAME_VERT = 'varying vec3 vN;\nvarying vec3 vV;\nvarying float vT;\nvoid main() {\n\tvT = uv.y;\n\tvec4 mv = modelViewMatrix * vec4( position, 1.0 );\n\tvN = normalize( normalMatrix * normal );\n\tvV = normalize( -mv.xyz );\n\tgl_Position = projectionMatrix * mv;\n}';
@@ -63,23 +68,29 @@ export function createCarKit({ quality = 'high' } = {}) {
    */
   const frame = (x) => {
     const gen = typeof x === 'string' && x.endsWith(GEN), raw = gen ? x.slice(0, -GEN.length) : x, file = gen ? null : adoptedChassis(raw), cid = file ? raw : id(CHASSIS, raw, 'chassis');
-    return memo('f:' + cid + (file ? '' : GEN), () => {
+    return memo('f:' + cid + (file ? (file.far ? '+far' : '') : GEN), () => {
       if (file) {
         const M = file.mounts, nose = M.nose || [0, ENV.floor + 0.10, ENV.nose + 0.10];
         // no front element from the aero kit, no wishbones: a closed body has its own nose and hides its suspension
         return { id: cid, key: cid, file, fender: null, mounts: M, seats: file.seats, front: false, kits: KITS[cid] ? KITS : { [cid]: kitOfPieces(Object.keys(file.pieces)) },
-          hard: { wingMount: M.wing, frontNose: nose, noseHalf: 0.27, rearCore: M.reactor, trail: M.trail_r, pivot: null }, pieces: file.pieces, panes: file.panes };
+          hard: { wingMount: M.wing, frontNose: nose, noseHalf: 0.27, rearCore: M.reactor, trail: M.trail_r, pivot: null }, pieces: file.pieces, panes: file.panes, far: file.far };
       }
       const c = CHASSIS[cid](q), pieces = { body: fuse(c.list) }; for (const k of Object.keys(c.kit)) pieces[k] = fuse(c.kit[k]);
       const mounts = chassisMounts(c.hard, c.fender), seats = Object.fromEntries(Object.keys(mounts).map((m) => [m, seatOf(m)]));
       loose.push(...Object.values(pieces));
-      return { id: cid, key: cid + GEN, file: null, fender: c.fender, mounts, seats, front: true, kits: KITS, hard: c.hard, pieces, panes: [] };
+      return { id: cid, key: cid + GEN, file: null, fender: c.fender, mounts, seats, front: true, kits: KITS, hard: c.hard, pieces, panes: [], far: null };
     });
   };
-  /** The chassis with the chosen kit pieces fused into one geometry (`pieces`: a kit map; missing means stock), and its see-through panes. */
+  /**
+   * The chassis with the chosen kit pieces fused into one geometry (`pieces`: a kit map; missing means stock), and its
+   * see-through panes. `farGeo`, `farPanes`: the same from the chassis' reduced copy, where it has one (else null, []).
+   */
   const chassis = (x, pieces = null) => {
     const f = frame(x), sel = sanitizeKit(pieces, f.id, f.kits), on = (k) => k === 'body' || sel[k] !== KIT_NONE, names = Object.keys(f.pieces).filter(on);
-    return memo(`c:${f.key}:${names.join()}`, () => ({ ...f, geo: keep(fuse(names.map((k) => f.pieces[k].clone()))), panes: f.panes.filter((p) => on(p.piece)) }));
+    return memo(`c:${f.key}:${f.far ? 'far' : ''}:${names.join()}`, () => ({
+      ...f, geo: keep(fuse(names.map((k) => f.pieces[k].clone()))), panes: f.panes.filter((p) => on(p.piece)),
+      farGeo: f.far ? keep(fuse(names.map((k) => f.far.pieces[k].clone()))) : null, farPanes: f.far ? f.far.panes.filter((p) => on(p.piece)) : [],
+    }));
   };
   /** `size`: the seat a reactor is built for (null: the contract's). A reactor from a file has no moving nodes. */
   const reactor = (x) => { const p = pick(REACTORS, x, 'reactor'); return memo('r:' + p.key, () => {
@@ -140,8 +151,12 @@ export function createCarKit({ quality = 'high' } = {}) {
  * request: { parts: { chassis, wheels, reactor, wing }, pieces?: { <kit slot>: piece id } (default: stock), livery: what carMaterial.setLivery takes (loadouts.paintOf(loadout)),
  *            glow: hex, trail?: hex of the exhaust flame and the trails (default: glow),
  *            partFiles?: false builds every part generated, even where a model file has been adopted (default true),
+ *            detail?: how a chassis that has a reduced copy is drawn. 'full' (default): the full model. 'far': the reduced
+ *              copy. 'swap': the full model within FAR.distance of the camera that draws it, the reduced copy beyond.
+ *              A chassis without a reduced copy is always drawn in full.
  *            role: 'player' | 'rival' | 'ghost', envMap?, envMapIntensity? }
- * Returns a ShipModel with update(cue, dt), plus setLivery, setGlow, setTrail, anchors, corners and info.
+ * Returns a ShipModel with update(cue, dt), plus setLivery, setGlow, setTrail, anchors, corners and info; `detail` as
+ * drawn, `lod` (three's LOD of a chassis that swaps, else null) and `farInfo` (what is drawn while the copy shows).
  * Every part is placed from the chassis' mounts (contracts CAR_MOUNTS): the reactor in `reactor`, the aero kit's rear
  * element on `wing`, the wheels at the four wheel mounts.
  * `envMap` null lets the material use scene.environment (the garage studio); a race passes the cars' own capture.
@@ -157,9 +172,14 @@ export function buildCarModel(kit, request) {
   else { material.envMap = envMap; material.envMapIntensity = envMapIntensity; setLivery(material, livery); setLamps(material, glow); }
   const root = new Group(), body = new Group(); root.add(body);
   const put = (geo, pos, parent = body) => { if (!geo) return null; const m = new Mesh(geo, material); if (pos) m.position.set(pos[0], pos[1], pos[2]); parent.add(m); return m; };
-  put(ch.geo); put(re.geo, rc).scale.setScalar(rs); const rear = put(wi.rear, M.wing); if (rear) rear.scale.setScalar(wi.k); put(wi.front);
+  // the chassis: one shape, or two that three's LOD chooses between for every camera that draws the car
+  const detail = ch.farGeo && (request.detail === 'far' || request.detail === 'swap') ? request.detail : 'full';
+  const shell = (geo, panes, parent) => { put(geo, null, parent); for (const p of panes) { const m = put(p.geo, null, parent); if (!ghost) { m.material = paneMaterial(material, p.opacity); m.renderOrder = RENDER_ORDER.glass; } } return parent; };
+  let lod = null, spare = null;
+  if (detail === 'swap') { lod = new LOD(); lod.addLevel(shell(ch.geo, ch.panes, new Group()), 0); lod.addLevel(spare = shell(ch.farGeo, ch.farPanes, new Group()), FAR.distance, FAR.hysteresis); body.add(lod); }
+  else if (detail === 'far') shell(ch.farGeo, ch.farPanes, body); else shell(ch.geo, ch.panes, body);
+  put(re.geo, rc).scale.setScalar(rs); const rear = put(wi.rear, M.wing); if (rear) rear.scale.setScalar(wi.k); put(wi.front);
 
-  for (const p of ch.panes) { const m = put(p.geo); if (!ghost) { m.material = paneMaterial(material, p.opacity); m.renderOrder = RENDER_ORDER.glass; } }
 
   // animated nodes
   const nodes = [];
@@ -217,10 +237,12 @@ export function buildCarModel(kit, request) {
   }
   // rest pose
   update({ speed: 0, steer: 0, throttle: 0, suspension: 0, isAirborne: false, boost: 0, driftDir: 0, driftTier: 0, isLimpMode: false, time: 0 }, 1);
-  let tris = 0, meshes = 0; root.traverse((o) => { if (o.isMesh) { meshes++; tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } });
+  // what is drawn at once: of a chassis that swaps, the full model here and the reduced copy in `far`
+  const count = (o) => { let t = 0, n = 0; o.traverse((x) => { if (x.isMesh) { n++; t += (x.geometry.index ? x.geometry.index.count : x.geometry.attributes.position.count) / 3; } }); return [t, n]; };
+  const all = count(root), off = spare ? count(spare) : [0, 0], near = lod ? count(lod.levels[0].object) : [0, 0], tris = all[0] - off[0], meshes = all[1] - off[1];
   return {
     root, wheels, flames, glowMaterials: [], bodyMaterials: ghost ? [] : [material], update,
-    body, material, corners, info: { triangles: Math.round(tris), meshes },
+    body, material, corners, detail, lod, info: { triangles: Math.round(tris), meshes }, farInfo: lod ? { triangles: Math.round(all[0] - near[0]), meshes: all[1] - near[1] } : null,
     anchors: { trail: [M.trail_l, M.trail_r], nozzle: re.flames.map((f) => at(rc, f.pos, rs)), wingMount: M.wing, frontNose: ch.hard.frontNose, rearCore: rc, mounts: M },
     setLivery(l) { if (!ghost) setLivery(material, l); },
     /** The glow colour. The flame follows it unless the build has a trail colour of its own (request.trail, setTrail). */

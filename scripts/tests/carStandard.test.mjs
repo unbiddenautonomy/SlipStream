@@ -2,16 +2,16 @@
 // saved model file. The file is made here, with the numbers of the first modelled car.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Group, Object3D, Mesh, BoxGeometry, CylinderGeometry, MeshStandardMaterial, Color, Float32BufferAttribute, Box3 } from 'three';
+import { Group, Object3D, Mesh, PerspectiveCamera, BoxGeometry, CylinderGeometry, MeshStandardMaterial, Color, Float32BufferAttribute, Box3 } from 'three';
 import { CAR_MOUNTS, CAR_MOUNT_IDS, CAR_LOOK_SLOTS, CAR_KIT_SLOTS, CAR_MATERIALS, CAR_PART_NODES, CAR_FOOTPRINT, carMaterialRole } from '../../src/contracts.js';
 import { createCarKit, buildCarModel } from '../../src/garage/carAssembler.js';
 import { MATERIAL_SURFACE, SURF, createCarMaterial, setLivery } from '../../src/garage/carMaterial.js';
 import { DEFAULT_PARTS, KITS, KIT_LABEL, allBuilds, kitOptions, sanitizeKit } from '../../src/garage/carParts.js';
 import { DEFAULT_LOADOUT, DEFAULT_LOOK, LIVERIES, GLOWS, LOOKS, LOOK_LABEL, liveryOf, glowOf, paintOf, trailOf, sanitizeLook, sanitizeLoadout, sameLoadout, rivalLoadouts } from '../../src/garage/loadouts.js';
-import { readChassis, adoptChassis, adoptedChassis, dropChassis, readPart, adoptPart, adoptedPart, dropPart, partKind } from '../../src/garage/partStandard.js';
-import { CHASSIS_FILES, PART_FILES, carFiles } from '../../src/garage/carFiles.js';
-import { usesFile } from '../../src/garage/garageHooks.js';
-import { GEN } from '../../src/garage/carAssembler.js';
+import { readChassis, adoptChassis, adoptChassisFar, adoptedChassis, dropChassis, readPart, adoptPart, adoptedPart, dropPart, partKind } from '../../src/garage/partStandard.js';
+import { CHASSIS_FILES, CHASSIS_FAR_FILES, PART_FILES, carFiles } from '../../src/garage/carFiles.js';
+import { fileDetail } from '../../src/garage/garageHooks.js';
+import { GEN, FAR } from '../../src/garage/carAssembler.js';
 import fs from 'node:fs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -230,7 +230,8 @@ async function shipped(file) {
 }
 
 test('every shipped chassis file passes the standard, and KITS lists exactly its pieces', async () => {
-  assert.deepEqual(fs.readdirSync(new URL('../../public/cars/', import.meta.url)).sort(), carFiles().map((f) => f.file).sort(), 'every file is in a table, and every table entry has its file');
+  assert.deepEqual(fs.readdirSync(new URL('../../public/cars/', import.meta.url)).sort(), carFiles().flatMap((f) => [f.file, f.far]).filter(Boolean).sort(), 'every file is in a table, and every table entry has its file');
+  assert.ok(Object.keys(CHASSIS_FAR_FILES).every((id) => CHASSIS_FILES[id]), 'a reduced copy belongs to a chassis file');
   for (const slot of Object.keys(PART_FILES)) for (const [id, file] of Object.entries(PART_FILES[slot])) { assert.ok(allBuilds().some((b) => b[slot] === id), `${slot} ${id} is a part of the game`); const r = readPart(slot, await shipped(file)); assert.deepEqual(r.issues.errors, [], file); }
   for (const [id, file] of Object.entries(CHASSIS_FILES)) {
     const { chassis: c, issues } = readChassis(await shipped(file));
@@ -243,7 +244,7 @@ test('every shipped chassis file passes the standard, and KITS lists exactly its
   }
 });
 
-test('the white car: the player gets the file, rivals its stand-in; pieces come off; the default build is its reference look', async () => {
+test('the white car: its file and its generated stand-in; pieces come off; the default build is its reference look', async () => {
   const id = 'interceptor_v8'; assert.ok(adoptChassis(id, await shipped(CHASSIS_FILES[id])).chassis);
   const kit = createCarKit({ quality: 'high' }), req = (more) => ({ parts: DEFAULT_PARTS, livery: paintOf(DEFAULT_LOADOUT), glow: 0x9fe8ff, ...more });
   const file = buildCarModel(kit, req()), gen = buildCarModel(kit, req({ partFiles: false })), bare = buildCarModel(kit, req({ pieces: { splitter: 'none', skirts: 'none', diffuser: 'none', scoop: 'none', cover: 'none', vents: 'none' } }));
@@ -251,7 +252,30 @@ test('the white car: the player gets the file, rivals its stand-in; pieces come 
   const off = file.info.triangles - bare.info.triangles; assert.ok(off > 26000 && off < 27000, `splitter, skirts, diffuser and scoop came off (${off} triangles); cover and vents stayed`);
   assert.ok(file.info.meshes <= 24, `${file.info.meshes} draw calls`);
   assert.equal(file.corners[0].arm, null); assert.ok(gen.corners[0].arm);
-  assert.deepEqual([usesFile('HIGH', 'player'), usesFile('MEDIUM', 'player'), usesFile('LOW', 'player'), usesFile('HIGH', 'rival'), usesFile('HIGH', 'ghost'), usesFile('MEDIUM', 'ghost')], [true, true, false, false, true, false]);
   const p = paintOf(DEFAULT_LOADOUT); assert.deepEqual([p.primary, p.secondary, p.accent, p.metalness], [0xe9ebee, 0x15171a, 0x12b5a6, 0.10]);
   for (const m of [file, gen, bare]) m.dispose(); kit.dispose(); dropChassis(id);
+});
+
+test('the white car\'s reduced copy: the same pieces and markers; full near the camera, the copy far away and on LOW', async () => {
+  const id = 'interceptor_v8', far = () => shipped(CHASSIS_FAR_FILES[id]);
+  assert.equal(adoptChassisFar(id, await far()).ok, false, 'not before its chassis');
+  assert.ok(adoptChassis(id, await shipped(CHASSIS_FILES[id])).chassis);
+  const moved = await far(); moved.getObjectByName('mount_wing').position.y += 0.05; assert.match(adoptChassisFar(id, moved).issues.errors.join(), /mount_wing|wing is not where/);
+  const fewer = await far(); fewer.getObjectByName('kit_scoop').removeFromParent(); assert.match(adoptChassisFar(id, fewer).issues.errors.join(), /same pieces/); assert.equal(adoptedChassis(id).far, null);
+  const r = adoptChassisFar(id, await far()); assert.deepEqual(r.issues.errors, []); assert.ok(r.ok);
+  const kit = createCarKit({ quality: 'high' }), req = (more) => ({ parts: DEFAULT_PARTS, livery: paintOf(DEFAULT_LOADOUT), glow: 0x9fe8ff, ...more });
+  const full = buildCarModel(kit, req()), swap = buildCarModel(kit, req({ detail: 'swap', role: 'rival' })), low = buildCarModel(kit, req({ detail: 'far' })), ghost = buildCarModel(kit, req({ detail: 'swap', role: 'ghost' }));
+  const gen = buildCarModel(kit, req({ detail: 'swap', partFiles: false })), bare = buildCarModel(kit, req({ detail: 'far', pieces: { splitter: 'none', skirts: 'none', diffuser: 'none', scoop: 'none' } }));
+  assert.deepEqual([full.detail, swap.detail, low.detail, gen.detail], ['full', 'swap', 'far', 'full'], 'a chassis without a copy is drawn in full');
+  assert.equal(full.lod, null); assert.equal(low.lod, null); assert.equal(swap.info.triangles, full.info.triangles); assert.equal(swap.info.meshes, full.info.meshes);
+  assert.equal(swap.farInfo.triangles, low.info.triangles); assert.equal(full.farInfo, null); assert.ok(low.info.triangles < full.info.triangles / 2.5, `${low.info.triangles} of ${full.info.triangles}`); assert.equal(low.info.meshes, full.info.meshes);
+  assert.ok(low.info.triangles - bare.info.triangles > 14000, 'the kit pieces come off the copy as well');
+  // three's LOD picks the level for the camera that draws
+  const cam = new PerspectiveCamera(), levels = swap.lod.levels.map((l) => l.object), see = (z) => { cam.position.set(0, 2, z); cam.updateMatrixWorld(true); swap.root.updateMatrixWorld(true); swap.lod.update(cam); return levels.map((o) => o.visible); };
+  assert.equal(levels.length, 2); assert.deepEqual(see(6), [true, false]); assert.deepEqual(see(FAR.distance + 3), [false, true]);
+  assert.deepEqual(see(FAR.distance * (1 - FAR.hysteresis / 2)), [false, true], 'coming back, the copy stays a little longer'); assert.deepEqual(see(FAR.distance * (1 - FAR.hysteresis) - 1), [true, false]);
+  // both levels carry the car's colours and its see-through glass
+  for (const lv of levels) { const ms = []; lv.traverse((o) => { if (o.isMesh) ms.push(o); }); assert.equal(ms.length, 2); assert.equal(ms[0].material, swap.material); assert.ok(ms[1].material.transparent); assert.equal(ms[1].material.userData.car, swap.material.userData.car); }
+  assert.deepEqual([fileDetail('HIGH', 'player'), fileDetail('MEDIUM', 'player'), fileDetail('LOW', 'player'), fileDetail('HIGH', 'rival'), fileDetail('MEDIUM', 'rival'), fileDetail('LOW', 'rival'), fileDetail('HIGH', 'ghost')], ['full', 'full', 'far', 'swap', 'swap', 'far', 'swap']);
+  for (const m of [full, swap, low, ghost, gen, bare]) m.dispose(); kit.dispose(); dropChassis(id); assert.equal(adoptedChassis(id), null);
 });
