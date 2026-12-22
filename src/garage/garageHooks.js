@@ -17,13 +17,12 @@ import { createJetKit, buildJetModel } from '../render/jetRig.js';
 export const kitLevel = (quality, role) => (quality === 'HIGH' || (quality === 'MEDIUM' && role === 'player') ? 'high' : 'low');
 
 /**
- * How a racer's car draws a chassis that is saved with a reduced copy (carFiles.CHASSIS_FAR_FILES; buildCarModel's
- * `detail`). The first modelled chassis is 265,000 triangles, six times a generated car, and its reduced copy a quarter
- * of that: up close the copy's glossy panels show uneven reflections, a few car lengths away the two look the same.
- * So the player's car is always the full model, every other car is the full model near the camera and the copy
- * beyond, and LOW draws the copy on every car.
+ * How a racer's car draws the parts that are saved with a reduced copy (carFiles.js; buildCarModel's `detail`). The
+ * modelled car is 350,000 triangles with its own wheels, reactor and wing, eight times a generated car, and its reduced
+ * copy a quarter of that: up close the copy's glossy panels show uneven reflections, a few car lengths away the two
+ * look the same. The player's own car is the full model; every rival, the ghost, and every car on LOW is the copy.
  */
-export const fileDetail = (quality, role) => (quality === 'LOW' ? 'far' : role === 'player' ? 'full' : 'swap');
+export const fileDetail = (quality, role) => (quality === 'LOW' || role !== 'player' ? 'far' : 'full');
 
 const frozen = (l) => Object.freeze({ parts: Object.freeze({ ...l.parts }), liveryId: l.liveryId, glowId: l.glowId, look: Object.freeze({ ...l.look }), kit: Object.freeze({ ...l.kit }) });
 

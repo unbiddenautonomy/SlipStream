@@ -1265,7 +1265,8 @@ export const kitNodeName = (slot) => 'kit_' + slot;
  *            height, and moved forward until its rearmost point is inside the footprint. Every empty whose name starts
  *            with `nozzle` (one to four, custom property `radius`) is the centre of an outlet: a flame leaves it toward +Z.
  *   wing     origin on `mount_wing`: the middle of its base on the deck, span along X, trailing edge +Z. Custom
- *            properties `width`, `length` of the base. Never stretched; shrunk uniformly where the pad is smaller.
+ *            properties `width`, `length` of the base. Never stretched; shrunk uniformly where the pad, or the room
+ *            above and behind the mount, is smaller. It is the rear element alone.
  *            `flap` (optional, a child): an air brake, turned about X through its own origin (trailing edge up).
  */
 export const CAR_PART_NODES = Object.freeze({ wheels: 'wheel', reactor: 'reactor', wing: 'wing' });

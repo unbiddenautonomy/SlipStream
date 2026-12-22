@@ -8,7 +8,7 @@
 // shader program lives exactly as long as one material uses it, so without this the last car material would take the car's
 // program with it and the next model would compile it again, on every part swap in the garage and at every race start.
 // A car is 17 to 23 draw calls; all lit meshes of a car share one material instance, and every car shares one shader program.
-import { Group, Mesh, LOD, CylinderGeometry, ShaderMaterial, AdditiveBlending, Color } from 'three';
+import { Group, Mesh, CylinderGeometry, ShaderMaterial, AdditiveBlending, Color } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CHASSIS, WHEELS, REACTORS, WINGS, fender, wishbones, chassisMounts, ENV, QUALITY } from './carVisuals.js';
 import { CAR_MOUNTS, KIT_NONE } from '../contracts.js';
@@ -20,11 +20,6 @@ import { glowColor, RENDER_ORDER } from '../render/glow.js';
 
 /** Behind a part id: the generated part, even where a model file has been adopted under the id. */
 export const GEN = '@generated';
-/**
- * Where a chassis with a reduced copy swaps to it: metres from the camera to the car, and the share of that distance the
- * car must come back inside before the full model returns (so a car at the line does not flicker between the two).
- */
-export const FAR = Object.freeze({ distance: 14, hysteresis: 0.12 });
 export const RIG = Object.freeze({ travelGain: 0.35, droop: 0.12, steerLock: 0.35, lean: 0.03, leanSpeed: 60, leanLambda: 8, wheelLambdaGround: 30, wheelLambdaAir: 10, flameLambda: 12, nodeLambda: 9, brakeLambda: 14, brakeSpeed: 20, hazardHz: 3, hazardLow: 0.12 });
 
 export const FLAME_VERT = 'varying vec3 vN;\nvarying vec3 vV;\nvarying float vT;\nvoid main() {\n\tvT = uv.y;\n\tvec4 mv = modelViewMatrix * vec4( position, 1.0 );\n\tvN = normalize( normalMatrix * normal );\n\tvV = normalize( -mv.xyz );\n\tgl_Position = projectionMatrix * mv;\n}';
@@ -52,7 +47,7 @@ export function createCarKit({ quality = 'high' } = {}) {
   const keep = (g) => { if (g) owned.push(g); return g; };
   const id = (table, x, slot) => (table[x] ? x : DEFAULT_PARTS[slot]);
   /** A wheel, reactor or wing as asked for: the id the table knows, the model file adopted under it (none behind GEN) and the cache key. */
-  const pick = (table, x, slot) => { const gen = typeof x === 'string' && x.endsWith(GEN), pid = id(table, gen ? x.slice(0, -GEN.length) : x, slot), file = gen ? null : adoptedPart(slot, pid); return { pid, file, key: pid + (file ? '' : GEN) }; };
+  const pick = (table, x, slot) => { const gen = typeof x === 'string' && x.endsWith(GEN), pid = id(table, gen ? x.slice(0, -GEN.length) : x, slot), file = gen ? null : adoptedPart(slot, pid); return { pid, file, key: pid + (file ? (file.far ? '+far' : '') : GEN) }; };
   const pool = { lit: [], ghost: [], flame: [] }; let gone = false;
   // the exhaust plume: an outer cone and a short inner core (both open, unit radius at the nozzle, unit length along +Z)
   const cone = (r0, r1, len) => new CylinderGeometry(r1, r0, len, 20, 6, true).rotateX(Math.PI / 2).translate(0, 0, len / 2);
@@ -94,21 +89,29 @@ export function createCarKit({ quality = 'high' } = {}) {
   };
   /** `size`: the seat a reactor is built for (null: the contract's). A reactor from a file has no moving nodes. */
   const reactor = (x) => { const p = pick(REACTORS, x, 'reactor'); return memo('r:' + p.key, () => {
-    if (p.file) return { geo: p.file.geo, exit: p.file.exit, flames: p.file.flames, nodes: [], size: p.file };
-    const r = REACTORS[p.pid](q); return { geo: keep(fuse(r.list)), exit: r.exit, flames: r.flames, nodes: r.nodes.map(node), size: null };
+    if (p.file) return { geo: p.file.geo, farGeo: p.file.far ? p.file.far.geo : null, exit: p.file.exit, flames: p.file.flames, nodes: [], size: p.file };
+    const r = REACTORS[p.pid](q); return { geo: keep(fuse(r.list)), farGeo: null, exit: r.exit, flames: r.flames, nodes: r.nodes.map(node), size: null };
   }); };
   /**
    * An aero kit is fitted to its chassis: the room above and behind the wing mount and the nose differ. A wing from a
-   * file is one shape: `k` shrinks it where the chassis' pad is smaller than its base, and it has no front element.
+   * file is the rear element alone, and one shape: `k` shrinks it where the chassis' pad, or the room above and behind
+   * its mount, is smaller than the wing. A chassis that takes the kit's front element keeps the generated one.
    */
   const wing = (x, chassisId) => { const ch = frame(chassisId), p = pick(WINGS, x, 'wing'); return memo('a:' + p.key + ':' + ch.key, () => {
-    if (p.file) {
-      const f = p.file, seat = ch.seats.wing, k = Math.min(1, seat.width / f.width, seat.length / f.length);
-      return { rear: f.rear, front: null, k, nodes: f.flap ? [{ kind: 'flap', side: 0, pos: f.flap.pos, geo: f.flap.geo, rest: 0 }] : [] };
+    const H = ch.hard, ctx = { top: ENV.top - H.wingMount[1], tailRoom: ENV.tail - 0.01 - H.wingMount[2], nose: H.frontNose, noseHalf: H.noseHalf }, f = p.file;
+    if (f) {
+      const seat = ch.seats.wing, room = (space, reach) => (reach > 1e-6 ? space / reach : 1);
+      const k = Math.min(1, seat.width / f.width, seat.length / f.length, room(ctx.top, f.box.max[1]), room(ctx.tailRoom, f.box.max[2]), room(ENV.halfWidth, Math.max(f.box.max[0], -f.box.min[0])));
+      let front = null, nodes = f.flap ? [{ kind: 'flap', side: 0, pos: f.flap.pos, geo: f.flap.geo, farGeo: f.far && f.far.flap ? f.far.flap.geo : null, rest: 0 }] : [];
+      if (ch.front) {
+        const w = WINGS[p.pid](q, ctx); for (const g of [...w.rear, ...w.nodes.filter((n) => n.kind === 'flap').flatMap((n) => n.list)]) g.dispose();
+        front = keep(fuse(w.front)); nodes = [...nodes, ...w.nodes.filter((n) => n.kind !== 'flap').map(node)];
+      }
+      return { rear: f.rear, farRear: f.far ? f.far.rear : null, front, k, nodes };
     }
-    const H = ch.hard, w = WINGS[p.pid](q, { top: ENV.top - H.wingMount[1], tailRoom: ENV.tail - 0.01 - H.wingMount[2], nose: H.frontNose, noseHalf: H.noseHalf });
+    const w = WINGS[p.pid](q, ctx);
     if (!ch.front) for (const g of [...w.front, ...w.nodes.filter((n) => n.kind === 'canard').flatMap((n) => n.list)]) g.dispose();      // the car has a splitter of its own
-    return { rear: keep(fuse(w.rear)), front: ch.front ? keep(fuse(w.front)) : null, k: 1, nodes: w.nodes.filter((n) => ch.front || n.kind !== 'canard').map(node) };
+    return { rear: keep(fuse(w.rear)), farRear: null, front: ch.front ? keep(fuse(w.front)) : null, k: 1, nodes: w.nodes.filter((n) => ch.front || n.kind !== 'canard').map(node) };
   }); };
   /**
    * One wheel: `side` -1 left, +1 right. The fixed half carries the chassis' fender, if it has one. `seat`: the seat the
@@ -116,11 +119,12 @@ export function createCarKit({ quality = 'high' } = {}) {
    */
   const wheel = (x, rear, side, chassisId) => { const ch = frame(chassisId), p = pick(WHEELS, x, 'wheels'); return memo(`w:${p.key}:${rear ? 1 : 0}:${side}:${ch.fender ? ch.key : '-'}`, () => {
     if (p.file) {
-      const f = p.file, fixed = [f.fixed && f.fixed.toNonIndexed(), ch.fender && fender(ch.fender, f.R, f.W)].filter(Boolean);
-      return { R: f.R, W: f.W, seat: { radius: f.R, width: f.W }, spin: side > 0 ? f.spin : keep(mirrorIndexed(f.spin)), fixed: keep(fuse(side > 0 ? fixed : mirrored(fixed))) };
+      const f = p.file, halves = (src) => { const fixed = [src.fixed && src.fixed.toNonIndexed(), ch.fender && fender(ch.fender, f.R, f.W)].filter(Boolean); return [side > 0 ? src.spin : keep(mirrorIndexed(src.spin)), keep(fuse(side > 0 ? fixed : mirrored(fixed)))]; };
+      const [spin, fixed] = halves(f), [farSpin, farFixed] = f.far ? halves(f.far) : [null, null];
+      return { R: f.R, W: f.W, seat: { radius: f.R, width: f.W }, spin, fixed, farSpin, farFixed };
     }
     const w = WHEELS[p.pid](rear, q), fixed = ch.fender ? [...w.fixed, fender(ch.fender, w.R, w.W)] : w.fixed;
-    return { R: w.R, W: w.W, seat: null, spin: keep(fuse(side > 0 ? w.spin : mirrored(w.spin))), fixed: keep(fuse(side > 0 ? fixed : mirrored(fixed))) };
+    return { R: w.R, W: w.W, seat: null, spin: keep(fuse(side > 0 ? w.spin : mirrored(w.spin))), fixed: keep(fuse(side > 0 ? fixed : mirrored(fixed))), farSpin: null, farFixed: null };
   }); };
   /**
    * One axle of a build (right side): where the hub is, how far the wheel is scaled to the seat, and the wishbones (the
@@ -151,12 +155,10 @@ export function createCarKit({ quality = 'high' } = {}) {
  * request: { parts: { chassis, wheels, reactor, wing }, pieces?: { <kit slot>: piece id } (default: stock), livery: what carMaterial.setLivery takes (loadouts.paintOf(loadout)),
  *            glow: hex, trail?: hex of the exhaust flame and the trails (default: glow),
  *            partFiles?: false builds every part generated, even where a model file has been adopted (default true),
- *            detail?: how a chassis that has a reduced copy is drawn. 'full' (default): the full model. 'far': the reduced
- *              copy. 'swap': the full model within FAR.distance of the camera that draws it, the reduced copy beyond.
- *              A chassis without a reduced copy is always drawn in full.
+ *            detail?: 'full' (default) or 'far': every part that is saved with a reduced copy is drawn from the copy.
+ *              A part without one is drawn in full either way.
  *            role: 'player' | 'rival' | 'ghost', envMap?, envMapIntensity? }
- * Returns a ShipModel with update(cue, dt), plus setLivery, setGlow, setTrail, anchors, corners and info; `detail` as
- * drawn, `lod` (three's LOD of a chassis that swaps, else null) and `farInfo` (what is drawn while the copy shows).
+ * Returns a ShipModel with update(cue, dt), plus setLivery, setGlow, setTrail, anchors, corners, info and `detail`.
  * Every part is placed from the chassis' mounts (contracts CAR_MOUNTS): the reactor in `reactor`, the aero kit's rear
  * element on `wing`, the wheels at the four wheel mounts.
  * `envMap` null lets the material use scene.environment (the garage studio); a race passes the cars' own capture.
@@ -172,19 +174,16 @@ export function buildCarModel(kit, request) {
   else { material.envMap = envMap; material.envMapIntensity = envMapIntensity; setLivery(material, livery); setLamps(material, glow); }
   const root = new Group(), body = new Group(); root.add(body);
   const put = (geo, pos, parent = body) => { if (!geo) return null; const m = new Mesh(geo, material); if (pos) m.position.set(pos[0], pos[1], pos[2]); parent.add(m); return m; };
-  // the chassis: one shape, or two that three's LOD chooses between for every camera that draws the car
-  const detail = ch.farGeo && (request.detail === 'far' || request.detail === 'swap') ? request.detail : 'full';
-  const shell = (geo, panes, parent) => { put(geo, null, parent); for (const p of panes) { const m = put(p.geo, null, parent); if (!ghost) { m.material = paneMaterial(material, p.opacity); m.renderOrder = RENDER_ORDER.glass; } } return parent; };
-  let lod = null, spare = null;
-  if (detail === 'swap') { lod = new LOD(); lod.addLevel(shell(ch.geo, ch.panes, new Group()), 0); lod.addLevel(spare = shell(ch.farGeo, ch.farPanes, new Group()), FAR.distance, FAR.hysteresis); body.add(lod); }
-  else if (detail === 'far') shell(ch.farGeo, ch.farPanes, body); else shell(ch.geo, ch.panes, body);
-  put(re.geo, rc).scale.setScalar(rs); const rear = put(wi.rear, M.wing); if (rear) rear.scale.setScalar(wi.k); put(wi.front);
+  // `far`: where a part has a reduced copy, the car is drawn from it
+  const far = request.detail === 'far', of = (geo, farGeo) => (far && farGeo) || geo, copy = far && !!ch.farGeo;
+  put(copy ? ch.farGeo : ch.geo); put(of(re.geo, re.farGeo), rc).scale.setScalar(rs); const rear = put(of(wi.rear, wi.farRear), M.wing); if (rear) rear.scale.setScalar(wi.k); put(wi.front);
 
+  for (const p of copy ? ch.farPanes : ch.panes) { const m = put(p.geo); if (!ghost) { m.material = paneMaterial(material, p.opacity); m.renderOrder = RENDER_ORDER.glass; } }
 
   // animated nodes
   const nodes = [];
   const at = (o, p, k = 1) => [o[0] + p[0] * k, o[1] + p[1] * k, o[2] + p[2] * k];
-  const addNode = (n, origin, k = 1) => { const mesh = put(n.geo, at(origin, n.pos, k)); if (mesh && n.kind !== 'iris') mesh.scale.setScalar(k); nodes.push({ kind: n.kind, side: n.side, k, rest: n.rest, mesh, v: 0 }); };
+  const addNode = (n, origin, k = 1) => { const mesh = put(of(n.geo, n.farGeo), at(origin, n.pos, k)); if (mesh && n.kind !== 'iris') mesh.scale.setScalar(k); nodes.push({ kind: n.kind, side: n.side, k, rest: n.rest, mesh, v: 0 }); };
   for (const n of re.nodes) addNode(n, rc, rs);
   for (const n of wi.nodes) addNode(n, n.kind === 'flap' ? M.wing : [0, 0, 0], n.kind === 'flap' ? wi.k : 1);
 
@@ -192,7 +191,7 @@ export function buildCarModel(kit, request) {
   const wheels = [], corners = [];
   for (let i = 0; i < 4; i++) {
     const side = i % 2 ? 1 : -1, rear = i >= 2, w = kit.wheel(parts.wheels, rear, side, parts.chassis), a = kit.arm(parts.chassis, parts.wheels, rear), z = a.z, rest = ENV.road + a.R;
-    const g = new Group(); g.position.set(side * a.hubX, rest, z); g.scale.set(a.sw, a.sr, a.sr); put(w.spin, null, g); put(w.fixed, null, g); root.add(g); wheels.push(g);
+    const g = new Group(); g.position.set(side * a.hubX, rest, z); g.scale.set(a.sw, a.sr, a.sr); put(of(w.spin, w.farSpin), null, g); put(of(w.fixed, w.farFixed), null, g); root.add(g); wheels.push(g);
     const arm = put(a.geo, [side * a.px, a.mid, z]); if (arm) arm.scale.x = side;
     corners.push({ side, rear, rest, R: a.R, W: a.W, hubX: a.hubX, len: a.len, y: rest, arm });
   }
@@ -237,12 +236,10 @@ export function buildCarModel(kit, request) {
   }
   // rest pose
   update({ speed: 0, steer: 0, throttle: 0, suspension: 0, isAirborne: false, boost: 0, driftDir: 0, driftTier: 0, isLimpMode: false, time: 0 }, 1);
-  // what is drawn at once: of a chassis that swaps, the full model here and the reduced copy in `far`
-  const count = (o) => { let t = 0, n = 0; o.traverse((x) => { if (x.isMesh) { n++; t += (x.geometry.index ? x.geometry.index.count : x.geometry.attributes.position.count) / 3; } }); return [t, n]; };
-  const all = count(root), off = spare ? count(spare) : [0, 0], near = lod ? count(lod.levels[0].object) : [0, 0], tris = all[0] - off[0], meshes = all[1] - off[1];
+  let tris = 0, meshes = 0; root.traverse((o) => { if (o.isMesh) { meshes++; tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } });
   return {
     root, wheels, flames, glowMaterials: [], bodyMaterials: ghost ? [] : [material], update,
-    body, material, corners, detail, lod, info: { triangles: Math.round(tris), meshes }, farInfo: lod ? { triangles: Math.round(all[0] - near[0]), meshes: all[1] - near[1] } : null,
+    body, material, corners, detail: far ? 'far' : 'full', info: { triangles: Math.round(tris), meshes },
     anchors: { trail: [M.trail_l, M.trail_r], nozzle: re.flames.map((f) => at(rc, f.pos, rs)), wingMount: M.wing, frontNose: ch.hard.frontNose, rearCore: rc, mounts: M },
     setLivery(l) { if (!ghost) setLivery(material, l); },
     /** The glow colour. The flame follows it unless the build has a trail colour of its own (request.trail, setTrail). */

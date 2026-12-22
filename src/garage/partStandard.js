@@ -8,6 +8,7 @@
 //   dropChassis(id)              -> forgets it and frees its geometry (tests, hot reload)
 //   readPart(slot, object)       -> { part, issues }   a wheel, reactor or wing file (CAR_PART_NODES); part is null on an error
 //   adoptPart(slot, id, object)  -> the same, and the assembler then builds part `id` of `slot` from it
+//   adoptPartFar(slot, id, object) -> { ok, issues }   a reduced copy of an adopted part: its record is the part's `far`
 //   adoptedPart(slot, id), dropPart(slot, id), partKind(object) -> 'chassis' | 'wheels' | 'reactor' | 'wing' | null
 //
 // The record: { pieces, panes, mounts, seats }
@@ -16,7 +17,7 @@
 //   mounts   { <mount id>: [x, y, z] }                  from the markers
 //   seats    { <mount id>: { radius, width, ... } }     the contract's seat, overridden by the marker's custom properties
 //   far      { pieces, panes } | null                   the reduced copy (adoptChassisFar): the same pieces with fewer triangles
-// The part records, each in its own space (the origin of its node):
+// The part records, each in its own space (the origin of its node); `far` is the same record read from the reduced copy, or null:
 //   wheels   { R, W, spin, fixed }                 right-hand wheel; fixed is null without a wheel_fixed node
 //   reactor  { geo, width, height, depth, exit, flames: [{ pos, r, sx, sy }] }     exit: how far it reaches behind its origin
 //   wing     { rear, width, length, flap: { geo, pos } | null, box: { min, max } } box: its extent, the flap included
@@ -162,7 +163,7 @@ function readWheel(object) {
     const spin = join(solid.spin), fixed = solid.fixed ? join(solid.fixed) : null, b = boxOf(spin);
     const size = sizes(root, { radius: Math.max(-b.min.y, b.max.y, -b.min.z, b.max.z), width: b.max.x - b.min.x }, errors, warnings);
     if (Math.abs(b.max.x + b.min.x) > 0.02) warnings.push(`the wheel is not centred on its origin: it reaches from x = ${b.min.x.toFixed(3)} to ${b.max.x.toFixed(3)}`);
-    return { R: size.radius, W: size.width, spin, fixed };
+    return { R: size.radius, W: size.width, spin, fixed, far: null };
   }, errors, warnings, [solid.spin, solid.fixed]);
 }
 
@@ -185,7 +186,7 @@ function readReactor(object) {
     const geo = join(solid.geo), b = boxOf(geo);
     const size = sizes(root, { width: 2 * Math.max(-b.min.x, b.max.x), height: 2 * Math.max(-b.min.y, b.max.y), depth: Math.max(-b.min.z, 0.01) }, errors, warnings);
     flames.sort((p, q) => p.pos[0] - q.pos[0]);
-    return { geo, ...size, exit: Math.max(b.max.z, 0), flames };
+    return { geo, ...size, exit: Math.max(b.max.z, 0), flames, far: null };
   }, errors, warnings, [solid.geo]);
 }
 
@@ -200,18 +201,34 @@ function readWing(object) {
     if (flap) { const f = boxOf(flap.geo); b.union(f.translate(new Vector3(...pos))); }
     const seat = CAR_MOUNTS.wing.seat, size = sizes(root, { width: seat.width, length: seat.length }, errors, warnings, Infinity);
     for (const k of ['width', 'length']) if (root.userData[k] === undefined) warnings.push(`${root.name}: no ${k} of the base is saved, so the wing is never shrunk to a smaller pad`);
-    return { rear, ...size, flap, box: { min: b.min.toArray(), max: b.max.toArray() } };
+    return { rear, ...size, flap, box: { min: b.min.toArray(), max: b.max.toArray() }, far: null };
   }, errors, warnings, [solid.rear, solid.flap]);
 }
 
 const READERS = Object.freeze({ wheels: readWheel, reactor: readReactor, wing: readWing });
-const geosOf = (p) => [p.spin, p.fixed, p.geo, p.rear, p.flap && p.flap.geo].filter(Boolean);
+const geosOf = (p) => [p.spin, p.fixed, p.geo, p.rear, p.flap && p.flap.geo, ...(p.far ? geosOf(p.far) : [])].filter(Boolean);
 export function readPart(slot, object) { if (!READERS[slot]) throw new Error(`no part files for slot ${slot}`); return READERS[slot](object); }
 /** What a file is, by the node it carries. */
 export function partKind(object) { if (object.getObjectByName(CAR_BODY_NODE)) return 'chassis'; for (const slot of Object.keys(CAR_PART_NODES)) if (object.getObjectByName(CAR_PART_NODES[slot])) return slot; return null; }
 const parts = new Map(), pk = (slot, id) => slot + ':' + id;
 export function adoptPart(slot, id, object) { const r = readPart(slot, object); if (r.part) { dropPart(slot, id); parts.set(pk(slot, id), r.part); } return r; }
 export const adoptedPart = (slot, id) => parts.get(pk(slot, id)) || null;
+/**
+ * Gives the part adopted under `id` its reduced copy: the same file saved with fewer triangles, drawn in its place on
+ * cars that are shown in less detail. It must be the same part: the same nodes, sizes and nozzles.
+ */
+export function adoptPartFar(slot, id, object) {
+  const p = adoptedPart(slot, id), r = readPart(slot, object), f = r.part, errors = [...r.issues.errors], near = (a, b) => Math.abs(a - b) <= 0.005;
+  if (!p) errors.push(`no ${slot} part is adopted as ${id}`);
+  if (p && f) {
+    const same = { wheels: () => near(f.R, p.R) && near(f.W, p.W) && !f.fixed === !p.fixed, reactor: () => near(f.width, p.width) && near(f.height, p.height) && near(f.exit, p.exit) && f.flames.length === p.flames.length, wing: () => near(f.width, p.width) && near(f.length, p.length) && !f.flap === !p.flap }[slot]();
+    if (!same) errors.push('the reduced copy is not the same part: its nodes, sizes or nozzles differ');
+  }
+  if (errors.length) { if (f) for (const g of geosOf(f)) g.dispose(); return { ok: false, issues: { errors, warnings: r.issues.warnings } }; }
+  if (p.far) for (const g of geosOf(p.far)) g.dispose();
+  p.far = f;
+  return { ok: true, issues: { errors, warnings: r.issues.warnings } };
+}
 export function dropPart(slot, id) { const p = parts.get(pk(slot, id)); if (!p) return; for (const g of geosOf(p)) g.dispose(); parts.delete(pk(slot, id)); }
 /** A copy of an indexed, tagged geometry mirrored left to right, its faces still outward. */
 export function mirrorIndexed(g) {

@@ -2,16 +2,16 @@
 // saved model file. The file is made here, with the numbers of the first modelled car.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Group, Object3D, Mesh, PerspectiveCamera, BoxGeometry, CylinderGeometry, MeshStandardMaterial, Color, Float32BufferAttribute, Box3 } from 'three';
+import { Group, Object3D, Mesh, BoxGeometry, CylinderGeometry, MeshStandardMaterial, Color, Float32BufferAttribute, Box3 } from 'three';
 import { CAR_MOUNTS, CAR_MOUNT_IDS, CAR_LOOK_SLOTS, CAR_KIT_SLOTS, CAR_MATERIALS, CAR_PART_NODES, CAR_FOOTPRINT, carMaterialRole } from '../../src/contracts.js';
 import { createCarKit, buildCarModel } from '../../src/garage/carAssembler.js';
 import { MATERIAL_SURFACE, SURF, createCarMaterial, setLivery } from '../../src/garage/carMaterial.js';
 import { DEFAULT_PARTS, KITS, KIT_LABEL, allBuilds, kitOptions, sanitizeKit } from '../../src/garage/carParts.js';
 import { DEFAULT_LOADOUT, DEFAULT_LOOK, LIVERIES, GLOWS, LOOKS, LOOK_LABEL, liveryOf, glowOf, paintOf, trailOf, sanitizeLook, sanitizeLoadout, sameLoadout, rivalLoadouts } from '../../src/garage/loadouts.js';
-import { readChassis, adoptChassis, adoptChassisFar, adoptedChassis, dropChassis, readPart, adoptPart, adoptedPart, dropPart, partKind } from '../../src/garage/partStandard.js';
-import { CHASSIS_FILES, CHASSIS_FAR_FILES, PART_FILES, carFiles } from '../../src/garage/carFiles.js';
+import { readChassis, adoptChassis, adoptChassisFar, adoptedChassis, dropChassis, readPart, adoptPart, adoptPartFar, adoptedPart, dropPart, partKind } from '../../src/garage/partStandard.js';
+import { CHASSIS_FILES, CHASSIS_FAR_FILES, PART_FILES, PART_FAR_FILES, carFiles } from '../../src/garage/carFiles.js';
 import { fileDetail } from '../../src/garage/garageHooks.js';
-import { GEN, FAR } from '../../src/garage/carAssembler.js';
+import { GEN } from '../../src/garage/carAssembler.js';
 import fs from 'node:fs';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -232,7 +232,10 @@ async function shipped(file) {
 test('every shipped chassis file passes the standard, and KITS lists exactly its pieces', async () => {
   assert.deepEqual(fs.readdirSync(new URL('../../public/cars/', import.meta.url)).sort(), carFiles().flatMap((f) => [f.file, f.far]).filter(Boolean).sort(), 'every file is in a table, and every table entry has its file');
   assert.ok(Object.keys(CHASSIS_FAR_FILES).every((id) => CHASSIS_FILES[id]), 'a reduced copy belongs to a chassis file');
-  for (const slot of Object.keys(PART_FILES)) for (const [id, file] of Object.entries(PART_FILES[slot])) { assert.ok(allBuilds().some((b) => b[slot] === id), `${slot} ${id} is a part of the game`); const r = readPart(slot, await shipped(file)); assert.deepEqual(r.issues.errors, [], file); }
+  for (const slot of Object.keys(PART_FILES)) {
+    assert.ok(Object.keys(PART_FAR_FILES[slot]).every((id) => PART_FILES[slot][id]), 'a reduced copy belongs to a part file');
+    for (const [id, file] of Object.entries(PART_FILES[slot])) { assert.ok(allBuilds().some((b) => b[slot] === id), `${slot} ${id} is a part of the game`); const r = readPart(slot, await shipped(file)); assert.deepEqual(r.issues.errors, [], file); }
+  }
   for (const [id, file] of Object.entries(CHASSIS_FILES)) {
     const { chassis: c, issues } = readChassis(await shipped(file));
     assert.deepEqual(issues.errors, [], file);
@@ -256,26 +259,56 @@ test('the white car: its file and its generated stand-in; pieces come off; the d
   for (const m of [file, gen, bare]) m.dispose(); kit.dispose(); dropChassis(id);
 });
 
-test('the white car\'s reduced copy: the same pieces and markers; full near the camera, the copy far away and on LOW', async () => {
-  const id = 'interceptor_v8', far = () => shipped(CHASSIS_FAR_FILES[id]);
-  assert.equal(adoptChassisFar(id, await far()).ok, false, 'not before its chassis');
+const tris = (g) => g.index.count / 3;
+async function adoptWhiteCar() {
+  const id = DEFAULT_PARTS.chassis; assert.ok(adoptChassis(id, await shipped(CHASSIS_FILES[id])).chassis); assert.ok(adoptChassisFar(id, await shipped(CHASSIS_FAR_FILES[id])).ok);
+  for (const slot of Object.keys(PART_FILES)) { const pid = DEFAULT_PARTS[slot]; assert.ok(adoptPart(slot, pid, await shipped(PART_FILES[slot][pid])).part, slot); const r = adoptPartFar(slot, pid, await shipped(PART_FAR_FILES[slot][pid])); assert.deepEqual(r.issues.errors, [], slot); }
+}
+function dropWhiteCar() { dropChassis(DEFAULT_PARTS.chassis); for (const slot of Object.keys(PART_FILES)) dropPart(slot, DEFAULT_PARTS[slot]); }
+
+test('reduced copies: the same chassis and the same parts with fewer triangles, or they are turned down', async () => {
+  const id = DEFAULT_PARTS.chassis, far = () => shipped(CHASSIS_FAR_FILES[id]);
+  assert.equal(adoptChassisFar(id, await far()).ok, false, 'not before its chassis'); assert.equal(adoptPartFar('wheels', 'hybrid_tread', wheelFile()).ok, false, 'not before its part');
   assert.ok(adoptChassis(id, await shipped(CHASSIS_FILES[id])).chassis);
-  const moved = await far(); moved.getObjectByName('mount_wing').position.y += 0.05; assert.match(adoptChassisFar(id, moved).issues.errors.join(), /mount_wing|wing is not where/);
+  const moved = await far(); moved.getObjectByName('mount_wing').position.y += 0.05; assert.match(adoptChassisFar(id, moved).issues.errors.join(), /wing is not where/);
   const fewer = await far(); fewer.getObjectByName('kit_scoop').removeFromParent(); assert.match(adoptChassisFar(id, fewer).issues.errors.join(), /same pieces/); assert.equal(adoptedChassis(id).far, null);
-  const r = adoptChassisFar(id, await far()); assert.deepEqual(r.issues.errors, []); assert.ok(r.ok);
-  const kit = createCarKit({ quality: 'high' }), req = (more) => ({ parts: DEFAULT_PARTS, livery: paintOf(DEFAULT_LOADOUT), glow: 0x9fe8ff, ...more });
-  const full = buildCarModel(kit, req()), swap = buildCarModel(kit, req({ detail: 'swap', role: 'rival' })), low = buildCarModel(kit, req({ detail: 'far' })), ghost = buildCarModel(kit, req({ detail: 'swap', role: 'ghost' }));
-  const gen = buildCarModel(kit, req({ detail: 'swap', partFiles: false })), bare = buildCarModel(kit, req({ detail: 'far', pieces: { splitter: 'none', skirts: 'none', diffuser: 'none', scoop: 'none' } }));
-  assert.deepEqual([full.detail, swap.detail, low.detail, gen.detail], ['full', 'swap', 'far', 'full'], 'a chassis without a copy is drawn in full');
-  assert.equal(full.lod, null); assert.equal(low.lod, null); assert.equal(swap.info.triangles, full.info.triangles); assert.equal(swap.info.meshes, full.info.meshes);
-  assert.equal(swap.farInfo.triangles, low.info.triangles); assert.equal(full.farInfo, null); assert.ok(low.info.triangles < full.info.triangles / 2.5, `${low.info.triangles} of ${full.info.triangles}`); assert.equal(low.info.meshes, full.info.meshes);
-  assert.ok(low.info.triangles - bare.info.triangles > 14000, 'the kit pieces come off the copy as well');
-  // three's LOD picks the level for the camera that draws
-  const cam = new PerspectiveCamera(), levels = swap.lod.levels.map((l) => l.object), see = (z) => { cam.position.set(0, 2, z); cam.updateMatrixWorld(true); swap.root.updateMatrixWorld(true); swap.lod.update(cam); return levels.map((o) => o.visible); };
-  assert.equal(levels.length, 2); assert.deepEqual(see(6), [true, false]); assert.deepEqual(see(FAR.distance + 3), [false, true]);
-  assert.deepEqual(see(FAR.distance * (1 - FAR.hysteresis / 2)), [false, true], 'coming back, the copy stays a little longer'); assert.deepEqual(see(FAR.distance * (1 - FAR.hysteresis) - 1), [true, false]);
-  // both levels carry the car's colours and its see-through glass
-  for (const lv of levels) { const ms = []; lv.traverse((o) => { if (o.isMesh) ms.push(o); }); assert.equal(ms.length, 2); assert.equal(ms[0].material, swap.material); assert.ok(ms[1].material.transparent); assert.equal(ms[1].material.userData.car, swap.material.userData.car); }
-  assert.deepEqual([fileDetail('HIGH', 'player'), fileDetail('MEDIUM', 'player'), fileDetail('LOW', 'player'), fileDetail('HIGH', 'rival'), fileDetail('MEDIUM', 'rival'), fileDetail('LOW', 'rival'), fileDetail('HIGH', 'ghost')], ['full', 'full', 'far', 'swap', 'swap', 'far', 'swap']);
-  for (const m of [full, swap, low, ghost, gen, bare]) m.dispose(); kit.dispose(); dropChassis(id); assert.equal(adoptedChassis(id), null);
+  dropChassis(id);
+  assert.ok(adoptPart('wheels', 'mag_claws', wheelFile()).part); assert.match(adoptPartFar('wheels', 'mag_claws', wheelFile({ radius: 0.25 })).issues.errors.join(), /not the same part/); assert.match(adoptPartFar('wheels', 'mag_claws', wheelFile({ fixed: false })).issues.errors.join(), /not the same part/);
+  assert.ok(adoptPartFar('wheels', 'mag_claws', wheelFile()).ok); assert.ok(adoptedPart('wheels', 'mag_claws').far.spin); dropPart('wheels', 'mag_claws');
+  assert.ok(adoptPart('reactor', 'overdrive_turbine', reactorFile()).part); assert.match(adoptPartFar('reactor', 'overdrive_turbine', reactorFile({ nozzles: [[0, 0.07]] })).issues.errors.join(), /not the same part/); dropPart('reactor', 'overdrive_turbine');
+  assert.ok(adoptPart('wing', 'low_drag_fin', wingFile()).part); assert.match(adoptPartFar('wing', 'low_drag_fin', wingFile({ flap: false })).issues.errors.join(), /not the same part/); dropPart('wing', 'low_drag_fin');
+  await adoptWhiteCar();
+  const c = adoptedChassis(id); assert.ok(tris(c.far.pieces.body) < tris(c.pieces.body) / 3);
+  for (const [slot, key] of [['wheels', 'spin'], ['reactor', 'geo'], ['wing', 'rear']]) { const p = adoptedPart(slot, DEFAULT_PARTS[slot]); assert.ok(tris(p.far[key]) < tris(p[key]) / 3, slot); }
+  dropWhiteCar(); assert.equal(adoptedChassis(id), null); assert.equal(adoptedPart('wheels', DEFAULT_PARTS.wheels), null);
+});
+
+test('the white car with its own wheels, reactor and wing: full for the player, the reduced copy for rivals, the ghost and LOW', async () => {
+  await adoptWhiteCar();
+  const kit = createCarKit({ quality: 'high' }), low = createCarKit({ quality: 'low' }), req = (more) => ({ parts: DEFAULT_PARTS, livery: paintOf(DEFAULT_LOADOUT), glow: 0x9fe8ff, ...more });
+  const full = buildCarModel(kit, req()), far = buildCarModel(kit, req({ detail: 'far', role: 'rival' })), farLow = buildCarModel(low, req({ detail: 'far', role: 'rival' })), ghost = buildCarModel(kit, req({ detail: 'far', role: 'ghost' }));
+  const gen = buildCarModel(kit, req({ detail: 'far', partFiles: false })), bare = buildCarModel(kit, req({ detail: 'far', pieces: { splitter: 'none', skirts: 'none', diffuser: 'none', scoop: 'none' } }));
+  assert.deepEqual([full.detail, far.detail, gen.detail], ['full', 'far', 'far']);
+  assert.ok(full.info.triangles > 340000 && full.info.triangles < 380000, `${full.info.triangles} triangles in full`); assert.ok(far.info.triangles < 110000, `${far.info.triangles} triangles in the copy`);
+  assert.equal(far.info.triangles, farLow.info.triangles, 'a part from a file is the same in both kits'); assert.equal(far.info.meshes, full.info.meshes); assert.ok(full.info.meshes <= 12, `${full.info.meshes} draw calls`);
+  assert.ok(gen.info.triangles < 42000, 'the generated car is still there'); assert.ok(far.info.triangles - bare.info.triangles > 14000, 'the kit pieces come off the copy as well');
+  // every part sits on its mount, the wheels fill the white car's seats, the flames are at the two outlets
+  const c = adoptedChassis(DEFAULT_PARTS.chassis), M = c.mounts;
+  for (const m of [full, far]) {
+    m.wheels.forEach((w, i) => { const seat = c.seats[i < 2 ? 'wheel_fr' : 'wheel_rr'], k = m.corners[i]; near(k.R, seat.radius, 1e-9); near(k.W, seat.width, 1e-9); near(w.position.y - k.R, CAR_FOOTPRINT.road, 1e-6); assert.equal(w.children.length, 1, 'the wheel file has no fixed half and the car no fender'); });
+    assert.equal(m.flames.length, 2); near(m.flames[0].position.x, -m.flames[1].position.x, 1e-6); assert.ok(m.anchors.rearCore[2] <= M.reactor[2] + 1e-9);
+    m.root.updateMatrixWorld(true); const b = new Box3().setFromObject(m.root);
+    assert.ok(b.max.y <= CAR_FOOTPRINT.top + 1e-3 && b.max.z <= CAR_FOOTPRINT.tail + 1e-3 && b.min.z >= CAR_FOOTPRINT.nose - 1e-3 && b.max.x <= 1.0 && b.min.y >= CAR_FOOTPRINT.road - 1e-3, `inside the footprint: ${b.min.toArray().map((v) => v.toFixed(3))} to ${b.max.toArray().map((v) => v.toFixed(3))}`);
+  }
+  assert.deepEqual([fileDetail('HIGH', 'player'), fileDetail('MEDIUM', 'player'), fileDetail('LOW', 'player'), fileDetail('HIGH', 'rival'), fileDetail('MEDIUM', 'rival'), fileDetail('LOW', 'rival'), fileDetail('HIGH', 'ghost')], ['full', 'full', 'far', 'far', 'far', 'far', 'far']);
+  // the white car's parts on the two generated chassis: inside the footprint, and the open-wheel cars keep the kit's front element
+  for (const chassis of new Set(allBuilds().map((x) => x.chassis))) {
+    if (chassis === DEFAULT_PARTS.chassis) continue;
+    const m = buildCarModel(kit, req({ parts: { ...DEFAULT_PARTS, chassis } })), g = buildCarModel(kit, req({ parts: { ...DEFAULT_PARTS, chassis }, partFiles: false }));
+    m.root.updateMatrixWorld(true); const b = new Box3().setFromObject(m.root);
+    assert.ok(b.max.y <= CAR_FOOTPRINT.top + 1e-3 && b.max.z <= CAR_FOOTPRINT.tail + 1e-3 && Math.max(b.max.x, -b.min.x) <= 1.0, `${chassis}: ${b.min.toArray().map((v) => v.toFixed(3))} to ${b.max.toArray().map((v) => v.toFixed(3))}`);
+    assert.ok(kit.wing(DEFAULT_PARTS.wing, chassis).front, `${chassis} keeps a front element`); assert.ok(m.corners[0].arm && g.corners[0].arm);
+    m.dispose(); g.dispose();
+  }
+  for (const m of [full, far, farLow, ghost, gen, bare]) m.dispose(); kit.dispose(); low.dispose(); dropWhiteCar();
 });

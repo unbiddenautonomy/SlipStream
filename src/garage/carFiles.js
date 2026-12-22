@@ -1,9 +1,10 @@
 // src/garage/carFiles.js — the car parts that are saved as model files (contract set 8) and their loader.
 //
 // CHASSIS_FILES[chassisId] -> the .glb in public/cars/ that is this chassis' body. carParts.KITS lists its body kit pieces.
-// CHASSIS_FAR_FILES[chassisId] -> its reduced copy: the same file with fewer triangles, drawn on cars far from the camera
-//   (`npx @gltf-transform/cli simplify in.glb out.glb --ratio 0.25 --error 0.01` on the uncompressed file, then meshopt).
 // PART_FILES[slot][partId] -> the .glb that is this wheel, reactor or wing (contracts CAR_PART_NODES).
+// CHASSIS_FAR_FILES, PART_FAR_FILES -> a file's reduced copy: the same file with a quarter of the triangles, drawn on the
+//   cars that garageHooks.fileDetail shows in less detail. Never made by hand:
+//   `npx @gltf-transform/cli simplify in.glb out.glb --ratio 0.25 --error 0.01` on the uncompressed file, then meshopt.
 // loadCarFiles(base?) -> Promise<{ loaded, failed }>   fetches each file once and adopts it (partStandard.js)
 //
 // A part listed here keeps its generated shape as a stand-in: the game shows that until the file has loaded, when the
@@ -11,14 +12,15 @@
 //
 // The files are meshopt-compressed (`npx @gltf-transform/cli meshopt in.glb out.glb`, which keeps markers, names and
 // custom properties). `node scripts/check-part.mjs public/cars/<file>` shows what the game reads from one.
-import { adoptChassis, adoptChassisFar, adoptedChassis, adoptPart, adoptedPart } from './partStandard.js';
+import { adoptChassis, adoptChassisFar, adoptedChassis, adoptPart, adoptPartFar, adoptedPart } from './partStandard.js';
 
 export const CAR_DIR = 'cars/';
 export const CHASSIS_FILES = Object.freeze({ interceptor_v8: 'white_hypercar.glb' });
 export const CHASSIS_FAR_FILES = Object.freeze({ interceptor_v8: 'white_hypercar_far.glb' });
-export const PART_FILES = Object.freeze({ wheels: Object.freeze({}), reactor: Object.freeze({}), wing: Object.freeze({}) });
-/** Every file, with what it is: [{ slot, id, file, far? }], the chassis first. `far`: the chassis' reduced copy. */
-export const carFiles = () => [...Object.entries(CHASSIS_FILES).map(([id, file]) => ({ slot: 'chassis', id, file, far: CHASSIS_FAR_FILES[id] || null })), ...Object.entries(PART_FILES).flatMap(([slot, t]) => Object.entries(t).map(([id, file]) => ({ slot, id, file })))];
+export const PART_FILES = Object.freeze({ wheels: Object.freeze({ hybrid_tread: 'white_wheel.glb' }), reactor: Object.freeze({ capacitor_bank: 'white_reactor.glb' }), wing: Object.freeze({ active_canards: 'white_wing.glb' }) });
+export const PART_FAR_FILES = Object.freeze({ wheels: Object.freeze({ hybrid_tread: 'white_wheel_far.glb' }), reactor: Object.freeze({ capacitor_bank: 'white_reactor_far.glb' }), wing: Object.freeze({ active_canards: 'white_wing_far.glb' }) });
+/** Every file, with what it is: [{ slot, id, file, far }], the chassis first. `far`: its reduced copy, or null. */
+export const carFiles = () => [...Object.entries(CHASSIS_FILES).map(([id, file]) => ({ slot: 'chassis', id, file, far: CHASSIS_FAR_FILES[id] || null })), ...Object.entries(PART_FILES).flatMap(([slot, t]) => Object.entries(t).map(([id, file]) => ({ slot, id, file, far: PART_FAR_FILES[slot][id] || null })))];
 
 let pending = null;
 export function loadCarFiles(base = CAR_DIR) {
@@ -36,8 +38,8 @@ export function loadCarFiles(base = CAR_DIR) {
       if (chassis ? adoptedChassis(id) : adoptedPart(slot, id)) { loaded.push(name); return; }
       try { await read(file, (o) => (chassis ? adoptChassis(id, o) : adoptPart(slot, id, o))); loaded.push(name); }
       catch (err) { console.warn(`car file ${file}: ${err.message}`); failed.push(name); return; }
-      // without its reduced copy a chassis is drawn in full at every distance
-      if (far) try { await read(far, (o) => adoptChassisFar(id, o)); } catch (err) { console.warn(`car file ${far}: ${err.message}`); failed.push(name + ':far'); }
+      // without its reduced copy a part is drawn in full on every car
+      if (far) try { await read(far, (o) => (chassis ? adoptChassisFar(id, o) : adoptPartFar(slot, id, o))); } catch (err) { console.warn(`car file ${far}: ${err.message}`); failed.push(name + ':far'); }
     }));
     return { loaded, failed };
   })());
