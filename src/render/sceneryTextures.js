@@ -12,6 +12,8 @@ const set = (p, c, k = 1) => { p.r = c[0] * k; p.g = c[1] * k; p.b = c[2] * k; }
 /** Metres covered by one texture tile, per surface kind. */
 export const SURFACE = Object.freeze({
   facade: Object.freeze({ tile: 48 }),    // 16 bays of 3 m, 16 floors of 3 m
+  curtain: Object.freeze({ tile: 48, size: 512, relief: 2.2 }),   // 16 bays, 16 floors: the modelled towers' glass wall
+  slit: Object.freeze({ tile: 48, size: 512, relief: 2.6 }),      // the same grid as heavy panels with slot windows
   roof: Object.freeze({ tile: 24 }),
   concrete: Object.freeze({ tile: 16 }),
   stone: Object.freeze({ tile: 12 }),
@@ -45,6 +47,70 @@ export function facadeLayers(size, style) {
       p.er = c[0] * k * blind; p.eg = c[1] * k * blind; p.eb = c[2] * k * blind;
       p.r = c[0] * 0.2; p.g = c[1] * 0.2; p.b = c[2] * 0.2; p.rough = 0.4; p.metal = 0.0;
     }
+  });
+}
+
+/**
+ * What is seen through one lit office window, as brightness: ceiling lights at the top, a wall behind, furniture and people
+ * as dark shapes at the bottom, sometimes a blind. x, y in [0, 1] inside the glass; h are three hashes of the window.
+ */
+function room(x, y, h0, h1, h2) {
+  let k = 0.34 + 0.3 * y;                                                            // light falls off below the ceiling
+  if (y > 0.8 && y < 0.9 && ((x * (h0 < 0.5 ? 2 : 3)) % 1) > 0.22) k = 1.0;         // rows of ceiling panels
+  if (y < 0.34 * (0.7 + 0.6 * h1) && ((x * 3 + h2 * 3) % 1) > 0.42) k *= 0.35;       // desks, screens, planters
+  if (Math.abs(x - 0.2 - 0.6 * h2) < 0.05 && y < 0.55) k *= 0.45;                    // someone standing, or a column
+  if (h1 > 0.72 && y > 1 - 0.55 * h2) k = 0.42 + 0.08 * ((y * 26) % 1);              // blind part of the way down
+  return k;
+}
+
+/**
+ * Unitised curtain wall of the modelled towers: two glass panels per 3 m bay between slim fins, a back-painted spandrel
+ * and a projecting sill at each floor, panels that differ a little in tint and tilt. The emissive map shows every window
+ * lit, in grey: the scenery shader decides per building which offices are on, and in which colour (spec.windows).
+ * style = { glass, glass2, frame, spandrel, seed }.
+ */
+export function curtainLayers(size, style) {
+  const L = makeLayers(size), glass = lin(style.glass), glass2 = lin(style.glass2), frame = lin(style.frame), span = lin(style.spandrel), seed = style.seed | 0, B = 16;
+  return paint(L, (u, v, p) => {
+    const bx = u * B, fy = v * B, ix = Math.floor(bx), iy = Math.floor(fy), fx = bx - ix, ff = fy - iy, n = fbm(u, v, 16, seed, 3), grime = fbm(u * 2, v * 0.25, 32, seed + 3, 2);
+    const half = fx < 0.5 ? 0 : 1, px = (fx * 2) % 1, id = ix * 2 + half, wear = 0.86 + 0.28 * n - 0.16 * Math.max(0, grime - 0.5);
+    if (ff < 0.055) { set(p, frame, 1.25 * wear); p.rough = 0.38; p.metal = 0.75; p.h = 0.92; return; }                  // sill: catches the light
+    if (ff < 0.075) { set(p, frame, 0.25); p.rough = 0.8; p.metal = 0; p.h = 0.3; return; }                              // shadow gap under it
+    if (fx < 0.045 || fx > 0.955) { set(p, frame, wear); p.rough = 0.32; p.metal = 0.85; p.h = 1.0; return; }            // fin between bays
+    if (px < 0.035 || px > 0.965) { set(p, frame, 0.7 * wear); p.rough = 0.35; p.metal = 0.8; p.h = 0.66; return; }      // slim mullion
+    if (ff < 0.27) {                                                                                                     // spandrel: opaque glass over the slab
+      set(p, span, wear * (0.85 + 0.3 * hash(id, iy, seed + 5))); p.rough = 0.22; p.metal = 0.35; p.h = 0.5;
+      if (ff > 0.255) { set(p, frame, 0.6 * wear); p.h = 0.62; } return;
+    }
+    const h0 = hash(id, iy, seed + 9), h1 = hash(id, iy, seed + 11), h2 = hash(id, iy, seed + 13), x = (px - 0.035) / 0.93, y = (ff - 0.27) / 0.73, mix = 0.3 + 0.5 * hash(id >> 1, iy >> 1, seed + 7) + 0.3 * y, k = 0.8 + 0.45 * h0;
+    p.r = (glass[0] + (glass2[0] - glass[0]) * mix) * k; p.g = (glass[1] + (glass2[1] - glass[1]) * mix) * k; p.b = (glass[2] + (glass2[2] - glass[2]) * mix) * k;
+    p.rough = 0.05 + 0.05 * n + 0.05 * h1; p.metal = 0.9; p.h = 0.4 + 0.05 * (h1 - 0.5) * x + 0.05 * (h2 - 0.5) * y;       // each pane sits a little out of true, so reflections break up
+    const e = room(x, y, h0, h1, h2); p.er = e; p.eg = e; p.eb = e;
+  });
+}
+
+/**
+ * Heavy panel wall: dark composite plates with bolted joints, a deep slot window on most floors, louvred plant floors and
+ * vertical service channels. Emissive as in curtainLayers. style = { panel, panel2, glass, trim, seed }.
+ */
+export function slitLayers(size, style) {
+  const L = makeLayers(size), panel = lin(style.panel), panel2 = lin(style.panel2), glass = lin(style.glass), trim = lin(style.trim), seed = style.seed | 0, B = 16;
+  return paint(L, (u, v, p) => {
+    const bx = u * B, fy = v * B, ix = Math.floor(bx), iy = Math.floor(fy), fx = bx - ix, ff = fy - iy, n = fbm(u, v, 16, seed, 4), run = fbm(u * 2, v * 0.25, 32, seed + 3, 2);
+    const wide = (ix >> 1) + ((iy >> 1) % 2) * 0.5, plate = hash(ix >> 1, iy >> 1, seed + 5), wear = (0.8 + 0.35 * n + 0.28 * (plate - 0.5)) * (1 - 0.3 * Math.max(0, run - 0.5)), chan = ix % 8 === 3, louvre = iy % 16 === 11;
+    if (chan && fx > 0.3 && fx < 0.7) { set(p, trim, 0.5 * wear); p.rough = 0.45; p.metal = 0.7; p.h = Math.abs(fx - 0.5) < 0.07 ? 0.6 : 0.12; if (((v * B * 2) % 1) < 0.08) p.h = 0.7; return; }   // service channel: a pipe on brackets
+    if (louvre && ff > 0.08 && ff < 0.94) { const t = (ff * 9) % 1; set(p, trim, 0.35 + 0.5 * t); p.rough = 0.5; p.metal = 0.6; p.h = 0.2 + 0.5 * t; return; }
+    const slot = !chan && !louvre && hash(ix >> 2, iy, seed + 17) > 0.16, sy = (ff - 0.36) / 0.34;
+    if (slot && sy > 0 && sy < 1) {
+      if (fx < 0.03 || fx > 0.97) { set(p, trim, 0.6); p.rough = 0.4; p.metal = 0.7; p.h = 0.42; return; }
+      const h0 = hash(ix, iy, seed + 9), h1 = hash(ix, iy, seed + 11), h2 = hash(ix, iy, seed + 13); set(p, glass, 0.8 + 0.5 * h0); p.rough = 0.07; p.metal = 0.85; p.h = 0.2;
+      const e = 0.6 * room((fx - 0.03) / 0.94, 0.25 + 0.75 * sy, h0, h1, h2) + 0.3; p.er = e; p.eg = e; p.eb = e; return;
+    }
+    if (slot && ((sy > -0.13 && sy <= 0) || (sy >= 1 && sy < 1.16))) { set(p, trim, (sy >= 1 ? 0.75 : 1.3) * wear); p.rough = 0.4; p.metal = 0.7; p.h = 0.86; return; }   // hood and sill round the slot
+    const c = plate > 0.62 ? panel2 : panel; set(p, c, wear); p.rough = 0.55 + 0.2 * n; p.metal = 0.25; p.h = 0.62 + 0.03 * n + 0.05 * (plate - 0.5);
+    const jx = Math.abs(((wide % 1) + (bx / 2 - Math.floor(bx / 2))) % 1), jy = (fy / 2) % 1;
+    if (jx < 0.012 || jx > 0.988 || jy < 0.014 || jy > 0.986) { set(p, c, 0.35); p.h = 0.3; p.rough = 0.8; }                 // plate joints
+    const cx = Math.min(jx, 1 - jx), cy = Math.min(jy, 1 - jy); if (Math.hypot(cx - 0.045, cy - 0.05) < 0.012) { set(p, trim, 1.4); p.h = 0.7; p.metal = 0.8; }   // bolts
   });
 }
 
@@ -139,7 +205,7 @@ export function strataLayers(size, style) {
   });
 }
 
-export const SURFACE_LAYERS = Object.freeze({ facade: facadeLayers, roof: roofLayers, concrete: concreteLayers, stone: stoneLayers, ice: iceLayers, rock: rockLayers, steel: steelLayers, strata: strataLayers });
+export const SURFACE_LAYERS = Object.freeze({ facade: facadeLayers, curtain: curtainLayers, slit: slitLayers, roof: roofLayers, concrete: concreteLayers, stone: stoneLayers, ice: iceLayers, rock: rockLayers, steel: steelLayers, strata: strataLayers });
 
 const cache = new Map();
 /**
@@ -148,12 +214,12 @@ const cache = new Map();
  * @param {string} kind  a SURFACE key.
  * @param {Object} style  that kind's style table.
  */
-export function sceneryMaps(kind, style, size = 256) {
+export function sceneryMaps(kind, style, size = SURFACE[kind].size ?? 256) {
   if (typeof document === 'undefined') return { map: null, normalMap: null, orm: null, emissiveMap: null };   // Node tests: no canvas
   const key = kind + JSON.stringify(style) + size;
   let m = cache.get(key);
   if (m) return m;
-  m = toMaps(bake(SURFACE_LAYERS[kind](size, style), kind === 'facade' ? 1.5 : 3), 8);
+  m = toMaps(bake(SURFACE_LAYERS[kind](size, style), SURFACE[kind].relief ?? (kind === 'facade' ? 1.5 : 3)), 8);
   for (const t of Object.values(m)) { t.wrapS = RepeatWrapping; t.wrapT = RepeatWrapping; t.needsUpdate = true; }
   cache.set(key, m);
   return m;

@@ -21,16 +21,28 @@ const DECK = new Set(['pier_cap', 'pier_shaft', 'pier_footing', 'pylon_cap', 'py
 const PARTS = new Set(['crusher_ram', 'crusher_head', 'turret_head', 'spinner_rotor', 'arch_corner', 'scan_emitter', 'truss_beam', 'checker_band', 'signal_box', 'camera_pod']);
 const kitAnchor = (kind, id) => (PARTS.has(id) ? 'part' : kind === 'obstacle' ? 'surface' : DECK.has(id) ? 'deck' : id === 'lamp_post' ? 'roadside' : id === 'gantry_sign' ? 'span' : 'road');
 
+/** A .glb's JSON chunk, parsed, and the same file without its textures (Node has no image decoder). */
+export function withoutTextures(buf) {
+  const n = buf.readUInt32LE(12), json = JSON.parse(buf.toString('utf8', 20, 20 + n)), bare = structuredClone(json);
+  for (const k of ['images', 'textures', 'samplers']) delete bare[k];
+  const strip = (o) => { for (const k of Object.keys(o)) { if (/Texture$/.test(k)) delete o[k]; else if (o[k] && typeof o[k] === 'object') strip(o[k]); } };
+  (bare.materials || []).forEach(strip);
+  for (const k of ['extensionsUsed', 'extensionsRequired']) if (bare[k]) bare[k] = bare[k].filter((e) => !/texture/i.test(e));
+  let text = Buffer.from(JSON.stringify(bare)); text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
+  const head = Buffer.from(buf.subarray(0, 20)), rest = buf.subarray(20 + n); head.writeUInt32LE(20 + text.length + rest.length, 8); head.writeUInt32LE(text.length, 12);
+  return { json, bare: Buffer.concat([head, text, rest]) };
+}
+
 export async function readModels(dir = DIR) {
   const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
   const out = [];
   for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.glb')).sort()) {
-    const buf = fs.readFileSync(path.join(dir, file));
+    const { json, bare: buf } = withoutTextures(fs.readFileSync(path.join(dir, file)));
     const scene = (await loader.parseAsync(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength), '')).scene;
     const isKit = file in KITS, nodes = isKit ? scene.children.map((c) => c.name).sort() : [null];
     for (const node of nodes) {
       const id = node || file.replace(/\.glb$/, ''), rule = RULES.find((r) => id.startsWith(r[0]));
-      const kind = isKit ? KITS[file] : rule[1], anchor = isKit ? kitAnchor(kind, id) : rule[2], lights = kind === 'building';
+      const kind = isKit ? KITS[file] : rule[1], anchor = isKit ? kitAnchor(kind, id) : rule[2], lights = kind === 'building' || (!isKit && (json.materials || []).some((m) => m.name === 'glow'));
       const obj = node ? scene.getObjectByName(node) : scene;
       const shape = shapeFromObject(obj, { anchor, surfaces: [], accent: lights ? ['warn'] : [], rim: lights ? ['glow', 'glow2'] : [] }, id);
       const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity]; let tris = 0;
@@ -39,7 +51,7 @@ export async function readModels(dir = DIR) {
         const p = g.attributes.position; tris += g.index.count / 3;
         for (let i = 0; i < p.count; i++) for (let k = 0; k < 3; k++) { const v = p.getComponent(i, k); min[k] = Math.min(min[k], v); max[k] = Math.max(max[k], v); }
       }
-      out.push({ id, file, node, kind, anchor, bound: shape.bound, size: max.map((v, k) => v - min[k]), tris, surfaces: shape.surfaces, lights, shape });
+      out.push({ id, file, node, kind, anchor, bound: shape.bound, size: max.map((v, k) => v - min[k]), tris, surfaces: shape.surfaces, lights, shape, json });
     }
   }
   return out;

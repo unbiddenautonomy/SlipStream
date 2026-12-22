@@ -5,7 +5,7 @@
 // MODEL_SURFACES[name] -> a surface spec ({ kind, style, env? }) to use when a theme kit has none for that surface
 // loadModels(ids?, base?) -> Promise<{ loaded, failed }>   fetches and converts the pieces once; later calls reuse them
 // modelsUsedBy(kits) -> ids                             the pieces a list of scenery kits asks for (prop ids, kit.models)
-// modelShape(id) -> { body, accent, rim, surfaces, anchor, bound, model } | null   null until the piece has loaded
+// modelShape(id) -> { body, accent, rim, surfaces, maps, anchor, bound, model } | null   null until the piece has loaded
 // shapeFromObject(object, info, id) -> the same shape from a loaded glTF node (pure; the Node test uses it)
 // adoptModel(id, object) -> shape                         converts and caches one piece from its loaded node
 // disposeModels()                                          frees the converted geometries (tests)
@@ -17,8 +17,12 @@
 //   * the geometries are shared by every caller and stay cached for the life of the page. Disposing one only frees its
 //     GPU buffers, which upload again on the next draw.
 // `body` has one geometry group per entry of `surfaces`. `accent` is the warning lights (or null) and `rim` the lit trim
-// (roof-edge strips), both without groups. UVs are in metres (box-projected; a facade's u runs round the tier and v up
-// from the ground, so a 3 m window grid lines up at the corners).
+// (edge strips, energy rings; it keeps `color`, the hue and brightness of each strip), both without groups. UVs are in
+// metres (box-projected; a window wall's v runs up from the ground, so the 3 m grid lines up at the corners).
+//
+// A piece with the surface 'baked' (asteroids, crystals) was sculpted at about 650 000 vertices and baked onto a light
+// mesh: its colour, relief, gloss and glow textures are inside its .glb, `maps.baked` = { map, normalMap, orm,
+// emissiveMap }, its UVs run 0 to 1, and modelMaterials.js bakedMaterial draws it. No other piece has `maps`.
 //
 // anchor says where the origin is: 'ground' (stands on the ground, sinks a few metres into it), 'waterline' (y = 0 is the
 // sea), 'centre' (unit-size rock: scale it up, tumble it), 'road' (road-edge piece for the RIGHT edge: road at -x, +z
@@ -46,10 +50,11 @@ const LIGHTS = Object.freeze({ accent: Object.freeze(['warn']), rim: Object.free
  */
 export const MODEL_INFO = Object.freeze({
   // @model-info-begin
-  arcology_a: info('arcology_a.glb', 'building', 'ground', 294.8, [302.4, 294.8, 302.4], 5986, ['facade', 'roof', 'frame', 'concrete', 'steel'], LIGHTS),
-  asteroid_a: info('asteroid_a.glb', 'rock', 'centre', 0.954, [1.423, 1.06, 1.585], 2400, ['rock']),
-  asteroid_b: info('asteroid_b.glb', 'rock', 'centre', 0.885, [1.172, 1.555, 1.019], 2400, ['rock']),
-  asteroid_c: info('asteroid_c.glb', 'rock', 'centre', 0.908, [1.286, 1.597, 1.196], 2400, ['rock']),
+  arcology_a: info('arcology_a.glb', 'building', 'ground', 322.9, [304.2, 322.9, 304.2], 4494, ['slit', 'fin', 'curtain', 'clad', 'roof', 'steel'], LIGHTS),
+  asteroid_a: info('asteroid_a.glb', 'rock', 'centre', 1.052, [1.879, 1.785, 1.934], 3000, ['baked']),
+  asteroid_b: info('asteroid_b.glb', 'rock', 'centre', 0.999, [1.568, 1.918, 1.509], 3000, ['baked']),
+  asteroid_c: info('asteroid_c.glb', 'rock', 'centre', 0.991, [1.861, 1.362, 1.536], 3000, ['baked']),
+  asteroid_d: info('asteroid_d.glb', 'rock', 'centre', 1.082, [1.898, 1.731, 1.892], 3000, ['baked']),
   boulder_a: info('boulder_a.glb', 'rock', 'centre', 0.83, [1.384, 0.99, 1.37], 700, ['rock']),
   boulder_b: info('boulder_b.glb', 'rock', 'centre', 1.043, [1.705, 0.973, 1.669], 698, ['rock']),
   boulder_c: info('boulder_c.glb', 'rock', 'centre', 0.92, [1.703, 0.785, 0.957], 700, ['rock']),
@@ -111,8 +116,9 @@ export const MODEL_INFO = Object.freeze({
   pine_a: info('pine_a.glb', 'plant', 'ground', 15, [5.752, 15.6, 5.894], 328, ['bark', 'foliage']),
   pine_b: info('pine_b.glb', 'plant', 'ground', 10.5, [7.276, 11.1, 7.617], 256, ['bark', 'foliage']),
   pine_c: info('pine_c.glb', 'plant', 'ground', 22, [6.285, 22.6, 6.018], 436, ['bark', 'foliage']),
-  quartz_a: info('quartz_a.glb', 'rock', 'ground', 3.071, [2.154, 3.292, 2.325], 418, ['crystal']),
-  quartz_b: info('quartz_b.glb', 'rock', 'ground', 3.07, [2.213, 3.228, 1.886], 546, ['crystal']),
+  quartz_a: info('quartz_a.glb', 'rock', 'ground', 3.133, [6.17, 4.51, 6.065], 7991, ['baked'], LIGHTS),
+  quartz_b: info('quartz_b.glb', 'rock', 'ground', 2.698, [2.478, 3.855, 2.588], 3049, ['baked']),
+  quartz_c: info('quartz_c.glb', 'rock', 'ground', 2.222, [2.655, 3.013, 2.491], 3927, ['baked']),
   ridge_alpine_a: info('ridge_alpine_a.glb', 'landform', 'ground', 935.2, [1782.7, 312.5, 893], 11999, ['rock']),
   barrier_jersey: kit('roadkit.glb', 'barrier_jersey', 'road', 'road', 2.143, [0.62, 0.81, 3.976], 180, ['concrete', 'shadow']),
   pier_cap: kit('roadkit.glb', 'pier_cap', 'road', 'deck', 8.144, [15.962, 3.7, 2.599], 464, ['concrete', 'steel']),
@@ -128,16 +134,18 @@ export const MODEL_INFO = Object.freeze({
   lamp_post: kit('roadkit2.glb', 'lamp_post', 'road', 'roadside', 10.806, [4.06, 10.78, 0.34], 154, ['galv', 'steel', 'lamp']),
   sea_cliff_a: info('sea_cliff_a.glb', 'landform', 'waterline', 182.2, [325.5, 80.9, 265.8], 11000, ['strata']),
   sea_stack_a: info('sea_stack_a.glb', 'landform', 'waterline', 48.6, [80.5, 58.1, 68.6], 4000, ['strata']),
-  tower_block: info('tower_block.glb', 'building', 'ground', 100.2, [80.6, 99.8, 50.6], 1764, ['concrete', 'roof', 'frame', 'facade', 'steel'], LIGHTS),
-  tower_needle: info('tower_needle.glb', 'building', 'ground', 504.8, [60.6, 504.8, 60.6], 2144, ['concrete', 'roof', 'frame', 'facade', 'steel'], LIGHTS),
-  tower_octa: info('tower_octa.glb', 'building', 'ground', 309.8, [54.6, 309.8, 54.6], 1280, ['concrete', 'roof', 'frame', 'facade', 'steel'], LIGHTS),
-  tower_setback: info('tower_setback.glb', 'building', 'ground', 233.8, [46.6, 233.8, 46.6], 1918, ['concrete', 'roof', 'frame', 'facade', 'steel'], LIGHTS),
-  tower_slab: info('tower_slab.glb', 'building', 'ground', 194, [62.6, 193.8, 30.6], 2100, ['concrete', 'roof', 'frame', 'facade', 'steel'], LIGHTS),
-  tv_tower: info('tv_tower.glb', 'building', 'ground', 318.9, [31.2, 318.9, 31.2], 1136, ['concrete', 'glass', 'steel'], LIGHTS),
+  tower_block: info('tower_block.glb', 'building', 'ground', 106, [83.5, 105.9, 53.5], 3294, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'clad', 'steel'], LIGHTS),
+  tower_needle: info('tower_needle.glb', 'building', 'ground', 504.9, [69.5, 504.9, 69.5], 5814, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'clad', 'steel'], LIGHTS),
+  tower_octa: info('tower_octa.glb', 'building', 'ground', 324.9, [60.8, 324.9, 60.8], 5438, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'steel', 'clad'], LIGHTS),
+  tower_setback: info('tower_setback.glb', 'building', 'ground', 250.9, [51.5, 250.9, 51.5], 3474, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'clad', 'steel'], LIGHTS),
+  tower_slab: info('tower_slab.glb', 'building', 'ground', 214.1, [65.5, 213.9, 35.5], 3552, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'steel', 'clad'], LIGHTS),
+  tv_tower: info('tv_tower.glb', 'building', 'ground', 323.9, [57.4, 323.9, 57.4], 4302, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'clad', 'steel'], LIGHTS),
   // @model-info-end
 });
 
 const steel = (a, metal, seed) => Object.freeze({ kind: 'steel', style: Object.freeze({ a, b: a, bands: 1, metal, seed }) });
+const OFFICE = Object.freeze({ lit: 0.42, colors: Object.freeze([0x6fe4ff, 0xdce8ff, 0xffd2a0]), cell: 3 });   // teal, white, warm
+const CITY = Object.freeze({ sky: Object.freeze([0xa39cc4, 0.46]), street: Object.freeze([0xffa468, 1.1, 45]) });   // violet haze, street lamps
 /**
  * Default surface specs for the kit's surface names (sceneryTextures.js kinds). Rock, ice and crystal are near white:
  * those pieces carry their colour per vertex, and the map only adds grain. A theme kit's own `surfaces` entry wins.
@@ -149,6 +157,10 @@ export const MODEL_SURFACES = Object.freeze({
   ice: Object.freeze({ kind: 'ice', style: Object.freeze({ ice: 0xe4f0f6, snow: 0xffffff, seed: 43 }), env: 1.3 }),
   crystal: Object.freeze({ kind: 'ice', style: Object.freeze({ ice: 0xe9e2ff, snow: 0xffffff, seed: 44 }), env: 1.8 }),
   facade: Object.freeze({ kind: 'facade', style: Object.freeze({ glass: 0x1b2433, frame: 0x6b7480, spandrel: 0x30343c, warm: 0xffd9a0, cool: 0xd8e6ff, lit: 0.14, seed: 45 }), emissive: 0.45 }),
+  // the modelled towers: a glass curtain wall and a heavy panel wall with slot windows; `windows` is officeLights' table
+  curtain: Object.freeze({ kind: 'curtain', style: Object.freeze({ glass: 0x141c2b, glass2: 0x35506b, frame: 0x7f8896, spandrel: 0x1d2430, seed: 65 }), emissive: 0.8, env: 1.4, windows: OFFICE, glow: CITY }),
+  slit: Object.freeze({ kind: 'slit', style: Object.freeze({ panel: 0x474a57, panel2: 0x5a5662, glass: 0x16202e, trim: 0x767d8a, seed: 66 }), emissive: 0.9, env: 1.3, windows: OFFICE, glow: CITY }),
+  fin: Object.freeze({ ...steel(0x6d7482, 0.45, 67), env: 1.3, glow: CITY }), clad: Object.freeze({ ...steel(0x434654, 0.4, 68), env: 1.3, glow: CITY }),   // their piers and ledges, their sculpted metal
   roof: Object.freeze({ kind: 'roof', style: Object.freeze({ color: 0x45484e, seed: 46 }) }),
   concrete: Object.freeze({ kind: 'concrete', style: Object.freeze({ color: 0xb9b6ae, seed: 47 }) }),
   steel: steel(0x8d9299, 0.8, 48), galv: steel(0xc4c8cc, 0.9, 49), frame: steel(0x2c3038, 0.6, 50), panel: steel(0x20242c, 0.7, 51),
@@ -160,6 +172,8 @@ export const MODEL_SURFACES = Object.freeze({
   rubber: Object.freeze({ kind: 'concrete', style: Object.freeze({ color: 0x1c1c1e, seed: 60 }) }),
   foliage: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0xd4d8d0, dust: 0xf0f2ec, seed: 61 }) }),
   bark: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0xd8d2cc, dust: 0xf0ece6, seed: 62 }) }),
+  // a piece with its own baked textures (modelMaterials.js): how much sky it reflects, its glow, a fill light, an edge light
+  baked: Object.freeze({ baked: true, env: 1.2, emissive: 1.5, fill: Object.freeze([0xcfc4ff, 0.3]), edge: Object.freeze([0xa9b4ff, 0.35]) }),
 });
 
 /**
@@ -185,6 +199,13 @@ export const OBSTACLE_PARTS = Object.freeze({
 const cache = new Map();                              // id -> shape
 const pending = new Map();                            // file -> Promise<glTF scene>
 const surfaceOf = (m) => (m && m.name ? m.name.replace(/\.\d+$/, '') : 'concrete');
+
+/** The textures a piece carries inside its file, in the layout sceneryMaps uses. */
+function mapsOf(mat) {
+  const m = { map: mat.map, normalMap: mat.normalMap, orm: mat.roughnessMap || mat.metalnessMap, emissiveMap: mat.emissiveMap };
+  for (const t of Object.values(m)) if (t) t.anisotropy = 8;
+  return m;
+}
 
 /** One mesh as a plain indexed geometry in the node's space: float position, normal, uv and colour, nothing else. */
 function plainGeometry(mesh, toRoot) {
@@ -215,17 +236,18 @@ const join = (list) => { if (list.length === 1) return list[0]; const g = mergeG
  */
 export function shapeFromObject(object, info, id) {
   object.updateWorldMatrix(true, true);
-  const by = new Map();
-  object.traverse((o) => { if (!o.isMesh) return; const k = surfaceOf(o.material); if (!by.has(k)) by.set(k, []); by.get(k).push(plainGeometry(o, o.matrixWorld)); });
-  const lights = (names) => { const list = (names || []).flatMap((k) => { const l = by.get(k) || []; by.delete(k); return l; }); if (!list.length) return null; const g = join(list); g.deleteAttribute('color'); return g; };
-  const accent = lights(info.accent), rim = lights(info.rim);
+  const by = new Map(), maps = {};
+  object.traverse((o) => { if (!o.isMesh) return; const k = surfaceOf(o.material); if (!by.has(k)) by.set(k, []); if (o.material.map && !maps[k]) maps[k] = mapsOf(o.material); by.get(k).push(plainGeometry(o, o.matrixWorld)); });
+  const lights = (names) => { const list = (names || []).flatMap((k) => { const l = by.get(k) || []; by.delete(k); return l; }); return list.length ? join(list) : null; };
+  const accent = lights(info.accent), rim = lights(info.rim);   // the trim keeps its colour attribute: hue and brightness per vertex
+  if (accent) accent.deleteAttribute('color');
   const surfaces = [...by.keys()].sort((a, b) => { const i = info.surfaces.indexOf(a), j = info.surfaces.indexOf(b); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); });
   const parts = surfaces.map((k) => join(by.get(k)));
   const body = parts.length === 1 ? parts[0] : mergeGeometries(parts, true);
   if (parts.length > 1) for (const p of parts) p.dispose();
   let r2 = 0;
   for (const g of [body, accent, rim]) { if (!g) continue; const p = g.attributes.position; for (let i = 0; i < p.count; i++) r2 = Math.max(r2, p.getX(i) ** 2 + p.getY(i) ** 2 + p.getZ(i) ** 2); }
-  return { body, accent, rim, surfaces, anchor: info.anchor, bound: Math.sqrt(r2), model: id };
+  return { body, accent, rim, surfaces, maps, anchor: info.anchor, bound: Math.sqrt(r2), model: id };
 }
 
 /** Converts and caches one piece from its loaded glTF node (loadModels does this; a test may hand a node in directly). */

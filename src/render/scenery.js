@@ -25,9 +25,10 @@ import {
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FRAME_COUNT } from '../contracts.js';
 import { mulberry32, hash32 } from '../engine/prng.js';
-import { GLOW, glowColor, bloomGuard } from './glow.js';
+import { GLOW, RENDER_ORDER, glowColor, bloomGuard } from './glow.js';
 import { SURFACE, sceneryMaps } from './sceneryTextures.js';
 import { modelShape, MODEL_SURFACES, MODEL_INFO } from './modelKit.js';
+import { bakedMaterial, glowMaterial, officeLights, cityGlow } from './modelMaterials.js';
 const N = FRAME_COUNT;
 export const SCATTER = Object.freeze({ cell: 180, margin: 900, reach: 1100, clearance: 45, frameStride: 4 });
 
@@ -324,6 +325,7 @@ export function propBound(shape) {
 
 const triangles = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
 const SHAFT = 60;                                     // shaft length in unit metres: deep enough to reach any ground
+const RIM_LEVEL = 1.15;                               // brightness of a piece's lit trim at its brightest: a thin line just over the bloom threshold
 const ROAD_GAP = 20;                                  // metres kept between a shaft and the road
 
 /**
@@ -365,8 +367,10 @@ export function surfaceMaterial(spec, vertexColors = false) {
       #ifdef USE_EMISSIVEMAP
         vEmissiveMapUv *= sceneryUv;
       #endif`);
+    if (spec.glow) cityGlow(shader, spec.glow);
+    if (spec.windows) officeLights(shader, spec.windows);
   };
-  m.customProgramCacheKey = () => 'scenery';
+  m.customProgramCacheKey = () => `scenery${spec.windows ? 'Offices' : ''}${spec.glow ? 'City' + spec.glow.street[2] : ''}`;
   return m;
 }
 
@@ -418,7 +422,12 @@ export function createScenery({ track, kit, density, groundY = null }) {
     if (!model && !PROP_SHAPES[prop.id]) continue;     // a piece whose file has not loaded: left out
     const shape = model || PROP_SHAPES[prop.id](), meshes = [], fitR = PROP_FIT[prop.id] ?? shape.bound;
     const mk = (g, mat) => { const im = new InstancedMesh(g, mat, mine.length); im.frustumCulled = false; group.add(im); meshes.push(im); owned.push(g); return im; };
-    const bodyMats = shape.surfaces.map((k) => matOf(k, !!shape.body.attributes.color));
+    const bakedOf = (k) => {                            // a surface with textures inside the piece's own file
+      const mat = bakedMaterial(shape.maps[k], kit.modelSurfaces?.[k] ?? MODEL_SURFACES[k] ?? {});
+      owned.push(mat, ...new Set(Object.values(shape.maps[k]).filter(Boolean)));   // disposing a texture frees the GPU copy; it uploads again on the next world
+      return mat;
+    };
+    const bodyMats = shape.surfaces.map((k) => (shape.maps?.[k] ? bakedOf(k) : matOf(k, !!shape.body.attributes.color)));
     const b = mk(shape.body, bodyMats.length === 1 ? bodyMats[0] : bodyMats);   // a one-surface body has no groups, and a material array draws nothing without them
     let a = null, sh = null;
     if (shape.accent) {
@@ -426,6 +435,8 @@ export function createScenery({ track, kit, density, groundY = null }) {
       mat.userData.glow = true; owned.push(mat);
       a = mk(shape.accent, mat);
     }
+    let rim = null;
+    if (shape.rim) { const mat = glowMaterial(prop.rimLevel ?? RIM_LEVEL); owned.push(mat); rim = mk(shape.rim, mat); rim.renderOrder = RENDER_ORDER.effect; }   // lit trim, light strands
     if (shape.base && groundY !== null) sh = mk(shaftGeometry(shape.base), matOf(shape.base.surface));
     mine.forEach((p, i) => {
       let y = p.y;
@@ -434,7 +445,7 @@ export function createScenery({ track, kit, density, groundY = null }) {
         if (sy + fitR * p.scale < minY - 40) y = sy;
       }
       m.compose(pv.set(p.x, y, p.z), qn.setFromEuler(e.set(p.tiltX, p.yaw, p.tiltZ, 'YXZ')), sv.setScalar(p.scale));
-      b.setMatrixAt(i, m); if (a) a.setMatrixAt(i, m);
+      b.setMatrixAt(i, m); if (a) a.setMatrixAt(i, m); if (rim) rim.setMatrixAt(i, m);
       const r = mulberry32(hash32(Math.round(p.x * 10), Math.round(p.z * 10), kit.seed >>> 0))();
       tint.setRGB(1, 1, 1).multiplyScalar(0.82 + 0.3 * r).lerp(tint.clone().setRGB(1, 0.94, 0.86), Math.max(0, r - 0.6));   // weathering
       b.setColorAt(i, tint);

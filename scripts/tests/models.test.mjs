@@ -2,9 +2,10 @@
 // converts to a valid scenery shape, and the scenery builds with and without the pieces loaded.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Matrix4 } from 'three';
+import { Matrix4, ShaderLib } from 'three';
 import { MODEL_INFO, MODEL_SURFACES, modelShape, modelsUsedBy, adoptModel, disposeModels } from '../../src/render/modelKit.js';
-import { createScenery, PROP_SHAPES } from '../../src/render/scenery.js';
+import { createScenery, surfaceMaterial, PROP_SHAPES } from '../../src/render/scenery.js';
+import { bakedMaterial, glowMaterial } from '../../src/render/modelMaterials.js';
 import { SURFACE } from '../../src/render/sceneryTextures.js';
 import { buildCatalog, CATALOG_MASTER_SEED } from '../../src/tracks/catalog.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
@@ -35,7 +36,7 @@ test('models: every piece is a valid shape, in metres, anchored as the table say
       assert.equal(body.groups.length, surfaces.length, `${m.id}: one group per surface`);
       assert.equal(body.groups.reduce((s, g) => s + g.count, 0), body.index.count, `${m.id}: groups cover the body`);
     }
-    for (const s of surfaces) assert.ok(MODEL_SURFACES[s] && SURFACE[MODEL_SURFACES[s].kind] || ['glow', 'glow2', 'warn', 'lamp'].includes(s), `${m.id}: surface ${s} has a default spec`);
+    for (const s of surfaces) assert.ok(s === 'baked' || MODEL_SURFACES[s] && SURFACE[MODEL_SURFACES[s].kind] || ['glow', 'glow2', 'warn', 'lamp'].includes(s), `${m.id}: surface ${s} has a default spec`);
     let y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity, dark = 0;
     for (let i = 0; i < a.position.count; i++) { const y = a.position.getY(i), z = a.position.getZ(i); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z); if (a.color.getX(i) + a.color.getY(i) + a.color.getZ(i) < 0.01) dark++; }
     assert.ok(dark < 0.05 * a.position.count, `${m.id}: the baked colour is not black`);
@@ -47,8 +48,44 @@ test('models: every piece is a valid shape, in metres, anchored as the table say
     if (['roadside', 'span', 'surface'].includes(m.anchor) && m.id !== 'barrier_arm_boom') assert.ok(y0 >= -0.61 && y0 <= 0.01 && y1 > 0.05, `${m.id}: stands on the road surface`);
     if (m.id.endsWith('_shaft')) assert.ok(near(y0, -1, 0.01) && near(y1, 0, 0.01), `${m.id}: one metre tall, for scaling in y`);
     if (m.kind === 'building') { assert.ok(accent && rim, `${m.id}: warning light and lit trim are split out`); assert.ok(!accent.attributes.color); }
-    else assert.ok(!accent && !rim, `${m.id}: no lights split out`);
+    else assert.ok(!accent && (!rim || !!MODEL_INFO[m.id].rim), `${m.id}: lights are split out only where the table says so`);
+    if (rim) {                                         // hue and brightness of each strip are in its vertex colour
+      const c = rim.attributes.color; let top = 0;
+      for (let i = 0; i < c.count; i++) top = Math.max(top, c.getX(i), c.getY(i), c.getZ(i));
+      assert.ok(top > 0.5 && top <= 1.001, `${m.id}: lit trim has a colour (brightest channel ${top.toFixed(2)})`);
+    }
   }
+});
+
+test('models: a baked piece carries its four textures inside its own file', () => {
+  const baked = files.filter((m) => m.shape.surfaces.includes('baked'));
+  assert.deepEqual(baked.map((m) => m.id), ['asteroid_a', 'asteroid_b', 'asteroid_c', 'asteroid_d', 'quartz_a', 'quartz_b', 'quartz_c']);
+  for (const { id, json } of baked) {
+    const mat = json.materials.find((x) => x.name === 'baked'), pbr = mat.pbrMetallicRoughness;
+    for (const t of [pbr.baseColorTexture, pbr.metallicRoughnessTexture, mat.normalTexture, mat.emissiveTexture]) assert.ok(t, `${id}: colour, relief, gloss and glow maps`);
+    assert.ok(json.images.every((im) => im.bufferView !== undefined && !im.uri), `${id}: no file beside the model`);
+  }
+});
+
+/** Runs a material's shader patch on three's own source and returns the patched shader. */
+function patched(mat) {
+  const { vertexShader, fragmentShader } = ShaderLib[mat.isMeshBasicMaterial ? 'basic' : 'standard'], shader = { uniforms: {}, vertexShader, fragmentShader };
+  mat.onBeforeCompile(shader, null); return shader;
+}
+
+test('models: materials of the baked pieces, the lit trim and the tower walls', () => {
+  const b = bakedMaterial({ map: null, normalMap: null, orm: null, emissiveMap: null }, MODEL_SURFACES.baked);
+  assert.ok(patched(b).uniforms.uFill && !b.userData.glow, 'a baked piece is lit by a fill light and is no emitter'); b.dispose();
+  const g = glowMaterial(1.2); assert.ok(g.userData.glow && g.vertexColors && !g.depthWrite, 'lit trim is an emitter');
+  assert.match(patched(g).fragmentShader, /fogColor \* fogFactor/, 'fog dims light, it does not tint it'); g.dispose();
+  const keys = new Set();
+  for (const k of ['curtain', 'slit', 'fin', 'concrete']) {
+    const m = surfaceMaterial(MODEL_SURFACES[k], true), s = patched(m), f = s.fragmentShader, wall = !!MODEL_SURFACES[k].windows; keys.add(m.customProgramCacheKey());
+    assert.equal(!!s.uniforms.uOffice, wall, `${k}: offices are lit on window walls only`); assert.equal(!!s.uniforms.uCitySky, k !== 'concrete', `${k}: city light`);
+    if (wall) assert.ok(f.indexOf('uOfficeLit *') < f.indexOf('uCitySky + uCityStreet *'), `${k}: the city's light is added after the windows are switched`);
+    m.dispose();
+  }
+  assert.equal(keys.size, 3, 'one shader program per variant');
 });
 
 test('models: the scenery builds without the pieces, then with them', () => {
