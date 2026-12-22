@@ -13,6 +13,7 @@ import { nextRowAfter, rowAfter, blockedIntervals } from './obstacles.js';
 import { resetFlow, enterLimp, onRoad } from './flowEnergy.js';
 import { jetRowHit, jetHazardHit } from './jetElements.js';
 import { deckHeight } from './jetPhysics.js';
+import { impactDamage, impactSpeed } from './impact.js';
 import { TUNING } from './tuning.js';
 
 const H = TUNING.hit, CB = TUNING.combat, E = TUNING.energy, C = TUNING.car, EV = RACE_EVENTS;
@@ -22,23 +23,28 @@ const J = TUNING.jet, COS_SEEKER = Math.cos(J.SEEKER_CONE), COS_AIM = Math.cos(J
 const GRANT_STREAM = 0x4752414e;
 
 // ------------------------------------------------------------------------------------------------ heavy hits (05 §5.7)
+/** What applyHeavyHit did: the racer was out of play, protected by its 0.9 s after a hit, shielded, wrecked or hit. */
+export const HEAVY = Object.freeze({ OUT: 0, IGNORED: 1, BLOCKED: 2, WRECKED: 3, LANDED: 4 });
 /**
  * A heavy hit from an obstacle kind or a weapon id. Invulnerability, the Aegis shield and Limp Mode decide what it does
  * (01 item E1): the hit that empties the Capacitor cannot also wreck, a second hit within 0.9 s is ignored, a shield
  * blocks either, and a hit in Limp Mode wrecks.
  */
-export function applyHeavyHit(race, racer, kind, attackerId = -1) {
+export function applyHeavyHit(race, racer, kind, attackerId = -1, keep = -1, square = 1) {
   const env = race.env, aux = race.aux[racer.id];
-  if (racer.respawnTimer > 0 || racer.finished || racer.invulnTimer > 0) return;
+  if (racer.respawnTimer > 0 || racer.finished) return HEAVY.OUT;
+  if (racer.invulnTimer > 0) return HEAVY.IGNORED;
   if (racer.aegisTimer > 0) {
     racer.aegisTimer = Math.max(0, racer.aegisTimer - H.SHIELD_BLOCK_COST); racer.invulnTimer = H.SHIELD_BLOCK_IFRAMES;
     env.emit(EV.SHIELD_BLOCK, racer.id, 0, kind, attackerId);
-    return;
+    return HEAVY.BLOCKED;
   }
-  if (racer.isLimpMode) { race.wreck(racer, 'limp_hit', attackerId); return; }
+  if (racer.isLimpMode) { race.wreck(racer, 'limp_hit', attackerId); return HEAVY.WRECKED; }
   const k = H.BY_KIND[kind];
   racer.capacitor = Math.max(0, racer.capacitor - k.drain);
-  racer.speed *= k.speed;
+  // a car on an obstacle row brings the share of its speed it keeps (engine/impact.js); every other hit uses the kind's
+  if (keep >= 0) racer.speed = impactSpeed(racer.speed, keep); else racer.speed *= k.speed;
+  racer.damage = Math.min(1, racer.damage + impactDamage(kind, square)); aux.sinceHit = 0;
   racer.stunTimer = Math.max(racer.stunTimer, k.stun);
   if (kind === 'SHOCK_MINE') {
     racer.empTimer = H.MINE_EMP;
@@ -50,6 +56,7 @@ export function applyHeavyHit(race, racer, kind, attackerId = -1) {
   if (racer.driftDir !== 0) { racer.driftDir = 0; racer.driftCharge = 0; racer.driftTier = 0; env.emit(EV.DRIFT_CANCEL, racer.id, 0, '', -1); }
   env.emit(EV.HIT, racer.id, k.drain, kind, attackerId);
   if (racer.capacitor <= 0) enterLimp(racer, aux, env);
+  return HEAVY.LANDED;
 }
 
 // ------------------------------------------------------------------------------------------------ setup
@@ -196,9 +203,11 @@ const NEAR = { d: 0, kind: '' };
 
 const iv = [0, 0, 0, 0];
 /** The obstacle of a row that blocks a line of half-width `half` at x and time, or null (the car's row test, 05 §5.6). */
-export function rowBlocker(row, x, time, half) {
+export function rowBlocker(row, x, time, half, brokenUntil = null) {
   for (let d = 0; d < row.byLane.length; d++) {
-    const def = row.byLane[d], m = blockedIntervals(def, row.W, time, iv);
+    const def = row.byLane[d];
+    if (brokenUntil && brokenUntil[def.id] > time) continue;        // broken: it blocks nothing until it is back
+    const m = blockedIntervals(def, row.W, time, iv);
     for (let k = 0; k < m; k++) if (x + half > iv[2 * k] && x - half < iv[2 * k + 1]) return def;
   }
   return null;
@@ -270,7 +279,7 @@ export function step(race, inputs, dt) {
     if (p.kind !== 'SHOCK_MINE' && p.nextRowK >= 0 && p.s >= p.nextRowS) {
       const row = tk.rows[p.nextRowK];
       const nx = rowAfter(tk, p.nextRowK, p.nextRowS); p.nextRowK = nx.k; p.nextRowS = nx.s;
-      const block = jetRace ? jetRowHit(row, time, p.x, p.y, CB.BLOCK_HALF, J.PROJ_HALF, NEAR) : rowBlocker(row, p.x, time, CB.BLOCK_HALF);
+      const block = jetRace ? jetRowHit(row, time, p.x, p.y, CB.BLOCK_HALF, J.PROJ_HALF, NEAR) : rowBlocker(row, p.x, time, CB.BLOCK_HALF, race.brokenUntil);
       if (block) { env.emit(EV.PROJECTILE_BLOCK, p.ownerId, block.id, p.kind, -1); p.active = false; continue; }
     }
     // racers

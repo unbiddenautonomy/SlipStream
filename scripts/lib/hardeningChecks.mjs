@@ -22,9 +22,9 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 export const STRUCTURAL_JOINTS = Object.freeze(['straight_sprint>straight_sprint', 'overdrive_recharge_strip>straight_sprint']);
 
 /** Race one player (no rivals) under `policy(input, me, race)`; `onStep(me, race, events)` sees every step. */
-export function drive(track, policy, { laps = 2, jet = false, spec = null, mode = 'speed', maxTime = 400, onStep = null } = {}) {
+export function drive(track, policy, { laps = 2, jet = false, spec = null, mode = 'speed', maxTime = 400, onStep = null, config = null } = {}) {
   const playerSpec = spec || (jet ? createJetSpec() : createVehicleSpec());
-  const race = createRace(track, createRaceConfig({ mode, laps, aiCount: 0, aiSkill: 1, raceSeed: 1, ghostEnabled: false, playerSpec }), { playerAutopilot: false });
+  const race = createRace(track, createRaceConfig({ mode, laps, aiCount: 0, aiSkill: 1, raceSeed: 1, ghostEnabled: false, playerSpec, ...config }), { playerAutopilot: false });
   const me = race.racers[0], input = createInputState(), events = [];
   while (!race.results && race.time < maxTime) {
     policy(input, me, race);

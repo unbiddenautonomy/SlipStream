@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 5;
+export const CONTRACT_VERSION = 6;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -243,6 +243,9 @@ export const RACE_EVENTS = Object.freeze({
   DEFLECT: 'deflect', // a barrel roll turned a shot away. detail: WeaponId, otherId: the attacker
   RING: 'ring', // a jet flew through a boost ring. value: ring id
   BOUNDARY: 'boundary', // value: 1 on leaving the flight corridor, 0 on returning
+  // --- contract set 7 (impacts) ---
+  IMPACT: 'impact', // a car hit an obstacle and the hit landed. value: side * squareness (sign: the side the car is thrown to, + is right; size 0.01..1, 1 = head on), detail: obstacle kind
+  OBSTACLE_BREAK: 'obstacle_break', // only with config.breakables: racerId drove into a breakable obstacle. value: the obstacle's id (race.brokenUntil[id] is the race time it is back), detail: obstacle kind
 });
 
 /**
@@ -679,6 +682,8 @@ export function validateObstacleDef(def) {
  * @property {boolean} isScraping        True while in contact with a rail.
  * @property {number} suspension         Cosmetic suspension travel in metres. Negative = compressed.
  * @property {number} stunTimer          Seconds of reduced steering after a hit.
+ * @property {number} damage             0 (whole) to 1 (battered): what the hits and hard rail impacts of the last seconds left on the
+ *                                      vehicle. For the eye and the ear only: nothing in the engine reads it. Repairs itself.
  * @property {number} empTimer           Seconds Overdrive stays locked after a SHOCK_MINE.
  * @property {number} invulnTimer        Seconds during which heavy hits are ignored.
  * @property {number} respawnTimer       Seconds left on the drone tether. Above 0 the racer is out of play.
@@ -738,6 +743,7 @@ export function createRacerState(id, init = {}) {
     isScraping: false,
     suspension: 0,
     stunTimer: 0,
+    damage: 0,
     empTimer: 0,
     invulnTimer: 0,
     respawnTimer: 0,
@@ -971,6 +977,9 @@ export function validateTrackRecipe(recipe) {
  *                                   Never affects the track.
  * @property {boolean} crestHops     true (default): a car can leave the road briefly over a sharp crest.
  *                                   false keeps every car on the road over crests.
+ * @property {boolean} breakables    Contract set 7. false (default): every obstacle stays standing when a car hits it.
+ *                                   true: the kinds marked `breaks` in TUNING.impact.BY_KIND (pylon, barrier_low) go down
+ *                                   for TUNING.impact.BREAK_TIME when a car drives into them.
  * @property {VehicleSpec[]} [rivalSpecs]  Contract set 4, optional. rivalSpecs[k] is the spec of racer k + 1. A missing
  *                                   list or entry means the default car. Each given spec must be valid.
  * @property {PartLoadout[]} [loadouts]    Contract set 4, optional. loadouts[id] is the build racer `id` shows (0 = the
@@ -1000,6 +1009,7 @@ export function createRaceConfig(init = {}) {
     playerSpec: createVehicleSpec(),
     raceSeed: 0,
     crestHops: true,
+    breakables: false,
   };
   return Object.assign(config, init);
 }

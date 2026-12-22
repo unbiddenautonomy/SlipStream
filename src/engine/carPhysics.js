@@ -9,6 +9,7 @@ import { RACE_EVENTS, wrap01 } from '../contracts.js';
 import { clamp, lerp } from './prng.js';
 import { tilt } from './trackProfile.js';
 import { prepRows, MIN_SPACING } from './obstacles.js';
+import { stepSpin } from './impact.js';
 import { TUNING } from './tuning.js';
 
 const C = TUNING.car;
@@ -297,7 +298,7 @@ function step(state, input, env, dt) {
   // 13. public state
   state.t = wrap01(aux.s / tk.L);
   state.vx = state.speed * Math.sin(aux.psiV);
-  state.yawSlip = aux.beta + aux.driftVis;
+  state.yawSlip = aux.beta + aux.driftVis + stepSpin(aux, dt);         // impact pass: plus the fishtail after a hit (0 otherwise)
   state.throttle = thr;
   state.roll = aux.rollVis;
   if (grounded) aux.lastGroundS = aux.s;
