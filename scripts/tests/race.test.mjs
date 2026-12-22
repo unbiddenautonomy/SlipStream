@@ -226,14 +226,14 @@ function throughPylon(x, speed = 60) {
   return { race, events, at };
 }
 
-test('obstacles: a car driven through a pylon is hit once, loses 25 charge and 30% speed, and is stunned for 0.35 s', () => {
+test('obstacles: a car driven squarely into a pylon is hit once, loses 25 charge and two thirds of its speed, and is stunned for 0.35 s', () => {
   const row = novice().obstacles.find((o) => o.id === 1), iv = [0, 0, 0, 0];
   blockedIntervals(row, 30, 0, iv);
   assert.deepEqual(iv.slice(0, 2).map((v) => Math.round(v * 10) / 10), [-12.1, -7.9]);
   const { events, at } = throughPylon(-10);
   const hits = ofType(events, 'hit');
   assert.equal(hits.length, 1); assert.equal(hits[0].detail, 'pylon'); assert.equal(hits[0].value, 25);
-  assert.equal(at.cap, 75); assert.ok(Math.abs(at.speed - 42) < 1e-9); assert.equal(at.stun, 0.35);
+  assert.equal(at.cap, 75); assert.ok(Math.abs(at.speed - 60 * 0.34) < 1e-9); assert.equal(at.stun, 0.35);   // impact.BY_KIND.pylon.keep (0.70 before the impact pass)
 });
 
 test('obstacles: 1 m beside a pylon at 60 m/s is a near miss with Flow progress', () => {

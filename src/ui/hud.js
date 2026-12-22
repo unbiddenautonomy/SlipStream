@@ -17,6 +17,8 @@
 // of metaGame.lastSummary() (awardView.js). setConcealed(on) hides the race HUD for Photo Mode without resetting it.
 // Hardening pass (prompt 9.2): a wreck toast names its cause (WRECK_CAUSES, car or jet), the lap toast shows the
 // difference to the best lap known before it (lapDeltaText), and setHold(text) shows the resume hold's 3, 2, 1.
+// Impact pass: no word for what the car itself shows. A car that drives into an obstacle, falls into a gap or drives off
+// the edge gets no toast; a weapon hit, a shield block, Limp Mode, OUT OF BOUNDS and everything of a jet keep theirs.
 import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
 import { JE } from '../engine/jetElements.js';
@@ -35,6 +37,7 @@ const MISSILE_WARN = 150;                       // m: the seeker warning
 const SEEKER_LOCK = 320, BOLT_REACH = 140, BOLT_ACROSS = 1.5;   // reticle states (06 section 6.5)
 const nowS = () => performance.now() / 1000;
 const J = TUNING.jet;
+const OBSTACLE_HITS = TUNING.impact.BY_KIND;       // the kinds a car answers with an impact
 const BOUNDARY_SHOW = 0.15;                    // s outside the corridor before the warning shows (a brush does not flicker)
 /** The pause menu's items: Resume, Restart, Quit, and in a jet race the four jet settings (prompt 8.9) with their state. */
 export const PAUSE_ITEMS = Object.freeze([['Resume', 'resume'], ['Restart', 'restart'], ['Quit to Studio', 'quit']]);
@@ -88,10 +91,10 @@ const TOASTS = {
   flow_up: (e) => `FLOW ×${e.value}`,
   flow_reset: () => 'FLOW LOST',
   slipstream: (e) => (e.value === 1 ? 'SLIPSTREAM' : null),
-  hit: () => 'HIT',
+  hit: (e, ctx) => (!ctx.jet && OBSTACLE_HITS[e.detail] ? null : 'HIT'),   // a car that drives into an obstacle shows it by itself (impact pass)
   shield_block: () => 'BLOCKED',
   limp_enter: () => 'SYSTEM LIMP',
-  wreck: (e, ctx) => (WRECK_CAUSES[e.detail] ? WRECK_CAUSES[e.detail][ctx.jet ? 1 : 0] : null) || 'WRECKED',
+  wreck: (e, ctx) => { const c = WRECK_CAUSES[e.detail], t = c ? c[ctx.jet ? 1 : 0] : null; return t === '' ? null : t || 'WRECKED'; },
   ring: () => `+${JE.RING_CHARGE} %`,
   deflect: () => 'DEFLECTED',
   lap: (e, ctx) => { const d = lapDeltaText(e.value, ctx.lapRef); return d ? `${formatTime(e.value)}  ${d}` : formatTime(e.value); },
@@ -99,10 +102,13 @@ const TOASTS = {
   projectile_block: () => 'SHOT BLOCKED',
 };
 
-/** What a wreck toast names (hardening prompt 9.2 b), [car, jet] by the event's detail; null where it does not occur. */
+/**
+ * What a wreck toast names (hardening prompt 9.2 b), [car, jet] by the event's detail; null where it does not occur,
+ * '' where the fall itself shows it and no word is put on the screen (impact pass: a car into a gap or off the edge).
+ */
 export const WRECK_CAUSES = Object.freeze({
-  gap: Object.freeze(['MISSED THE JUMP', 'TOO LOW']),
-  abyss: Object.freeze(['OFF THE EDGE', 'WRECKED']),
+  gap: Object.freeze(['', 'TOO LOW']),
+  abyss: Object.freeze(['', 'WRECKED']),
   corridor: Object.freeze(['OUT OF BOUNDS', 'OUT OF BOUNDS']),
   limp_hit: Object.freeze(['WRECKED', 'WRECKED']),
   manual: Object.freeze(['RESET', 'RESET']),
@@ -338,11 +344,11 @@ export function createHud(root, handlers = {}) {
     const d = debugInfo;
     const lines = [
       `fps ${d.fps !== undefined ? d.fps.toFixed(0) : '-'}   physics ${d.msPerStep !== undefined ? d.msPerStep.toFixed(3) : '-'} ms/step (${race.racers.length} racers)`,
-      `t ${me.t.toFixed(4)}   x ${me.x.toFixed(2)}   ${me.speed.toFixed(1)} m/s`,
+      `t ${me.t.toFixed(4)}   x ${me.x.toFixed(2)}   ${me.speed.toFixed(1)} m/s   damage ${me.damage.toFixed(2)}`,
       `chunk ${f.chunkId} #${f.chunkIndex}   speed class ${f.speedClass}   ${f.profileType}`,
       `track ${tr.recipe ? tr.recipe.id : '-'} ${tr.recipe ? DIFFICULTY_TIERS[tr.recipe.tier] : ''}   attempt ${tr.attempt}`,
       `geometryHash ${hex8(tr.geometryHash)}   exactHash ${tr.exactHash}`,
-      `speedScale ${race.config.speedScale}   obstacles ${race.obstacles.length} of ${tr.obstacles.length}   crestHops ${race.config.crestHops ? 'on' : 'off'}`,
+      `speedScale ${race.config.speedScale}   obstacles ${race.obstacles.length} of ${tr.obstacles.length}   crestHops ${race.config.crestHops ? 'on' : 'off'}   breakables ${race.config.breakables ? 'on' : 'off'}`,
       `song ${d.song || '-'}   pad ${d.padId || '-'}   storage ${d.storage || '-'}`,
     ];
     if (d.render) {

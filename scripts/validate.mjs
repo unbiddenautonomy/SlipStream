@@ -28,6 +28,7 @@ import { carsCheck } from './lib/carChecks.mjs';
 import { jetsCheck } from './lib/jetChecks.mjs';
 import { metaCheck } from './lib/metaChecks.mjs';
 import { seamsCheck, feelCheck } from './lib/hardeningChecks.mjs';
+import { impactCheck } from './lib/impactChecks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Limits. Every limit lives here, so a changed limit is visible in a diff.
@@ -189,12 +190,27 @@ export const LIMITS = Object.freeze({
     railLap: 1.12,              // a lap without steering over the reference lap (reference 1.15 at least on all 120 circuits)
     fallStep: 0.5,              // m sideways in one step while falling from the bridge (reference 0.31; 15.8 before the pass)
   },
+  impact: {                     // impact pass: a car against an obstacle (the rig) and a driver who aims at every obstacle
+    headSpeed: 30.6,            // m/s left of 90 after a pylon head on (keep 0.34)
+    headLost: [1.0, 1.7],       // s a head-on pylon costs over the next 5 s (reference 1.32; about 0.4 before the pass)
+    clipLost: [0.15, 0.5],      // s a clipped corner costs (reference 0.31)
+    clipThrown: [2, 5],         // m the clip throws the car aside (reference 3.5)
+    clipYaw: [10, 25],          // degrees of fishtail after it (reference 17.0)
+    mirror: 0.001,              // m: a clip from the left and from the right end mirrored
+    hopAir: [0.25, 0.5],        // s in the air over a low barrier head on (reference 0.38)
+    jawsLost: [1.2, 2.0],       // s a crusher head on costs (reference 1.54)
+    beamLost: 0.5,              // s a laser costs at most (reference 0.33); it never throws the car
+    every: 4, minImpacts: 250, minBreaks: 200,  // the rammer on every 4th circuit (reference 325 impacts; 277 obstacles broken with config.breakables)
+    maxStep: 1, airMax: 1,      // m sideways in one step (reference 0.46); s in the air after an impact
+  },
   physics: {
     // re-pinned by the hardening pass (the rail, the race rules for rows, the tunnel-mouth cone): before it
     // laps 0xb6503688, speed 0xc1fa889b, combat 0x15d02e75, fast 0xf981d37b, jets 0x6e7c8ee2, 0x3e0083e7, 0xe120d453, 0x47dca346
-    22: { laps: 0x6d82543b, speed: 0x4ec453ae, combat: 0x7e5220b1, fast: 0xe2a3e2cb,
+    // speed, combat and fast re-pinned by the impact pass (what a car does when it hits an obstacle): before it
+    // speed 0x4ec453ae, combat 0x7e5220b1, fast 0xe2a3e2cb. laps (no row is hit) and the four jet values did not move.
+    22: { laps: 0x6d82543b, speed: 0xb6d92289, combat: 0x19d62d29, fast: 0xfcabef84,
       jetSpeed: 0xc22a1b3a, jetCombat: 0x3b9e266c, jetCourseSpeed: 0xf11cf8e4, jetCourseCombat: 0x547bfe6e },
-    24: { laps: 0x6d82543b, speed: 0x4ec453ae, combat: 0x7e5220b1, fast: 0xe2a3e2cb,
+    24: { laps: 0x6d82543b, speed: 0xb6d92289, combat: 0x19d62d29, fast: 0xfcabef84,
       jetSpeed: 0xc22a1b3a, jetCombat: 0x3b9e266c, jetCourseSpeed: 0xf11cf8e4, jetCourseCombat: 0x547bfe6e },
   },
 });
@@ -744,6 +760,7 @@ register('jets', () => jetsCheck({ tracks: catalogTracks(), limits: LIMITS.jets,
 register('meta', () => metaCheck({ tracks: catalogTracks(), limits: LIMITS.meta, metric, flags: ctx.flags }));
 register('seams', () => seamsCheck({ tracks: catalogTracks(), limits: LIMITS.seams, metric }));
 register('feel', () => feelCheck({ tracks: catalogTracks(), limits: LIMITS.feel, metric, flags: ctx.flags }));
+register('impact', () => impactCheck({ tracks: catalogTracks(), limits: LIMITS.impact, metric }));
 register('balance', () => balanceCheck({ tracks: catalogTracks(), limits: LIMITS.balance, metric }), { optIn: 'balance' });
 
 // ---------------------------------------------------------------------------------------------------------------
