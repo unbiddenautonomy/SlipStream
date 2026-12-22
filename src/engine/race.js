@@ -12,14 +12,15 @@ import { mulberry32, hash32, randInt } from './prng.js';
 import { carSolver, prepTrack, frameIdx } from './carPhysics.js';
 import { MIN_SPACING, O, activeObstacles, nextRowAfter, rowAfter, blockedIntervals } from './obstacles.js';
 import { pre, post, slipstream, addFlow, resetFlow, launchRev, launchGrade, applyLaunch, onRoad } from './flowEnergy.js';
-import { applyHeavyHit, createCombat, grant, step as combatStep, threatDistance } from './combat.js';
+import { HEAVY, applyHeavyHit, createCombat, grant, step as combatStep, threatDistance } from './combat.js';
+import { impactGeometry, impactKeep, applyCarImpact } from './impact.js';
 import { createGhost, ghostStep } from './ghost.js';
 import { create as aiCreate, drive as aiDriveRacer } from './ai.js';
 import { jetSolver, createJetAux, prepJet, resetJet, jetBumps } from './jetPhysics.js';
 import { planJetElements, jetElementsStep, initJetPlanes } from './jetElements.js';
 import { TUNING } from './tuning.js';
 
-const R = TUNING.race, BU = TUNING.bump, HT = TUNING.hit, FL = TUNING.flow, C = TUNING.car, J = TUNING.jet;
+const R = TUNING.race, BU = TUNING.bump, HT = TUNING.hit, IM = TUNING.impact, FL = TUNING.flow, C = TUNING.car, J = TUNING.jet;
 const EV = RACE_EVENTS;
 const SPEED_SCALE_RANGE = [0.8, 1.5];
 
@@ -32,6 +33,7 @@ export function createAux(spec) {
     spec: completeVehicleSpec(spec),
     // solver
     s: 0, psiV: 0, beta: 0, driftVis: 0, pitchVel: 0, aLat: 0, aG: TUNING.ai.AG_DEFAULT, suspVel: 0, rollVis: 0,
+    spinVis: 0, spinVel: 0, sinceHit: 0,                 // impact pass: the fishtail after a hit, seconds since the last hit
     falling: false, fallCause: '', hop: false, hopTime: 0, hopArmed: true, lastGroundS: 0,
     out: { driftReleased: -1, landed: 0, wallImpact: 0, wrecked: false },
     // flowEnergy
@@ -114,12 +116,18 @@ export function createRace(track, config, options = {}) {
     track, config, tk, racers, aux, events, designSpeed,
     jetRace, jetElements,                                // Stage 4: the rings and aerial hazards of a jet race, else null
     obstacles: activeObstacles(track, minSpacing),
+    // impact pass: by obstacle id, the race time until which a broken obstacle is down (0: standing; always 0 without
+    // config.breakables). Read-only for rendering.
+    brokenUntil: new Float64Array(track.obstacles.length),
     phase: 'grid', stepIndex: 0, time: T0, results: null, ghost: null, projectiles: [],
     playerAutopilot: !!options.playerAutopilot,
     inputs, slotOf, env: null, rng: raceRng,
     playerFinishTime: null, started: false,
   };
   const emit = (type, racerId, value = 0, detail = '', otherId = -1) => { events.push(createRaceEvent(type, racerId, race.time, value, detail, otherId)); };
+  const broken = race.brokenUntil; tk.brokenUntil = broken;            // the AI and the projectiles read it through tk and race
+  const down = [], rowSOf = new Float64Array(track.obstacles.length);  // obstacles down and not yet cleared to come back; the arc position of each
+  for (const r of tk.rows) for (const d of r.defs) rowSOf[d.id] = r.s;
   const env = createEnv(track, tk, config, emit, aux);
   env.time = T0;
   race.env = env;
@@ -158,6 +166,7 @@ export function createRace(track, config, options = {}) {
     racer.isOverdrive = false; racer.isLimpMode = false; racer.limpTimer = 0; racer.stunTimer = 0; racer.empTimer = 0; racer.slipstream = 0;
     racer.speed = 0; racer.vy = 0; racer.y = 0; racer.isAirborne = false; racer.vx = 0; racer.pitch = 0;
     a.falling = false; a.psiV = 0; a.beta = 0; a.driftVis = 0; a.pitchVel = 0; a.hop = false; a.hopTime = 0; a.hopArmed = true;
+    a.spinVis = 0; a.spinVel = 0; racer.damage = 0;      // the drone brings back a whole car
     a.slingshotArmed = false; a.padId = -1;
     // respawn point
     let s = a.s, gap = null;
@@ -214,9 +223,21 @@ export function createRace(track, config, options = {}) {
   }
 
   // ---------------------------------------------------------------------------------------------- obstacle rows (05 section 5.6)
-  const iv = [0, 0, 0, 0];
+  const iv = [0, 0, 0, 0], geo = { square: 0, side: 1 };
   function obstacleRows() {
     if (!tk.rows.length) return;
+    // a broken obstacle is cleared to come back once, REARM_LEAD before its time, and only with no car close behind it
+    for (let q = down.length - 1; q >= 0; q--) {
+      const oid = down[q];
+      if (env.time < broken[oid] - IM.REARM_LEAD) continue;
+      let near = false;
+      for (let id = 0; id < n && !near; id++) {
+        if (racers[id].respawnTimer > 0 || racers[id].isGhost) continue;
+        const d = (((rowSOf[oid] - aux[id].s) % L) + L) % L;
+        near = d < IM.REARM_CLEAR;
+      }
+      if (near) broken[oid] += IM.REARM_RETRY; else { down[q] = down[down.length - 1]; down.pop(); }
+    }
     for (let id = 0; id < n; id++) {
       const c = racers[id], a = aux[id];
       if (c.respawnTimer > 0 || c.finished || c.isGhost) continue;
@@ -226,16 +247,23 @@ export function createRace(track, config, options = {}) {
       if (a.falling) continue;
       let hit = null, clearance = Infinity, nearKind = '';
       for (let d = 0; d < row.byLane.length && !hit; d++) {
-        const def = row.byLane[d], m = blockedIntervals(def, row.W, env.time, iv);
+        const def = row.byLane[d];
+        if (broken[def.id] > env.time) continue;             // down: nothing to hit and nothing to miss
+        const m = blockedIntervals(def, row.W, env.time, iv);
         for (let k = 0; k < m; k++) {
           const lo = iv[2 * k], hi = iv[2 * k + 1];
-          if (c.x + HT.HIT_HALF > lo && c.x - HT.HIT_HALF < hi) { hit = def; break; }
+          if (c.x + HT.HIT_HALF > lo && c.x - HT.HIT_HALF < hi) { hit = def; impactGeometry(c.x, HT.HIT_HALF, lo, hi, row.W, geo); break; }
           const cl = Math.max(0, Math.max(lo - (c.x + C.CAR_HALF), c.x - C.CAR_HALF - hi));
           if (cl < clearance) { clearance = cl; nearKind = def.kind; }
         }
       }
-      if (hit) applyHeavyHit(race, c, hit.kind, -1);
-      else if (c.speed >= FL.NEAR_MISS_V_MIN && clearance < FL.NEAR_MISS_DIST) {
+      if (hit) {
+        // the impact (engine/impact.js): the speed kept depends on how squarely the car met the obstacle; a hit that
+        // landed also throws the car; with config.breakables a breakable obstacle goes down whenever a car in play drives into it
+        const res = applyHeavyHit(race, c, hit.kind, -1, impactKeep(hit.kind, geo.square), geo.square);
+        if (res === HEAVY.LANDED) { applyCarImpact(c, a, hit.kind, geo.square, geo.side); emit(EV.IMPACT, id, geo.side * Math.max(geo.square, 0.01), hit.kind, -1); }
+        if (config.breakables && res !== HEAVY.OUT && IM.BY_KIND[hit.kind].breaks) { broken[hit.id] = env.time + IM.BREAK_TIME; down.push(hit.id); emit(EV.OBSTACLE_BREAK, id, hit.id, hit.kind, -1); }
+      } else if (c.speed >= FL.NEAR_MISS_V_MIN && clearance < FL.NEAR_MISS_DIST) {
         emit(EV.NEAR_MISS, id, clearance, nearKind, -1);
         addFlow(c, a, env, FL.W_NEAR_MISS);
       }
@@ -344,6 +372,9 @@ export function createRace(track, config, options = {}) {
       pre(c, a, inp, env, dt);
       solver.step(c, inp, env, dt);
       post(c, a, inp, env, dt);
+      // impact pass: a hard rail impact marks the car too; damage repairs itself after REPAIR_DELAY without a hit
+      if (a.out.wallImpact > IM.DAMAGE_WALL_MIN) { c.damage = Math.min(1, c.damage + IM.DAMAGE_WALL_K * (a.out.wallImpact - IM.DAMAGE_WALL_MIN)); a.sinceHit = 0; }
+      else if (c.damage > 0) { a.sinceHit += dt; if (a.sinceHit > IM.REPAIR_DELAY) c.damage = Math.max(0, c.damage - IM.REPAIR_RATE * dt); }
       if (a.out.wrecked) wreck(c, a.fallCause || 'gap');
       if (inp.respawn) wreck(c, 'manual');
     }

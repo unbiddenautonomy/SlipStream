@@ -1,0 +1,75 @@
+// src/engine/impact.js — what a car does when it hits an obstacle (impact pass). Car only: jets keep their own hit.
+//
+// race.js finds the hit (obstacleRows) and calls impactGeometry for how squarely the car met the obstacle, impactKeep
+// for the speed it keeps, and, when the hit landed (no shield, no invulnerability), applyCarImpact for the rest: a shove
+// away from the obstacle, a fishtail, a nose dive of the suspension and, over a low barrier, a hop. Nothing here reads a
+// clock or allocates. All numbers are TUNING.impact.
+import { TUNING } from './tuning.js';
+import { clamp, lerp } from './prng.js';
+
+const I = TUNING.impact, C = TUNING.car;
+const EDGE_EPS = 0.01;
+
+/**
+ * How a car at lateral position `x` (hit half-width `half`) met the blocked interval [lo, hi] of a road of width W.
+ * Writes out.square (the share of the car's front inside the interval, 0 for a touch to 1 for head on) and out.side
+ * (+1 or -1: the side the car is thrown to, away from the middle of the obstacle and never into the road's edge).
+ */
+export function impactGeometry(x, half, lo, hi, W, out) {
+  const overlap = Math.min(x + half, hi) - Math.max(x - half, lo);
+  out.square = clamp(overlap / (2 * half), 0, 1);
+  let side = x >= (lo + hi) / 2 ? 1 : -1;
+  if (hi >= W / 2 - EDGE_EPS) side = -1;            // the obstacle reaches the right edge: the way out is left
+  else if (lo <= -W / 2 + EDGE_EPS) side = 1;
+  out.side = side;
+  return out;
+}
+
+/** The share of its speed a car keeps after hitting `kind` with squareness `square` (1 for kinds without an entry). */
+export function impactKeep(kind, square) {
+  const k = I.BY_KIND[kind];
+  return k ? lerp(I.KEEP_CLIP, k.keep, square) : 1;
+}
+
+/** The speed after the hit: the kept share, but never under V_FLOOR unless the car was already slower. */
+export const impactSpeed = (speed, keep) => Math.max(speed * keep, Math.min(speed, I.V_FLOOR));
+
+/** Damage a hit of `kind` adds (0 to 1): an obstacle by its squareness, a weapon or an aerial hazard a fixed amount. */
+export function impactDamage(kind, square = 1) {
+  const k = I.BY_KIND[kind];
+  return k ? k.damage * (I.DAMAGE_CLIP + (1 - I.DAMAGE_CLIP) * square) : I.DAMAGE_OTHER;
+}
+
+/**
+ * The body's reaction to a hit that landed. `racer.speed` is already the speed after the hit.
+ * @param {object} racer  RacerState of a car
+ * @param {object} aux    its engine record (psiV, spinVel, suspVel, hop ...)
+ */
+export function applyCarImpact(racer, aux, kind, square, side) {
+  const k = I.BY_KIND[kind];
+  if (!k) return;
+  const grounded = !racer.isAirborne;
+  if (k.shove > 0) {
+    // sideways speed away from the obstacle: most for a clipped corner (the car glances off), least head on
+    const vx = side * k.shove * lerp(I.SHOVE_CLIP, I.SHOVE_SQUARE, square);
+    const v = Math.max(racer.speed, C.V_MIN_DYN), lim = Math.max(I.PSI_KICK_MAX, Math.abs(aux.psiV));
+    aux.psiV = clamp(Math.asin(clamp((racer.speed * Math.sin(aux.psiV) + vx) / v, -1, 1)), -lim, lim);
+    // the fishtail: the nose swings toward the obstacle and rings out (visible only: carPhysics adds it to yawSlip)
+    aux.spinVel -= side * I.YAW_KICK * k.shove * (I.YAW_SQUARE + (1 - I.YAW_SQUARE) * (1 - square));
+  }
+  aux.suspVel -= I.SUSP_KICK * (I.SUSP_CLIP + (1 - I.SUSP_CLIP) * square);
+  if (k.hop > 0 && grounded && square >= I.HOP_SQUARE_MIN) {
+    // up and over: an ordinary hop without the crest's lift, so the landing is the crest hop's (no boost, no penalty)
+    racer.isAirborne = true; racer.y = 0.001; racer.vy = I.HOP_VY * k.hop * square; racer.pitch = 0;
+    aux.hop = true; aux.hopTime = C.HOP_LIFT_TIME + 1; aux.hopArmed = false; aux.pitchVel = 0; aux.fallCause = '';
+  }
+}
+
+/** One step of the fishtail's spring. Leaves both fields at exactly 0 when nothing ever kicked them. */
+export function stepSpin(aux, dt) {
+  if (aux.spinVis === 0 && aux.spinVel === 0) return 0;
+  aux.spinVel += (-I.YAW_OMEGA * I.YAW_OMEGA * aux.spinVis - 2 * I.YAW_ZETA * I.YAW_OMEGA * aux.spinVel) * dt;
+  aux.spinVis = clamp(aux.spinVis + aux.spinVel * dt, -I.YAW_MAX, I.YAW_MAX);
+  if (Math.abs(aux.spinVis) < I.YAW_REST && Math.abs(aux.spinVel) < I.YAW_REST) { aux.spinVis = 0; aux.spinVel = 0; }
+  return aux.spinVis;
+}
