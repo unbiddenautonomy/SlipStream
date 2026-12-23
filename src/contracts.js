@@ -1131,6 +1131,8 @@ export function createRaceEvent(type, racerId, time, value = 0, detail = '', oth
  * @property {{hemi: Object, sun: Object}} [lights]  The scene's HemisphereLight and DirectionalLight. Restyle them;
  *                                never add or remove a light.
  * @property {{group: Object, deck: Object, trim: Object}} [road]  The road's group and its two lit materials.
+ * @property {boolean} [jet]     True in a jet race: a theme with land (src/render/terrain.js) keeps it, and what stands
+ *                                on it, out of the flight corridor.
  */
 
 /** Debug palettes per theme, used until Stage 2 themes replace them. */
