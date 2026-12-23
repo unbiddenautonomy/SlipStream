@@ -2,9 +2,9 @@
 //
 //   carsCheck({ limits, metric }) -> { summary, metrics, lines }
 //
-// Every part and all 81 builds as geometry, at both detail levels, in Node: part faults, the envelope, tyres and
+// Every code-drawn part and every build of the catalog as geometry, at both detail levels, in Node: part faults, the envelope, tyres and
 // fenders against the body over the steering and suspension range, ground clearance, the reactors' zone, triangle and
-// mesh counts, a kit that builds nothing twice; then the wind tunnel's streamlines of all 81 builds. The measuring code
+// mesh counts, a kit that builds nothing twice; then the wind tunnel's streamlines of every build. The measuring code
 // is the reference's run-cars.mjs and the all-builds loop of run-lab.mjs, ported.
 import { Vector3, Matrix4 } from 'three';
 import { createVehicleSpec } from '../../src/contracts.js';
@@ -156,7 +156,7 @@ function measureLevel(level, lines) {
   };
 }
 
-/** The wind tunnel over all 81 builds (high kit): finite points, none inside the body, the least clearance ratio. */
+/** The wind tunnel over every build (high kit): finite points, none inside the body, the least clearance ratio. */
 function measureFlow() {
   const kit = createCarKit({ quality: 'high' }), base = createVehicleSpec();
   const inv = new Matrix4(), m = new Matrix4(), v = new Vector3();
@@ -196,7 +196,7 @@ export function carsCheck({ limits: R, metric }) {
   const both = (f) => `${f(lv.high)}, ${f(lv.low)}`;
   const all = (pred) => pred(lv.high) && pred(lv.low);
   metrics.push(
-    metric('builds assembled (high, low)', both((x) => x.assembled), all((x) => x.assembled === R.builds), R.builds, 'hard', '81'),
+    metric('builds assembled (high, low)', both((x) => x.assembled), all((x) => x.assembled === R.builds), R.builds, 'hard', String(R.builds)),
     metric('part faults: non-finite, normals, indices, inside-out triangles (high, low)', both((x) => x.faults), all((x) => x.faults === 0), 0, 'hard', '0'),
     metric('  not faults: rim triangles shaded across their face, zero-area triangles (high, low)', both((x) => `${x.tot.shading}/${x.tot.degenerate}`), true, '', 'report', '108/4800, 60/864'),
     metric('inside-out parts (high, low)', both((x) => x.volumeFaults), all((x) => x.volumeFaults === 0), 0, 'hard', '0'),
@@ -208,17 +208,17 @@ export function carsCheck({ limits: R, metric }) {
     metric('  farthest reactor reach past its zone (m, high, low)', both((x) => x.reactor.toExponential(1)), true, '', 'report', '0.0000'),
     metric('triangles of the heaviest build (high, low)', both((x) => x.maxTris), lv.high.maxTris <= R.trisHigh && lv.low.maxTris <= R.trisLow, `${R.trisHigh}, ${R.trisLow}`, 'soft', '39108, 16674'),
     metric('meshes of the build with the most (high, low)', both((x) => x.maxMesh), all((x) => x.maxMesh <= R.meshes), R.meshes, 'soft', '23'),
-    metric('kit triangles after all 81 builds (high, low)', both((x) => x.kitTris), lv.high.kitTris <= R.kitTrisHigh && lv.low.kitTris <= R.kitTrisLow, `${R.kitTrisHigh}, ${R.kitTrisLow}`, 'soft', '212020, 87316'),
-    metric('kit geometries after a second pass of all 81 builds (high, low)', both((x) => `${x.geometries} -> ${x.geometriesAgain}`), all((x) => x.geometries === x.geometriesAgain), 'equal', 'hard', '127'),
+    metric('kit triangles after all builds (high, low)', both((x) => x.kitTris), lv.high.kitTris <= R.kitTrisHigh && lv.low.kitTris <= R.kitTrisLow, `${R.kitTrisHigh}, ${R.kitTrisLow}`, 'soft', '212020, 87316'),
+    metric('kit geometries after a second pass of all builds (high, low)', both((x) => `${x.geometries} -> ${x.geometriesAgain}`), all((x) => x.geometries === x.geometriesAgain), 'equal', 'hard', '127'),
   );
   const flow = measureFlow();
   metrics.push(
-    metric('streamlines of all 81 builds: non-finite values', flow.nonFinite, flow.nonFinite === 0, 0, 'hard', '0'),
-    metric('streamlines of all 81 builds: points inside the body', flow.inside, flow.inside === 0, 0, 'hard', '0'),
+    metric('streamlines of all builds: non-finite values', flow.nonFinite, flow.nonFinite === 0, 0, 'hard', '0'),
+    metric('streamlines of all builds: points inside the body', flow.inside, flow.inside === 0, 0, 'hard', '0'),
     metric('least ratio of a streamline radius to the body', flow.least.toFixed(4), flow.least >= R.flowRatioMin, `>= ${R.flowRatioMin}`, 'hard', '1.0150'),
   );
   if (flow.inside || flow.nonFinite) lines.push(`streamlines: least ratio on ${flow.worst}`);
-  const summary = `81 builds at two detail levels: ${lv.high.faults + lv.low.faults} part faults, ${lv.high.envFaults + lv.low.envFaults} outside the envelope, `
+  const summary = `${R.builds} builds at two detail levels: ${lv.high.faults + lv.low.faults} part faults, ${lv.high.envFaults + lv.low.envFaults} outside the envelope, `
     + `worst reach ${Math.max(lv.high.worstClip, lv.low.worstClip).toFixed(4)} m, kit ${lv.high.geometries} geometries; streamlines ${flow.inside} inside, least ratio ${flow.least.toFixed(4)}`;
   return { summary, metrics, lines };
 }

@@ -9,7 +9,7 @@
 //   unlocks       UNLOCKS: prices of parts, liveries, glows and Jet-Extreme tiers; the Sandbox switch unlocks all
 //   state         migrateProgression(raw): any stored value -> a valid state of the current schema. Never throws.
 import { STORAGE_KEYS, DIFFICULTY_TIERS, createProgressionHooks } from '../contracts.js';
-import { PART_IDS } from '../garage/carParts.js';
+import { PART_IDS, RETIRED_PART_IDS } from '../garage/carParts.js';
 import { LIVERY_IDS, GLOW_IDS, STARTER } from '../garage/loadouts.js';
 
 // ------------------------------------------------------------------------------------------------ medals
@@ -113,7 +113,7 @@ export function raceAward(s) {
 // ------------------------------------------------------------------------------------------------ unlocks
 export const UNLOCK_KINDS = Object.freeze(['part', 'livery', 'glow', 'jetTier']);
 export const JET_TIER_IDS = Object.freeze(DIFFICULTY_TIERS.map((_, k) => 'jet-tier-' + k));
-const PRICE = { part: 2500, livery: 1500, glow: 1000, jetTier: [0, 8000, 16000, 26000] };      // re-set with the medal ladder (hardening pass): 85,500 in all
+const PRICE = { part: 2500, livery: 1500, glow: 1000, jetTier: [0, 8000, 16000, 26000] };      // re-set with the medal ladder (hardening pass); 75,500 in all with the four priced parts of today's catalog
 /** Everything that has a price: { kind, id, price }. The starter build and the Novice jet tier are free and never listed. */
 export const UNLOCKS = Object.freeze([
   ...PART_IDS.filter((id) => !STARTER.part.includes(id)).map((id) => ({ kind: 'part', id, price: PRICE.part })),
@@ -183,6 +183,8 @@ export function migrateProgression(raw) {
     out.credits = int(s.credits, 0, PAY.CREDITS_MAX, 0); out.earned = int(s.earned, 0, Number.MAX_SAFE_INTEGER, out.credits);
     out.sandbox = s.sandbox === true;
     if (plain(s.owned)) for (const kind of UNLOCK_KINDS) if (Array.isArray(s.owned[kind])) out.owned[kind] = [...new Set(s.owned[kind].filter((id) => UNLOCK_AT.has(kind + ':' + id)))];
+    // a part bought when the catalog still had it is paid back: once, because the save written next no longer lists it
+    if (plain(s.owned) && Array.isArray(s.owned.part)) out.credits = Math.min(PAY.CREDITS_MAX, out.credits + PRICE.part * new Set(s.owned.part.filter((id) => RETIRED_PART_IDS.includes(id))).size);
     if (plain(s.medals)) for (const [k, m] of Object.entries(s.medals).slice(0, 4000)) if (typeof k === 'string' && k.length <= 96 && Number.isInteger(m) && m >= 0 && m < MEDAL_IDS.length) out.medals[k] = m;
     if (plain(s.cups)) for (const [k, c] of Object.entries(s.cups).slice(0, 64)) if (plain(c) && Number.isInteger(c.best) && c.best >= 1 && c.best <= 8) out.cups[k] = { best: c.best, mode: c.mode === 'combat' ? 'combat' : 'speed', vehicle: c.vehicle === 'jet' ? 'jet' : 'car' };
     if (plain(s.cupRun)) out.cupRun = s.cupRun;      // checked by cups.js (sanitizeCupRun) before it is used

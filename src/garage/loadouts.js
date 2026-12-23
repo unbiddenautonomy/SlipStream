@@ -166,7 +166,7 @@ export const RIVAL_SALT = 0x4c4f4144;      // 'LOAD'
 export const RIVAL_LOOK_SALT = 0x4c4f4f4b; // 'LOOK'
 /**
  * The builds of the rivals of one race: `count` loadouts, index = racer id - 1. Deterministic in (seed, raceSeed).
- *   - Parts: each slot deals its parts from shuffled bags, so on a grid of seven every part appears two or three times.
+ *   - Parts: each slot deals its parts from shuffled bags, so on a grid of seven every part of a slot of two appears three or four times.
  *     A build that equals the player's or another rival's is repaired by swapping one of its parts with another rival's,
  *     which keeps those counts.
  *   - Paint: the rivals' liveries (RIVAL_LIVERY_IDS) the player is not wearing, shuffled, one each, so no two cars of a grid of eight share a colour.
@@ -182,7 +182,7 @@ export const RIVAL_LOOK_SALT = 0x4c4f4f4b; // 'LOOK'
 export const rivalBasis = (playerLoadout, daily) => (daily ? DAILY_BASIS : playerLoadout);
 /** Fixed for good: changing it would change every daily's grid. (It is the starter build of the game's first release.) */
 export const DAILY_BASIS = Object.freeze({ parts: DEFAULT_PARTS, liveryId: 'arctic_silver', glowId: 'ice' });
-/** The paints rivals wear. The modelled cars' own paints are the player's alone; leaving them out also keeps every grid drawn before they existed. */
+/** The paints rivals wear. The modelled cars' own paints are the player's alone, so the player's white or green car is never mistaken for a rival's. */
 export const RIVAL_LIVERY_IDS = Object.freeze(LIVERY_IDS.filter((id) => id !== 'ceramic_white' && id !== 'emerald_green'));
 
 export function rivalLoadouts({ seed, raceSeed = 0, count = 7, player = DAILY_BASIS, allow = () => true }) {

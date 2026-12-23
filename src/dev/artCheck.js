@@ -281,15 +281,15 @@ export async function runArtCheck({ pipeline, scene, camera, themes, loadTrackBy
     const memB = snap();
     if (!memA.every((x, i) => x === memB[i])) gFails.push(`memory: geometries ${memA[0]} -> ${memB[0]}, textures ${memA[1]} -> ${memB[1]}, programs ${memA[2]} -> ${memB[2]} over two builds of the view`);
     // a locked card and the overlay's keys, on an overlay of its own
-    const calls = { locked: 0, test: 0, back: 0, equip: 0 };
+    const calls = { locked: 0, test: 0, back: 0, equip: 0 }, LOCKED = partsOf('chassis').find((id) => id !== fitted.parts.chassis);
     const panel = createGarageUi({
-      parent: document.body, loadout: fitted, isUnlocked: (kind, id) => id !== 'titan_rig',
-      onEquip: () => { calls.equip++; }, onAction: (name, id) => { if (name === 'locked' && id === 'titan_rig') calls.locked++; else if (name in calls) calls[name]++; },
+      parent: document.body, loadout: fitted, isUnlocked: (kind, id) => id !== LOCKED,
+      onEquip: () => { calls.equip++; }, onAction: (name, id) => { if (name === 'locked' && id === LOCKED) calls.locked++; else if (name in calls) calls[name]++; },
     });
     panel.setTab('chassis');
-    const titan = panel.root.querySelector('.g-card[data-id="titan_rig"]');
-    if (!titan || titan.getAttribute('aria-disabled') !== 'true' || !/Locked/.test(titan.textContent)) gFails.push('locked: the Titan card is not marked locked');
-    if (titan) titan.click();
+    const lockedCard = panel.root.querySelector(`.g-card[data-id="${LOCKED}"]`);
+    if (!lockedCard || lockedCard.getAttribute('aria-disabled') !== 'true' || !/Locked/.test(lockedCard.textContent)) gFails.push('locked: the card of the locked chassis is not marked locked');
+    if (lockedCard) lockedCard.click();
     if (calls.locked !== 1 || calls.equip !== 0) gFails.push(`locked: click gave ${calls.locked} locked actions and ${calls.equip} fits (want 1 and 0)`);
     const cardsOf = () => [...panel.root.querySelectorAll('.g-list .g-card')];
     const first = cardsOf()[0];

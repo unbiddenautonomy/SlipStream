@@ -160,7 +160,7 @@ test('a lap longer than 180 s is not recorded', () => {
 
 // ------------------------------------------------------------------------------------------------ contract set 4
 test('the ghost carries the build of its lap: config.loadouts[0] goes into the record and comes back as race.ghost.loadout', () => {
-  const mine = { parts: { chassis: 'dart_mk1' }, liveryId: 'racing_red', glowId: 'ember' };
+  const mine = { parts: { chassis: 'basilisk_xp' }, liveryId: 'racing_red', glowId: 'ember' };
   const race = stubRace({ laps: 1, loadouts: [mine] }, {}, 50);
   let lap = null;
   while (!race.results && race.time < 300) { race.step(null); race.drainEvents((e) => { if (e.type === 'lap' && e.racerId === 0) lap = race.ghost.lastLap; }); }

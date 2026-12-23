@@ -14,7 +14,7 @@ import { CHASSIS, WHEELS, REACTORS, WINGS, fender, wishbones, chassisMounts, ENV
 import { CAR_MOUNTS, KIT_NONE } from '../contracts.js';
 import { createCarMaterial, createGhostMaterial, paneMaterial, setLivery, setLamps, CAR_GLOW } from './carMaterial.js';
 import { mirrorX } from './carGeo.js';
-import { DEFAULT_PARTS, KITS, sanitizeKit, kitOfPieces } from './carParts.js';
+import { DEFAULT_PARTS, KITS, GENERATED_KIT, sanitizeKit, kitOfPieces } from './carParts.js';
 import { adoptedChassis, adoptedPart, mirrorIndexed } from './partStandard.js';
 import { glowColor, RENDER_ORDER } from '../render/glow.js';
 
@@ -46,8 +46,8 @@ export function createCarKit({ quality = 'high' } = {}) {
   const memo = (key, make) => { let v = cache.get(key); if (v === undefined) { v = make(); cache.set(key, v); } return v; };
   const keep = (g) => { if (g) owned.push(g); return g; };
   const id = (table, x, slot) => (table[x] ? x : DEFAULT_PARTS[slot]);
-  /** A wheel, reactor or wing as asked for: the id the table knows, the model file adopted under it (none behind GEN) and the cache key. */
-  const pick = (table, x, slot) => { const gen = typeof x === 'string' && x.endsWith(GEN), pid = id(table, gen ? x.slice(0, -GEN.length) : x, slot), file = gen ? null : adoptedPart(slot, pid); return { pid, file, key: pid + (file ? (file.far ? '+far' : '') : GEN) }; };
+  /** A wheel, reactor or wing as asked for: the model file adopted under its id (none behind GEN), else the id the table of generated shapes knows (a part that exists only as a file stands in as the default part), and the cache key. */
+  const pick = (table, x, slot) => { const gen = typeof x === 'string' && x.endsWith(GEN), raw = gen ? x.slice(0, -GEN.length) : x, file = gen ? null : adoptedPart(slot, raw), pid = file ? raw : id(table, raw, slot); return { pid, file, key: pid + (file ? (file.far ? '+far' : '') : GEN) }; };
   const pool = { lit: [], ghost: [], flame: [] }; let gone = false;
   // the exhaust plume: an outer cone and a short inner core (both open, unit radius at the nozzle, unit length along +Z)
   const cone = (r0, r1, len) => new CylinderGeometry(r1, r0, len, 20, 6, true).rotateX(Math.PI / 2).translate(0, 0, len / 2);
@@ -73,7 +73,7 @@ export function createCarKit({ quality = 'high' } = {}) {
       const c = CHASSIS[cid](q), pieces = { body: fuse(c.list) }; for (const k of Object.keys(c.kit)) pieces[k] = fuse(c.kit[k]);
       const mounts = chassisMounts(c.hard, c.fender), seats = Object.fromEntries(Object.keys(mounts).map((m) => [m, seatOf(m)]));
       loose.push(...Object.values(pieces));
-      return { id: cid, key: cid + GEN, file: null, fender: c.fender, mounts, seats, front: true, kits: KITS, hard: c.hard, pieces, panes: [], far: null };
+      return { id: cid, key: cid + GEN, file: null, fender: c.fender, mounts, seats, front: true, kits: KITS[cid] ? KITS : { [cid]: GENERATED_KIT }, hard: c.hard, pieces, panes: [], far: null };
     });
   };
   /**
@@ -104,7 +104,7 @@ export function createCarKit({ quality = 'high' } = {}) {
       const k = Math.min(1, seat.width / f.width, seat.length / f.length, room(ctx.top, f.box.max[1]), room(ctx.tailRoom, f.box.max[2]), room(ENV.halfWidth, Math.max(f.box.max[0], -f.box.min[0])));
       let front = null, nodes = f.flap ? [{ kind: 'flap', side: 0, pos: f.flap.pos, geo: f.flap.geo, farGeo: f.far && f.far.flap ? f.far.flap.geo : null, rest: 0 }] : [];
       if (ch.front) {
-        const w = WINGS[p.pid](q, ctx); for (const g of [...w.rear, ...w.nodes.filter((n) => n.kind === 'flap').flatMap((n) => n.list)]) g.dispose();
+        const w = WINGS[id(WINGS, p.pid, 'wing')](q, ctx); for (const g of [...w.rear, ...w.nodes.filter((n) => n.kind === 'flap').flatMap((n) => n.list)]) g.dispose();      // a wing that exists only as a file borrows the default wing's front
         front = keep(fuse(w.front)); nodes = [...nodes, ...w.nodes.filter((n) => n.kind !== 'flap').map(node)];
       }
       return { rear: f.rear, farRear: f.far ? f.far.rear : null, front, k, nodes };

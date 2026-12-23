@@ -1,4 +1,7 @@
-// The twelve parts as geometry (three chassis, three wheel sets, three reactors, three aero kits).
+// The twelve code-drawn parts as geometry (three chassis, three wheel sets, three reactors, three aero kits).
+// The game's catalog (carParts.js) is the modelled cars today. Of the shapes here it draws the Interceptor body, the
+// hybrid wheels, the capacitor bank and the canard kit, as the stand-in of a part whose file has not loaded; the other
+// eight are retired from the catalog and are built only by tests and the `cars` check.
 // Pure three.js geometry, no DOM. Every builder returns surface-tagged geometries (carMaterial.tag) in metres.
 //
 // Car space (the ShipModel convention): origin 0.35 m above the road for a car at rest, +X right, +Y up, -Z nose.

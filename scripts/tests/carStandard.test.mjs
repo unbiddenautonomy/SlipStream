@@ -6,7 +6,7 @@ import { Group, Object3D, Mesh, BoxGeometry, CylinderGeometry, MeshStandardMater
 import { CAR_MOUNTS, CAR_MOUNT_IDS, CAR_LOOK_SLOTS, CAR_KIT_SLOTS, CAR_MATERIALS, CAR_PART_NODES, CAR_FOOTPRINT, carMaterialRole } from '../../src/contracts.js';
 import { createCarKit, buildCarModel } from '../../src/garage/carAssembler.js';
 import { MATERIAL_SURFACE, SURF, createCarMaterial, setLivery } from '../../src/garage/carMaterial.js';
-import { DEFAULT_PARTS, KITS, KIT_LABEL, allBuilds, kitOptions, sanitizeKit } from '../../src/garage/carParts.js';
+import { DEFAULT_PARTS, KITS, GENERATED_KIT, KIT_LABEL, allBuilds, kitOptions, sanitizeKit } from '../../src/garage/carParts.js';
 import { DEFAULT_LOADOUT, DEFAULT_LOOK, LIVERIES, GLOWS, LOOKS, LOOK_LABEL, liveryOf, glowOf, paintOf, trailOf, sanitizeLook, sanitizeLoadout, sameLoadout, rivalLoadouts } from '../../src/garage/loadouts.js';
 import { readChassis, adoptChassis, adoptChassisFar, adoptedChassis, dropChassis, readPart, adoptPart, adoptPartFar, adoptedPart, dropPart, partKind } from '../../src/garage/partStandard.js';
 import { CHASSIS_FILES, CHASSIS_FAR_FILES, PART_FILES, PART_FAR_FILES, carFiles } from '../../src/garage/carFiles.js';
@@ -41,7 +41,7 @@ test('looks: each one reaches the material, and a recycled material keeps nothin
 test('looks and kit in a loadout: anything unknown falls back alone, and they count when builds are compared', () => {
   const l = sanitizeLoadout({ look: { finish: 'matte', rims: 'toString', tint: 7 }, kit: { diffuser: 'none', cover: 'none', nope: 'x' } });
   assert.deepEqual(l.look, { ...DEFAULT_LOOK, finish: 'matte' }); assert.deepEqual(l.kit, { ...DEFAULT_LOADOUT.kit, diffuser: 'none' }, 'the engine cover closes a hole: it cannot come off');
-  assert.deepEqual(sanitizeLoadout({ parts: { chassis: 'titan_rig' }, kit: { diffuser: 'none', scoop: 'none' } }).kit, { diffuser: 'none' }, 'a slot the chassis does not have is dropped');
+  assert.deepEqual(sanitizeKit({ diffuser: 'none', scoop: 'none' }, 'titan_rig', { titan_rig: GENERATED_KIT }), { diffuser: 'none' }, 'a slot the chassis does not have is dropped (a code-drawn body has the diffuser alone)');
   assert.deepEqual(sanitizeLoadout({ liveryId: 'graphite' }).look, { ...DEFAULT_LOOK }, 'a build from before the looks keeps the look it had');
   assert.deepEqual(sanitizeLoadout(null).look, { ...DEFAULT_LOADOUT.look }); assert.equal(DEFAULT_LOADOUT.look.finish, 'gloss');
   assert.deepEqual(sanitizeLook(null), { ...DEFAULT_LOOK });
@@ -316,19 +316,19 @@ test('the white car with its own wheels, reactor and wing: full for the player, 
   for (const m of [full, far, farLow, ghost, gen, bare]) m.dispose(); kit.dispose(); low.dispose(); dropWhiteCar();
 });
 
-test('the green prototype: the Dart Mk1 from its file with its own wheel, reactor and wing, and every part swaps with the white car\'s', async () => {
+test('the green prototype: the Basilisk XP from its file with its own wheel, reactor and wing, and every part swaps with the white car\'s', async () => {
   for (const f of carFiles()) {
     if (f.slot === 'chassis') { assert.ok(adoptChassis(f.id, await shipped(f.file)).chassis, f.file); if (f.far) assert.deepEqual(adoptChassisFar(f.id, await shipped(f.far)).issues.errors, [], f.far); }
     else { assert.ok(adoptPart(f.slot, f.id, await shipped(f.file)).part, f.file); if (f.far) assert.deepEqual(adoptPartFar(f.slot, f.id, await shipped(f.far)).issues.errors, [], f.far); }
   }
-  const G = { chassis: 'dart_mk1', wheels: 'drift_slicks', reactor: 'overdrive_turbine', wing: 'tri_wing_downforce' }, W = DEFAULT_PARTS;
+  const G = { chassis: 'basilisk_xp', wheels: 'vortex_blades', reactor: 'hex_drive', wing: 'swan_neck_wing' }, W = DEFAULT_PARTS;
   for (const slot of Object.keys(G)) assert.ok(slot === 'chassis' ? CHASSIS_FILES[G[slot]] : PART_FILES[slot][G[slot]], `${slot} ${G[slot]} has a file`);
-  assert.deepEqual(KITS.dart_mk1, KITS.interceptor_v8); assert.equal(LIVERIES.emerald_green.primary, 0x0f6b40); assert.ok(!rivalLoadouts({ seed: 7, count: 7 }).some((l) => l.liveryId === 'emerald_green' || l.liveryId === 'ceramic_white'));
+  assert.deepEqual(KITS.basilisk_xp, KITS.interceptor_v8); assert.equal(LIVERIES.emerald_green.primary, 0x0f6b40); assert.ok(!rivalLoadouts({ seed: 7, count: 7 }).some((l) => l.liveryId === 'emerald_green' || l.liveryId === 'ceramic_white'));
   const kit = createCarKit({ quality: 'high' }), req = (parts, more) => ({ parts, livery: paintOf({ ...DEFAULT_LOADOUT, liveryId: 'emerald_green' }), glow: 0x9fe8ff, ...more });
   const full = buildCarModel(kit, req(G)), far = buildCarModel(kit, req(G, { detail: 'far', role: 'rival' })), gen = buildCarModel(kit, req(G, { partFiles: false })), bare = buildCarModel(kit, req(G, { pieces: { splitter: 'none', skirts: 'none', diffuser: 'none', scoop: 'none' } }));
   assert.ok(full.info.triangles > 250000 && full.info.triangles < 290000, `${full.info.triangles} triangles in full`); assert.ok(far.info.triangles < 75000, `${far.info.triangles} in the copy`); assert.ok(gen.info.triangles < 42000);
   assert.ok(full.info.triangles - bare.info.triangles > 13000, 'its four kit pieces come off'); assert.equal(full.corners[0].arm, null, 'a closed body'); assert.ok(full.info.meshes <= 12);
-  const c = adoptedChassis('dart_mk1');
+  const c = adoptedChassis('basilisk_xp');
   for (const m of [full, far]) {
     m.wheels.forEach((w, i) => { const seat = c.seats[i < 2 ? 'wheel_fr' : 'wheel_rr'], k = m.corners[i]; near(k.R, seat.radius, 1e-9); near(k.W, seat.width, 1e-9); near(w.position.y - k.R, CAR_FOOTPRINT.road, 1e-6); near(w.position.z, c.mounts[i < 2 ? 'wheel_fr' : 'wheel_rr'][2], 1e-9); });
     assert.equal(m.flames.length, 2);

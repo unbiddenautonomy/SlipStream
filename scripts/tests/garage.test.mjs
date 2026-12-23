@@ -18,20 +18,23 @@ import {
 const base = createVehicleSpec();
 const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg ?? ''} ${a} (expected ${b})`);
 const keyOf = (parts) => SLOTS.map((s) => parts[s]).join('|');
-const FAST = { chassis: 'dart_mk1', wheels: 'mag_claws', reactor: 'overdrive_turbine', wing: 'low_drag_fin' };
+const FAST = { chassis: 'basilisk_xp', wheels: 'vortex_blades', reactor: 'hex_drive', wing: 'swan_neck_wing' };      // the green prototype with its own parts
 
 // ------------------------------------------------------------------------------------------------ carParts.js
-test('the catalog: four slots of three parts, 81 builds in a fixed order, frozen', () => {
+test('the catalog: four slots of two parts (the two modelled cars and their own), 16 builds in a fixed order, frozen', () => {
   assert.deepEqual(SLOTS, ['chassis', 'wheels', 'reactor', 'wing']);
-  assert.equal(PART_IDS.length, 12);
-  for (const slot of SLOTS) assert.equal(partsOf(slot).length, 3, slot);
-  assert.deepEqual(partsOf('wing'), ['low_drag_fin', 'tri_wing_downforce', 'active_canards']);
+  assert.equal(PART_IDS.length, 8);
+  for (const slot of SLOTS) assert.equal(partsOf(slot).length, 2, slot);
+  assert.deepEqual(partsOf('wing'), ['active_canards', 'swan_neck_wing']);
+  for (const slot of SLOTS) assert.equal(partsOf(slot)[0], DEFAULT_PARTS[slot], `${slot}: the white car's part first`);
+  for (const id of ['dart_mk1', 'titan_rig', 'drift_slicks', 'mag_claws', 'overdrive_turbine', 'slipstream_siphon', 'low_drag_fin', 'tri_wing_downforce']) assert.ok(!Object.hasOwn(PARTS, id), `${id} is retired`);
+  assert.deepEqual(PART_IDS.map((id) => PARTS[id].name), ['Vesper GT', 'Basilisk XP', 'Halo Spokes', 'Vortex Blades', 'Gemini Core', 'Hex Drive', 'Active Wing', 'Swan-Neck Wing']);
   for (const slot of SLOTS) assert.equal(PARTS[DEFAULT_PARTS[slot]].slot, slot);
   const builds = allBuilds();
-  assert.equal(builds.length, 81);
-  assert.equal(new Set(builds.map(keyOf)).size, 81);
-  assert.equal(keyOf(builds[0]), 'dart_mk1|drift_slicks|overdrive_turbine|low_drag_fin');
-  assert.equal(keyOf(builds[80]), 'titan_rig|hybrid_tread|slipstream_siphon|active_canards');
+  assert.equal(builds.length, 16);
+  assert.equal(new Set(builds.map(keyOf)).size, 16);
+  assert.equal(keyOf(builds[0]), keyOf(DEFAULT_PARTS));
+  assert.equal(keyOf(builds[15]), keyOf(FAST));
   assert.ok(Object.isFrozen(PARTS) && Object.isFrozen(SLOTS) && Object.isFrozen(DEFAULT_PARTS));
   assert.deepEqual(Object.keys(AERO_BALANCE), partsOf('wing'));
   const fields = new Set([...Object.keys(VEHICLE_SPEC_RANGES), ...Object.keys(VEHICLE_SPEC_OPTIONAL_RANGES)]);
@@ -40,10 +43,10 @@ test('the catalog: four slots of three parts, 81 builds in a fixed order, frozen
 
 test('resolveSpec: factors of all slots multiply, set values win, the result is clamped, the base is never written', () => {
   const s = resolveSpec(FAST, base);
-  near(s.topSpeed, 100 * 1.015 * 1.025, 1e-9, 'top speed');
+  near(s.topSpeed, 100 * 1.015 * 0.97, 1e-9, 'top speed');
   near(s.lateralGrip, 1.03 * 1.16, 1e-12, 'lateral grip');
   assert.equal(s.surfaceGripFactor, 0.30);
-  near(s.mass, 984, 1e-9); near(s.capacitorMax, 80, 1e-9); near(s.magDownforce, 22.56, 1e-9); near(s.bankedGrip, 1.28, 1e-12);
+  near(s.mass, 984, 1e-9); near(s.capacitorMax, 80, 1e-9); near(s.magDownforce, 27.36, 1e-9); near(s.bankedGrip, 1.28, 1e-12);
   assert.equal(s.type, 'car');
   assert.notEqual(s, base);
   assert.deepEqual(base, createVehicleSpec(), 'the base is untouched');
@@ -51,14 +54,14 @@ test('resolveSpec: factors of all slots multiply, set values win, the result is 
   // the contract's stock loadout, unknown ids and a part in the wrong slot contribute nothing
   assert.deepEqual(resolveSpec({}, base), base);
   assert.deepEqual(resolveSpec(createPartLoadoutHooks().getDefaultLoadout().parts, base), base);
-  assert.deepEqual(resolveSpec({ chassis: 'mag_claws', wheels: 'nope', reactor: 'constructor', wing: '__proto__' }, base), base);
+  assert.deepEqual(resolveSpec({ chassis: 'vortex_blades', wheels: 'nope', reactor: 'constructor', wing: '__proto__' }, base), base);
   // a factor that would leave the range stops at the limit
   const wild = { big: { slot: 'chassis', mul: { topSpeed: 5, mass: 0.01 } } };
   const w = resolveSpec({ chassis: 'big' }, base, wild);
   assert.equal(w.topSpeed, VEHICLE_SPEC_RANGES.topSpeed[1]); assert.equal(w.mass, VEHICLE_SPEC_RANGES.mass[0]);
 });
 
-test('all 81 builds resolve to valid specs strictly inside every range; the default build is the reference', () => {
+test('all 16 builds resolve to valid specs strictly inside every range; the default build is the reference', () => {
   const R = { ...VEHICLE_SPEC_RANGES, ...VEHICLE_SPEC_OPTIONAL_RANGES };
   let top = 0;
   for (const parts of allBuilds()) {
@@ -67,16 +70,18 @@ test('all 81 builds resolve to valid specs strictly inside every range; the defa
     for (const k of Object.keys(R)) assert.ok(s[k] > R[k][0] && s[k] < R[k][1], `${keyOf(parts)}: ${k} = ${s[k]}`);
     top = Math.max(top, s.topSpeed);
   }
-  near(top, 104.0375, 1e-9, 'fastest top speed');
+  near(top, 101.5, 1e-9, 'fastest top speed: the Hex Drive without the Swan-Neck Wing');
   const d = resolveSpec(DEFAULT_PARTS, base);
   near(d.topSpeed, 100.5, 1e-9); near(d.lateralGrip, 1.01, 1e-12); near(d.passiveRecharge, 3.375, 1e-12); near(d.airPitchAuthority, 1.96, 1e-12);
 });
 
 // ------------------------------------------------------------------------------------------------ loadouts.js
-test('fastestTopSpeed: the turbine with the low-drag fin, 104.0375 m/s on the default car', () => {
+test('fastestTopSpeed: the design speed stays the 104.0375 m/s the tracks were laid out for; a faster build raises it', () => {
   near(fastestTopSpeed(base), 104.0375, 1e-9);
+  assert.equal(fastestTopSpeed(base), 100 * 1.015 * 1.025, 'to the bit what the first catalog gave: the rows of every track depend on it');
   near(fastestTopSpeed(createVehicleSpec({ topSpeed: 80 })), 0.8 * 104.0375, 1e-9);
-  assert.equal(fastestTopSpeed(base), resolveSpec(FAST, base).topSpeed);
+  const table = { ...PARTS, rocket: { slot: 'reactor', mul: { topSpeed: 1.2 } } };
+  near(fastestTopSpeed(base, table), 120, 1e-9, 'another table has no floor: its own fastest build');
 });
 
 test('liveries and glow palettes: ten two-tone paints, six palettes', () => {
@@ -93,14 +98,14 @@ const full = (l) => ({ look: { ...DEFAULT_LOOK }, kit: sanitizeKit(null, l.parts
 
 test('sanitizeLoadout: a valid loadout from anything, locked items fall back to the starter set', () => {
   for (const raw of [undefined, null, 7, 'x', [], {}, { parts: null }, createPartLoadoutHooks().getDefaultLoadout()]) assert.deepEqual(sanitizeLoadout(raw), { ...DEFAULT_LOADOUT, parts: { ...DEFAULT_PARTS } });
-  assert.deepEqual(sanitizeLoadout({ parts: { chassis: 'mag_claws', wheels: '__proto__', reactor: 'toString', wing: 'nope' }, liveryId: 'constructor', glowId: 7 }), { ...DEFAULT_LOADOUT, parts: { ...DEFAULT_PARTS } });
+  assert.deepEqual(sanitizeLoadout({ parts: { chassis: 'vortex_blades', wheels: '__proto__', reactor: 'toString', wing: 'nope' }, liveryId: 'constructor', glowId: 7 }), { ...DEFAULT_LOADOUT, parts: { ...DEFAULT_PARTS } });
   const mine = { parts: { ...FAST }, liveryId: 'racing_red', glowId: 'ember' };
   const clean = sanitizeLoadout(mine);
   assert.deepEqual(clean, full(mine)); assert.notEqual(clean, mine); assert.notEqual(clean.parts, mine.parts);
   // everything locked: only the starter items survive, and those can never be locked
   assert.deepEqual(sanitizeLoadout(mine, () => false), full({ parts: { ...DEFAULT_PARTS }, liveryId: 'ceramic_white', glowId: 'ice' }));
   const seen = [];
-  const some = sanitizeLoadout(mine, (kind, id) => { seen.push(kind); return id !== 'overdrive_turbine' && id !== 'racing_red'; });
+  const some = sanitizeLoadout(mine, (kind, id) => { seen.push(kind); return id !== 'hex_drive' && id !== 'racing_red'; });
   assert.deepEqual(some, full({ parts: { ...FAST, reactor: 'capacitor_bank' }, liveryId: 'ceramic_white', glowId: 'ember' }));
   assert.deepEqual([...new Set(seen)].sort(), ['glow', 'livery', 'part']);
   assert.ok(sameLoadout(clean, mine)); assert.ok(!sameLoadout(some, mine));
@@ -113,41 +118,47 @@ test('the stored loadout: { v: 1, loadout } and back; another version or a damag
   assert.deepEqual(fromStored(JSON.parse(JSON.stringify(stored))), full(mine));
   assert.deepEqual(fromStored({ v: 1, loadout: mine }), full(mine), 'a build stored before the looks existed keeps its parts and paint');
   for (const bad of [null, undefined, {}, { v: 2, loadout: mine }, { v: 1 }, { v: 1, loadout: 'x' }]) assert.deepEqual(fromStored(bad), { ...DEFAULT_LOADOUT, parts: { ...DEFAULT_PARTS } });
+  // a build stored when the catalog had the code-drawn parts: a retired part gives way to the default of its slot, the rest stays
+  const old = { parts: { chassis: 'dart_mk1', wheels: 'hybrid_tread', reactor: 'slipstream_siphon', wing: 'swan_neck_wing' }, liveryId: 'cobalt_blue', glowId: 'lime' };
+  assert.deepEqual(fromStored({ v: 1, loadout: old }), full({ ...old, parts: { ...DEFAULT_PARTS, wing: 'swan_neck_wing' } }));
 });
 
 test('rivalLoadouts: seven distinct builds and paints, deterministic in seed and raceSeed', () => {
   const grid = rivalLoadouts({ seed: 0x51c0ffee, raceSeed: 3 });
   assert.deepEqual(grid.map((l) => `${keyOf(l.parts)} ${l.liveryId} ${l.glowId}`), [
-    'dart_mk1|mag_claws|overdrive_turbine|low_drag_fin midnight_violet ember',
-    'interceptor_v8|hybrid_tread|slipstream_siphon|tri_wing_downforce graphite violet',
-    'titan_rig|drift_slicks|capacitor_bank|active_canards british_green ion_blue',
-    'dart_mk1|mag_claws|slipstream_siphon|active_canards cobalt_blue amber',
-    'interceptor_v8|drift_slicks|overdrive_turbine|low_drag_fin sunset_orange lime',
-    'titan_rig|hybrid_tread|capacitor_bank|tri_wing_downforce racing_red ice',
-    'titan_rig|mag_claws|overdrive_turbine|active_canards pearl_white ember',
+    'interceptor_v8|vortex_blades|capacitor_bank|swan_neck_wing midnight_violet ember',
+    'basilisk_xp|hybrid_tread|hex_drive|active_canards graphite violet',
+    'basilisk_xp|vortex_blades|hex_drive|active_canards british_green ion_blue',
+    'interceptor_v8|hybrid_tread|capacitor_bank|swan_neck_wing cobalt_blue amber',
+    'interceptor_v8|vortex_blades|hex_drive|active_canards sunset_orange lime',
+    'basilisk_xp|hybrid_tread|capacitor_bank|swan_neck_wing racing_red ice',
+    'interceptor_v8|vortex_blades|hex_drive|swan_neck_wing pearl_white ember',
   ]);
   assert.deepEqual(rivalLoadouts({ seed: 0x51c0ffee, raceSeed: 3 }), grid);
   assert.notDeepEqual(rivalLoadouts({ seed: 0x51c0ffee, raceSeed: 4 }), grid);
   assert.notDeepEqual(rivalLoadouts({ seed: 0x51c0ffef, raceSeed: 3 }), grid);
   for (let n = 0; n < 200; n++) {
-    const player = { ...DEFAULT_LOADOUT, parts: allBuilds()[n % 81], liveryId: LIVERY_IDS[n % 8] };
+    const player = { ...DEFAULT_LOADOUT, parts: allBuilds()[n % 16], liveryId: LIVERY_IDS[n % 8] };
     const g = rivalLoadouts({ seed: 1000 + n, raceSeed: n % 5, player }), keys = g.map((l) => keyOf(l.parts));
     assert.equal(g.length, 7);
     assert.equal(new Set(keys).size, 7, `race ${n}: distinct builds`);
     assert.ok(!keys.includes(keyOf(player.parts)), `race ${n}: no copy of the player's build`);
     assert.equal(new Set([player.liveryId, ...g.map((l) => l.liveryId)]).size, 8, `race ${n}: eight paints`);
     for (const l of g) assert.deepEqual(sanitizeLoadout(l), l);
+    const count = {}; for (const l of g) for (const slot of SLOTS) count[l.parts[slot]] = (count[l.parts[slot]] || 0) + 1;
+    for (const id of PART_IDS) assert.ok(count[id] === 3 || count[id] === 4, `race ${n}: ${id} on ${count[id]} of seven cars`);
   }
 });
 
 test('rivalLoadouts: a shorter grid, and a restricted part pool still gives distinct builds', () => {
   const three = rivalLoadouts({ seed: 1, raceSeed: 1, count: 3 });
   assert.equal(three.length, 3);
-  for (const slot of SLOTS) assert.equal(new Set(three.map((l) => l.parts[slot])).size, 3, `${slot}: each part once on a grid of three`);
+  for (const slot of SLOTS) assert.equal(new Set(three.map((l) => l.parts[slot])).size, 2, `${slot}: both parts on a grid of three`);
+  assert.equal(new Set(three.map((l) => keyOf(l.parts))).size, 3);
   assert.deepEqual(rivalLoadouts({ seed: 1, raceSeed: 1, count: 0 }), []);
-  const onlyDart = rivalLoadouts({ seed: 9, raceSeed: 2, allow: (kind, id) => kind !== 'part' || PARTS[id].slot !== 'chassis' || id === 'dart_mk1' });
-  assert.ok(onlyDart.every((l) => l.parts.chassis === 'dart_mk1'));
-  assert.equal(new Set(onlyDart.map((l) => keyOf(l.parts))).size, 7);
+  const oneCar = rivalLoadouts({ seed: 9, raceSeed: 2, allow: (kind, id) => kind !== 'part' || PARTS[id].slot !== 'chassis' || id === 'basilisk_xp' });
+  assert.ok(oneCar.every((l) => l.parts.chassis === 'basilisk_xp'));
+  assert.equal(new Set(oneCar.map((l) => keyOf(l.parts))).size, 7, 'seven of the eight builds of one chassis');
 });
 
 // ------------------------------------------------------------------------------------------------ garageStats.js
@@ -168,13 +179,12 @@ test('the default build: 362 km/h, 3.12 g, drift boost in 1.82 s, 6.25 s of Over
   near(d.recharge, 3.375, 1e-12); near(d.air, 140, 1e-9);
   assert.equal(gripCharacter(resolveSpec(DEFAULT_PARTS, base)).id, 'balanced');
   assert.equal(gripCharacter(resolveSpec(FAST, base)).id, 'magnet');
-  assert.equal(gripCharacter(resolveSpec({ ...DEFAULT_PARTS, wheels: 'drift_slicks' }, base)).id, 'tyre');
 });
 
-test('stat ranges over the 81 builds, and bars that run from the floor at the worst build to 1 at the best', () => {
+test('stat ranges over the 16 builds, and bars that run from the floor at the worst build to 1 at the best', () => {
   const R = statRanges(base);
-  const want = { topSpeed: [349.2, 374.535], overdrive: [412.056, 454.0862], sprint: [2.3837, 2.5589], grip: [2.973, 3.749], gripFast: [2.7433, 3.749],
-    gripWall: [2.2914, 4.18], driftCharge: [1.4815, 2.3529], overdriveTime: [4.3478, 8.4375], recharge: [2.5, 3.375], air: [85, 140] };
+  const want = { topSpeed: [350.946, 365.4], overdrive: [414.1163, 443.011], sprint: [2.3992, 2.4272], grip: [3.1242, 3.749], gripFast: [3.1242, 3.749],
+    gripWall: [2.5204, 4.18], driftCharge: [1.8182, 2.3529], overdriveTime: [4.3478, 6.25], recharge: [2.5, 3.375], air: [100, 140] };
   for (const st of STATS) { near(R[st.id][0], want[st.id][0], 1e-4, `${st.id} worst or lowest`); near(R[st.id][1], want[st.id][1], 1e-4, `${st.id} highest`); }
   assert.equal(BAR_FLOOR, 0.14);
   const top = STATS.find((s) => s.id === 'topSpeed'), sprint = STATS.find((s) => s.id === 'sprint');
@@ -183,15 +193,15 @@ test('stat ranges over the 81 builds, and bars that run from the floor at the wo
   assert.equal(barLength(top, 9999, R), 1); assert.equal(barLength(top, 0, R), BAR_FLOOR);
 });
 
-test('compareStats: hovering the Tri-Wing on the default build', () => {
-  const R = statRanges(base), a = resolveSpec(DEFAULT_PARTS, base), b = resolveSpec({ ...DEFAULT_PARTS, wing: 'tri_wing_downforce' }, base);
+test('compareStats: hovering the Swan-Neck Wing on the default build', () => {
+  const R = statRanges(base), a = resolveSpec(DEFAULT_PARTS, base), b = resolveSpec({ ...DEFAULT_PARTS, wing: 'swan_neck_wing' }, base);
   const rows = Object.fromEntries(compareStats(a, b, R).map((r) => [r.id, r]));
   assert.deepEqual([rows.topSpeed.text, rows.topSpeed.deltaText, rows.topSpeed.verdict], ['351', '−11', -1]);
   assert.deepEqual([rows.grip.text, rows.grip.deltaText, rows.grip.verdict], ['3.48', '+0.35', 1]);
   assert.deepEqual([rows.sprint.text, rows.sprint.deltaText, rows.sprint.verdict], ['2.43', '+0.02', -1], 'a longer sprint is worse');
   assert.deepEqual([rows.air.text, rows.air.deltaText, rows.air.verdict], ['100', '−40', -1]);
   assert.deepEqual([rows.recharge.deltaText, rows.recharge.verdict, rows.recharge.from, rows.recharge.to], ['', 0, 1, 1]);
-  near(rows.topSpeed.from, 0.568, 5e-4); near(rows.topSpeed.to, 0.199, 5e-4); near(rows.grip.from, 0.308, 5e-4); near(rows.grip.to, 0.699, 5e-4);
+  near(rows.topSpeed.from, 0.7858, 5e-4); near(rows.topSpeed.to, 0.14, 5e-4); near(rows.grip.from, 0.14, 5e-4); near(rows.grip.to, 0.6257, 5e-4);
   // no candidate: the equipped build against itself changes nothing
   for (const r of compareStats(a, a, R)) { assert.equal(r.verdict, 0); assert.equal(r.deltaText, ''); assert.equal(r.from, r.to); }
 });
@@ -200,18 +210,18 @@ test('traits list what the bars do not show, the grip character first', () => {
   assert.deepEqual(traits(resolveSpec(DEFAULT_PARTS, base)).map((t) => [t.label, t.text, t.verdict]),
     [['Balanced grip', '', 0], ['Limp Mode', '1.6 s', 1], ['Drift rotation', '+35%', 1], ['Landing window', '+15%', 1], ['Flow gain', '+15%', 1]]);
   assert.deepEqual(traits(resolveSpec(FAST, base)).map((t) => [t.label, t.text, t.verdict]),
-    [['Magnet-led grip', '', 0], ['Mass', '984 kg', 0], ['Capacitor', '−20%', -1], ['Limp Mode', '2.8 s', -1], ['Coasting drag', '−15%', 1]]);
+    [['Magnet-led grip', '', 0], ['Mass', '984 kg', 0], ['Capacitor', '−20%', -1], ['Limp Mode', '2.8 s', -1], ['Landing boost', '+40%', 1]]);
   assert.deepEqual(traits(base).map((t) => t.id), ['gripCharacter']);
   for (const t of traits(resolveSpec(FAST, base))) assert.ok(typeof t.note === 'string' && t.note.length > 10);
 });
 
 test('partEffects: the four largest changes a part would make to the equipped build', () => {
   const R = statRanges(base), fx = (id) => partEffects(DEFAULT_PARTS, id, base, R).map((e) => `${e.label} ${e.text}`.trim() + (e.verdict > 0 ? ' (good)' : e.verdict < 0 ? ' (bad)' : ''));
-  assert.deepEqual(fx('tri_wing_downforce'), ['Air control −40% (bad)', 'Cornering grip +0.35 g (good)', 'Top speed −11 km/h (bad)', 'Landing boost +40% (good)']);
-  assert.deepEqual(fx('titan_rig'), ['0 to 200 km/h +0.13 s (bad)', 'Overdrive time +2.2 s (good)', 'Wall scrape drain −40% (good)', 'Capacitor +35% (good)']);
-  assert.deepEqual(fx('mag_claws'), ['Drift boost charge +0.53 s (bad)', 'Wall and banking grip +1.04 g (good)', 'Magnet-led grip', 'Cornering grip +0.13 g (good)']);
-  assert.deepEqual(fx('slipstream_siphon'), ['Drafting recharge +120% (good)', 'Recharge −0.88 /s (bad)', 'Limp Mode +54% (bad)', 'Pad recharge +20% (good)']);
+  assert.deepEqual(fx('swan_neck_wing'), ['Air control −40% (bad)', '0 to 200 km/h +0.02 s (bad)', 'Top speed −11 km/h (bad)', 'Cornering grip +0.35 g (good)']);
+  assert.deepEqual(fx('basilisk_xp'), ['Overdrive time −1.3 s (bad)', 'Capacitor −20% (bad)', 'Mass −18%', 'Cornering grip +0.09 g (good)']);
+  assert.deepEqual(fx('vortex_blades'), ['Drift boost charge +0.53 s (bad)', 'Wall and banking grip +1.04 g (good)', 'Magnet-led grip', 'Cornering grip +0.13 g (good)']);
+  assert.deepEqual(fx('hex_drive'), ['Recharge −0.88 /s (bad)', 'Limp Mode +54% (bad)', 'Overdrive speed +16 km/h (good)', 'Overdrive time −0.8 s (bad)']);
   for (const id of Object.values(DEFAULT_PARTS)) assert.deepEqual(fx(id), [], `${id} is fitted: nothing to show`);
   assert.deepEqual(partEffects(DEFAULT_PARTS, 'nope', base, R), []);
-  assert.equal(partEffects(DEFAULT_PARTS, 'low_drag_fin', base, R, 2).length, 2);
+  assert.equal(partEffects(DEFAULT_PARTS, 'swan_neck_wing', base, R, 2).length, 2);
 });

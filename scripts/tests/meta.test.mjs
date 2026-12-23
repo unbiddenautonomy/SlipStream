@@ -83,13 +83,13 @@ test('raceAward: Flow, clean, ring and Combat bonuses, their caps and the cap on
 });
 
 // ------------------------------------------------------------------------------------------------ unlocks and state
-test('unlocks: 23 priced things, the starter build and the Novice jet tier free, Sandbox opens all', () => {
-  assert.equal(UNLOCKS.length, 23);
-  assert.equal(UNLOCKS.reduce((a, u) => a + u.price, 0), 85500);
-  assert.deepEqual(['part', 'livery', 'glow', 'jetTier'].map((k) => UNLOCKS.filter((u) => u.kind === k).length), [8, 7, 5, 3]);
+test('unlocks: 19 priced things, the starter build and the Novice jet tier free, Sandbox opens all', () => {
+  assert.equal(UNLOCKS.length, 19);
+  assert.equal(UNLOCKS.reduce((a, u) => a + u.price, 0), 75500);
+  assert.deepEqual(['part', 'livery', 'glow', 'jetTier'].map((k) => UNLOCKS.filter((u) => u.kind === k).length), [4, 7, 5, 3]);      // the green prototype and its wheels, reactor and wing; the white car is the starter build
   let s = createProgressionState();
   for (const kind of ['part', 'livery', 'glow']) for (const id of STARTER[kind]) { assert.equal(priceOf(kind, id), 0); assert.equal(isUnlocked(s, kind, id), true); }
-  assert.equal(isUnlocked(s, 'part', 'titan_rig'), false);
+  assert.equal(isUnlocked(s, 'part', 'basilisk_xp'), false);
   assert.equal(isUnlocked(s, 'theme', 'solar_ruins'), true);
   assert.equal(isUnlocked(s, 'track', 'cyber_grid-hyper-07'), true);
   assert.deepEqual(['jet-cyber_grid-novice-01', 'jet-solar_ruins-pro-02', 'jet-astral_vortex-hyper-01', 'cyber_grid-pro-01'].map(jetTierOf), [0, 1, 3, -1]);
@@ -116,12 +116,16 @@ test('migrateProgression: a valid state from anything, and a round trip of its o
   }
   assert.deepEqual(migrateProgression({}), fresh);
   const dirty = migrateProgression({
-    credits: 1e12, earned: -4, sandbox: 1, owned: { part: ['titan_rig', 'titan_rig', 'warp_core', 'interceptor_v8'], glow: 'x' },
+    credits: 1e12, earned: -4, sandbox: 1, owned: { part: ['basilisk_xp', 'basilisk_xp', 'warp_core', 'titan_rig', 'interceptor_v8'], glow: 'x' },
     medals: { a: 3, b: 9, c: -1, d: 1.5 }, cups: { x: { best: 2, mode: 'combat', vehicle: 'jet' }, y: { best: 0 } },
     daily: { lastDay: 20000, streak: 4, bestStreak: 2, dayKey: '2026-13-99x', raced: true, bounties: [true, 1, true] }, stats: { races: 5, wins: 9 },
   });
   assert.equal(dirty.credits, PAY.CREDITS_MAX); assert.equal(dirty.sandbox, false);
-  assert.deepEqual(dirty.owned, { part: ['titan_rig'], livery: [], glow: [], jetTier: [] });
+  assert.deepEqual(dirty.owned, { part: ['basilisk_xp'], livery: [], glow: [], jetTier: [] });
+  // a removed part a save had bought is paid back, each once, and a second load of the migrated save pays nothing more
+  const paid = migrateProgression({ credits: 400, earned: 9000, owned: { part: ['titan_rig', 'mag_claws', 'titan_rig', 'vortex_blades', 'hybrid_tread'] } });
+  assert.equal(paid.credits, 400 + 2 * 2500); assert.equal(paid.earned, 9000); assert.deepEqual(paid.owned.part, ['vortex_blades']);
+  assert.equal(migrateProgression(JSON.parse(JSON.stringify(paid))).credits, paid.credits);
   assert.deepEqual(dirty.medals, { a: 3 });
   assert.deepEqual(dirty.cups, { x: { best: 2, mode: 'combat', vehicle: 'jet' } });
   assert.deepEqual([dirty.daily.streak, dirty.daily.bestStreak, dirty.daily.dayKey, dirty.daily.raced, dirty.daily.bounties], [4, 4, '', false, [false, false, false]]);
@@ -154,9 +158,9 @@ test('the runtime: a race through the hooks pays, records the medal once, and is
   assert.deepEqual(p.getState().stats, { races: 5, wins: 4 });
   assert.deepEqual(migrateProgression(store.get(STORAGE_KEYS.progression, null)), p.getState());
   assert.equal(createProgression({ storage: store }).getState().credits, p.getState().credits);        // a new session reads it back
-  assert.equal(p.hooks.isUnlocked('part', 'titan_rig'), false);
-  assert.ok(p.buy('part', 'titan_rig').ok && p.hooks.isUnlocked('part', 'titan_rig'));
-  p.setSandbox(true); assert.ok(p.hooks.isUnlocked('part', 'dart_mk1')); p.setSandbox(false); assert.equal(p.hooks.isUnlocked('part', 'dart_mk1'), false);
+  assert.equal(p.hooks.isUnlocked('part', 'basilisk_xp'), false);
+  assert.ok(p.buy('part', 'basilisk_xp').ok && p.hooks.isUnlocked('part', 'basilisk_xp'));
+  p.setSandbox(true); assert.ok(p.hooks.isUnlocked('part', 'vortex_blades')); p.setSandbox(false); assert.equal(p.hooks.isUnlocked('part', 'vortex_blades'), false);
 });
 
 test('a save from a newer build is left alone: the session plays in memory and says so', () => {
