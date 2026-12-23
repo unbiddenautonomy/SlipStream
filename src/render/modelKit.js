@@ -193,7 +193,7 @@ export const MODEL_SURFACES = Object.freeze({
   bark: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0xd8d2cc, dust: 0xf0ece6, seed: 62 }) }),
   // small pieces beside the road, seen from a few metres: loose rock, the leaf mass of a bush or a small tree
   sandstone: Object.freeze({ kind: 'sandstone', style: Object.freeze({ color: 0xf4efe8, stain: 0xe0b89a, seed: 71 }), env: 0.7 }),
-  leafage: Object.freeze({ kind: 'leaves', style: Object.freeze({ color: 0xffffff, gap: 0x2c2c22, cells: 15, seed: 72 }), env: 0.5 }),
+  leafage: Object.freeze({ kind: 'leaves', style: Object.freeze({ color: 0xffffff, gap: 0x5c5640, cells: 15, seed: 72 }), env: 0.5 }),
   // a piece with its own baked textures (modelMaterials.js): how much sky it reflects, its glow, a fill light, an edge light
   baked: Object.freeze({ baked: true, env: 1.2, emissive: 1.5, fill: Object.freeze([0xcfc4ff, 0.3]), edge: Object.freeze([0xa9b4ff, 0.35]) }),
 });
