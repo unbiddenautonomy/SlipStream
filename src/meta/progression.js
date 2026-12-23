@@ -15,8 +15,8 @@ import { LIVERY_IDS, GLOW_IDS, STARTER } from '../garage/loadouts.js';
 // ------------------------------------------------------------------------------------------------ medals
 export const MEDAL_IDS = Object.freeze(['bronze', 'silver', 'gold', 'ace']);
 export const MEDAL = Object.freeze({
-  // of the Ace time, in MEDAL_IDS order. Set against laps in full races (hardening pass): Gold is the pace of the
-  // default pack (its median rival is inside Gold on 85 % of the circuits), Silver that of an easy pack, Bronze a lap with mistakes
+  // of the Ace time, in MEDAL_IDS order: Gold is the lap of a good driver, Silver of an average one, Bronze a lap with
+  // mistakes. (Set when the default pack lapped inside Gold; since the rivals pass a Pro pack laps around Silver and Bronze.)
   FACTORS: Object.freeze([1.16, 1.09, 1.04, 1]),
   // reference speed of each speed class (index = TrackFrame.speedClass, 1 tightest ... 4 straight), m/s
   V: Object.freeze({ car: Object.freeze([0, 98, 98, 104, 104]), jet: Object.freeze([0, 82, 98, 123, 138]) }),
