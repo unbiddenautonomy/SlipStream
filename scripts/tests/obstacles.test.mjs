@@ -5,7 +5,7 @@ import {
   prepRows, activeObstacles, nextRowAfter, rowAfter,
 } from '../../src/engine/obstacles.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
-import { getRecipe } from '../../src/tracks/catalog.js';
+import { recipeV1 as getRecipe } from '../lib/synthTracks.mjs';
 import { createObstacleDef } from '../../src/contracts.js';
 import { mulberry32 } from '../../src/engine/prng.js';
 

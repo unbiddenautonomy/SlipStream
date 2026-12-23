@@ -7,7 +7,7 @@ import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { blockedIntervals } from '../../src/engine/obstacles.js';
 import { mulberry32 } from '../../src/engine/prng.js';
 import { TUNING } from '../../src/engine/tuning.js';
-import { getRecipe } from '../../src/tracks/catalog.js';
+import { recipeV1 } from './synthTracks.mjs';
 import { drive } from './hardeningChecks.mjs';
 
 const DT = FIXED_DT, clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -17,7 +17,7 @@ export const OBSTACLE_KINDS = Object.freeze(['pylon', 'barrier_low', 'crusher', 
 /** The rig's site: 515 m of flat, straight, railed road, 30 m wide, in the middle of a straight_sprint. */
 export const RIG_SITE = Object.freeze({ id: 'cyber_grid-novice-03', frame: 378 });
 let rigTrack = null;
-export function rigBase() { if (!rigTrack) rigTrack = buildTrack(getRecipe(RIG_SITE.id)); return rigTrack; }
+export function rigBase() { if (!rigTrack) rigTrack = buildTrack(recipeV1(RIG_SITE.id)); return rigTrack; }
 
 /**
  * A race of one car on the rig's track, without its pads, with one obstacle (or the list `defs`) at the site, the car placed `lead`

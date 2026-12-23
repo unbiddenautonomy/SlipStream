@@ -23,7 +23,7 @@ test('skill sets a rival\'s share of the top speed; at full skill it is the whol
   assert.ok(Math.abs(Math.max(...skills) - 0.8) < 1e-9 && Math.abs(Math.min(...skills) - 0.4) < 1e-9, 'a Pro pack has quick and slow cars');
   // the fastest rival of a race at full skill is the driver the Ace times were fitted to
   const top = start(track('cyber_grid-novice-01'), 1, { playerAutopilot: true });
-  assert.ok(top.aux.some((a, id) => id > 0 && a.ai.effort === 1 && a.ai.pace === A.PACE_MAX));
+  assert.ok(top.aux.some((a, id) => id > 0 && a.ai.effort === 1 && Math.abs(a.ai.pace - A.PACE_MAX) < 1e-12));
 });
 
 test('the pack waits for a player who fell behind and keeps up with one who got away', () => {

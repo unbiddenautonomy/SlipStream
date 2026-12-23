@@ -4,14 +4,16 @@
 import { buildCatalog } from './catalog.js';
 import { buildTrack } from '../engine/trackGrammar.js';
 import { TIER_LEN, TIER_SIG_MIN, SIGNATURE, sigFamily } from '../engine/chunkLibrary.js';
+import { TL } from '../engine/trackLayout.js';
 import { validateFairness, obstacleHash, padHash } from '../engine/obstacles.js';
 import { runLap } from '../engine/lapSim.js';
 
 export const CURATE = Object.freeze({ PACES: [0.62, 0.78, 0.90], MAX_ROW_HITS: 1, MAX_WALL: 0, MAX_LENGTH: 8000 });
 
-/** The tier's length window for a curated slot: [TIER_LEN[0] · 0.85, min(8000, TIER_LEN[1] · 1.08)]. */
-export function tierWindow(tier) {
-  return [TIER_LEN[tier][0] * 0.85, Math.min(CURATE.MAX_LENGTH, TIER_LEN[tier][1] * 1.08)];
+/** The tier's length window for a curated slot: [low · 0.85, min(8000, high · 1.08)] of the generator that built it. */
+export function tierWindow(tier, version = 1) {
+  const [lo, hi] = version === 2 ? TL.LENGTH[tier] : TIER_LEN[tier];
+  return [lo * 0.85, Math.min(CURATE.MAX_LENGTH, hi * 1.08)];
 }
 
 /** Signature families among the outbound chunks of a built track. */
@@ -31,10 +33,10 @@ export function checkCuratedTrack(track, tier) {
   const problems = [];
   const viol = validateFairness(track);
   if (viol.length) problems.push(`${viol.length} fairness violations`);
-  const [lo, hi] = tierWindow(tier);
+  const [lo, hi] = tierWindow(tier, track.grammarVersion), sigMin = (track.grammarVersion === 2 ? TL.SIG_MIN : TIER_SIG_MIN)[tier];
   if (track.length < lo || track.length > hi) problems.push(`length ${track.length.toFixed(0)} m outside the tier window ${lo.toFixed(0)}..${hi.toFixed(0)} m`);
   const families = signatureFamilies(track).size;
-  if (families < TIER_SIG_MIN[tier]) problems.push(`${families} signature families, the tier needs ${TIER_SIG_MIN[tier]}`);
+  if (families < sigMin) problems.push(`${families} signature families, the tier needs ${sigMin}`);
   const laps = CURATE.PACES.map((pace) => runLap(track, { pace }));
   let hits = 0;
   laps.forEach((l, k) => {

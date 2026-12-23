@@ -21,6 +21,8 @@ export const GENERATOR_FILES = [
   'src/engine/spline.js',
   'src/engine/chunkLibrary.js',
   'src/engine/trackGrammar.js',
+  'src/engine/trackLayout.js',
+  'src/engine/turtle.js',
   'src/engine/obstacles.js',
   'src/engine/musicPattern.js',
   'src/tracks/catalog.js',

@@ -17,7 +17,7 @@ export const SIGN = Object.freeze({
   sharpClass: 2,            // a frame is "sharp" when its speedClass is at or below this
   mergeGap: 60,             // metres: two sharp runs of the same direction closer than this are one turn
   minRun: 25,               // metres: shorter runs get no boards
-  turnLeads: [140, 100, 60],// metres before the turn entry
+  turnLeads: [140, 100, 60],// metres before the turn entry, as far as the straight before it reaches
   forkLeads: [120, 60],     // metres before the first split frame
 });
 
@@ -56,9 +56,13 @@ export function planSigns(track) {
     }
   }
   // 3. boards
-  for (const r of runs) {
+  for (let k = 0; k < runs.length; k++) {
+    const r = runs[k], p = runs[(k + runs.length - 1) % runs.length];
     if (r.len * ds < SIGN.minRun) continue;
+    // a board never stands before or inside the corner in front of its own: it would point the wrong way there
+    const free = p === r ? L : ((((r.a - (p.a + p.len)) % N) + N) % N) * ds;
     for (const lead of SIGN.turnLeads) {
+      if (lead > free) continue;
       const i = ((r.a - Math.round(lead / ds)) % N + N) % N, f = F[i];
       if (f.profileType !== 'open' || !f.hasRails || f.isGap) continue;
       out.push({ kind: 'turn', t: f.t, frame: i, dir: r.dir, side: -r.dir, sharp: r.sharp });

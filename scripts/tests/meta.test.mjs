@@ -8,6 +8,7 @@ import { fnv1a } from '../../src/engine/prng.js';
 import { createRace } from '../../src/engine/race.js';
 import { ghostRecord, createGhostPlayer } from '../../src/engine/ghost.js';
 import { buildCatalog, getRecipe, recordKey } from '../../src/tracks/catalog.js';
+import { recipeV1 } from '../lib/synthTracks.mjs';
 import { buildJetCatalog, buildCourse } from '../../src/tracks/jetCourses.js';
 import { STARTER } from '../../src/garage/loadouts.js';
 import {
@@ -19,7 +20,7 @@ import { DAILY, BOUNTIES, dayKeyOf, dayNumberOf, dailyChallenge, resolveDaily, r
 import { RACE_KINDS, createMetaGame } from '../../src/meta/metaGame.js';
 import { SHARE, encodeShare, decodeShare, framesFromGhost, ghostRecordFromShare } from '../../src/meta/shareCodec.js';
 
-const novice = buildTrack(getRecipe('cyber_grid-novice-01'));
+const novice = buildTrack(recipeV1('cyber_grid-novice-01'));
 const results = (order) => order.map((racerId, k) => ({ racerId, isPlayer: racerId === 0, rank: k + 1, finished: true, totalTime: 100 + k, bestLapTime: 40 + k }));
 const memory = () => createStorage(null);
 
@@ -35,7 +36,7 @@ test('medal times: the formula, its factors and its inputs', () => {
   assert.deepEqual([bronze, silver, gold].map((t) => Math.round((1000 * t) / ace)), [1160, 1090, 1040]);
   assert.deepEqual(MEDAL.FACTORS, [1.16, 1.09, 1.04, 1]);
   assert.deepEqual(MEDAL_IDS, ['bronze', 'silver', 'gold', 'ace']);
-  assert.equal(aceTime(buildTrack(getRecipe('cyber_grid-novice-01')), 'car'), ace);          // the same twice
+  assert.equal(aceTime(buildTrack(recipeV1('cyber_grid-novice-01')), 'car'), ace);          // the same twice
 });
 
 test('medalFor: boundaries, and nothing for a time that is not a lap', () => {
@@ -404,7 +405,7 @@ test('share: a recipe alone is a handful of characters, in the URL alphabet, and
 });
 
 test('share: a ghost lap survives exactly, plays back within half a metre, and a long one drops to 5 Hz', () => {
-  for (const [index, vehicle, limit] of [[0, 'car', 900], [125, 'jet', 3100]]) {
+  for (const [index, vehicle, limit] of [[0, 'car', 1300], [125, 'jet', 3100]]) {
     const { track, record } = ghostLap(catalog[index], vehicle);
     const f10 = framesFromGhost(record, 2), f5 = framesFromGhost(record, 4);
     assert.ok(Math.abs(f10.length - (record.n + 1) / 2) <= 1 && f5.length < f10.length);

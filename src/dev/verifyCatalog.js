@@ -1,7 +1,7 @@
 // src/dev/verifyCatalog.js — the golden check inside the browser (?verify=1). Loaded only by a dynamic import.
-// Rebuilds the 120 catalog tracks and compares nine fields with scripts/golden/catalog.v1.json, exactly as the
+// Rebuilds the 120 catalog tracks and compares nine fields with scripts/golden/catalog.v2.json, exactly as the
 // `golden` check of scripts/validate.mjs. Returns { matched, total, mismatches: string[], fairness, engine }.
-import golden from '../../scripts/golden/catalog.v1.json';
+import golden from '../../scripts/golden/catalog.v2.json';
 import { buildCatalog } from '../tracks/catalog.js';
 import { buildTrack } from '../engine/trackGrammar.js';
 import { padHash, obstacleHash, validateFairness } from '../engine/obstacles.js';

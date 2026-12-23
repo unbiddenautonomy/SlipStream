@@ -2,7 +2,7 @@
 // section 6.5). Pure: no DOM, no storage, no three.js. A code is a bit stream in base64url.
 //
 //   bits  field
-//   4     version (1)
+//   4     version: the generator the track needs (contracts.layoutVersion), 1 or 2
 //   1     vehicle (0 car, 1 jet)
 //   1     catalog (1: the track is one of the 150, named by its index)        -> 8 bits index
 //         otherwise: 2 theme, 2 tier, 32 seed, 1 has chunks -> 5 count (1..24), count x 5 chunk index
@@ -15,12 +15,12 @@
 //
 // A frame is the brief's { t: uint16, x: int16, y: int16, roll: int8 }: t in 1/65535 of a lap, x and y in centimetres,
 // roll in 1/256 of a turn. decodeShare never throws and never returns a value it has not checked: a code is untrusted.
-import { CHUNK_IDS, JET_CHUNK_IDS, THEME_IDS, GRAMMAR_VERSION, validateTrackRecipe } from '../contracts.js';
+import { CHUNK_IDS, JET_CHUNK_IDS, THEME_IDS, layoutVersion, validateTrackRecipe } from '../contracts.js';
 import { fnv1a } from '../engine/prng.js';
 import { GHOST_HZ, GHOST_FIELDS, readSample, flagsRoll, decodeSamples, encodeSamples } from '../engine/ghost.js';
 
 export const SHARE = Object.freeze({
-  VERSION: 1, PREFIX: 'c=', MAX_CHARS: 12000, SOFT_CHARS: 2000,     // longer than SOFT_CHARS at 10 Hz: the ghost is sent at 5 Hz
+  VERSION: 2, PREFIX: 'c=', MAX_CHARS: 12000, SOFT_CHARS: 2000,     // longer than SOFT_CHARS at 10 Hz: the ghost is sent at 5 Hz
   RATE_HZ: Object.freeze([10, 5]), BLOCK: 16, MAX_FRAMES: 2047, MAX_LAP_MS: (1 << 21) - 1, MAX_CHUNKS: 24,
 });
 const ALL_CHUNKS = Object.freeze([...CHUNK_IDS, ...JET_CHUNK_IDS]);
@@ -128,7 +128,7 @@ function getGhost(r) {
 export function encodeShare({ recipe, vehicle = 'car', catalogIndex = -1, ghost = null, ghost5 = null, compact = false }) {
   const build = (g, rate) => {
     const w = writer();
-    w.put(SHARE.VERSION, 4); w.put(vehicle === 'jet' ? 1 : 0, 1);
+    w.put(layoutVersion(recipe), 4); w.put(vehicle === 'jet' ? 1 : 0, 1);
     if (Number.isInteger(catalogIndex) && catalogIndex >= 0 && catalogIndex < 256) { w.put(1, 1); w.put(catalogIndex, 8); } else {
       const theme = THEME_IDS.indexOf(recipe.themeId), seq = recipe.chunkSequence || [];
       if (theme < 0 || !(recipe.tier >= 0 && recipe.tier <= 3) || seq.length > SHARE.MAX_CHUNKS || seq.some((id) => !ALL_CHUNKS.includes(id))) return '';
@@ -167,18 +167,20 @@ export function decodeShare(text, catalogAt = () => null) {
     const n = bytes.length - 2;
     if (check16(bytes, n) !== ((bytes[n] << 8) | bytes[n + 1])) return { ok: false, reason: 'checksum' };
     const r = reader(bytes.slice(0, n));
-    if (r.get(4) !== SHARE.VERSION) return { ok: false, reason: 'version' };
-    const vehicle = r.get(1) === 1 ? 'jet' : 'car', catalog = r.get(1) === 1;
+    const version = r.get(4); if (version < 1 || version > SHARE.VERSION) return { ok: false, reason: 'version' };
+    const vehicle = r.get(1) === 1 ? 'jet' : 'car'; let catalog = r.get(1) === 1;
     let recipe;
     if (catalog) {
       recipe = catalogAt(r.get(8));
       if (!recipe) return { ok: false, reason: 'recipe' };
+      // a code from before version 2 means the circuit as it was then: its old layout, and the ghost that fits it
+      if (version < layoutVersion(recipe)) { recipe = { ...recipe, v: version, id: `${recipe.id}-v${version}`, source: 'shared' }; catalog = false; }
     } else {
       const themeId = THEME_IDS[r.get(2)], tier = r.get(2), seed = (r.get(16) * 65536 + r.get(16)) >>> 0;
       let chunkSequence = null;
       if (r.get(1) === 1) { const count = r.get(5); if (count < 1 || count > SHARE.MAX_CHUNKS) return { ok: false, reason: 'recipe' }; chunkSequence = []; for (let k = 0; k < count; k++) { const id = ALL_CHUNKS[r.get(5)]; if (!id) return { ok: false, reason: 'recipe' }; chunkSequence.push(id); } }
       const jetCourse = !!chunkSequence && chunkSequence.some((id) => JET_CHUNK_IDS.includes(id));
-      recipe = { v: GRAMMAR_VERSION, id: `shared-${seed.toString(16).padStart(8, '0')}`, name: 'Shared track', themeId, tier, seed, chunkSequence, source: 'shared' };
+      recipe = { v: version, id: `shared-${seed.toString(16).padStart(8, '0')}`, name: 'Shared track', themeId, tier, seed, chunkSequence, source: 'shared' };
       if (jetCourse) recipe.vehicle = 'jet';
       if (validateTrackRecipe(recipe).length) return { ok: false, reason: 'recipe' };
     }

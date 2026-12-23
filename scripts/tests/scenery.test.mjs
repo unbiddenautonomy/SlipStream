@@ -1,14 +1,14 @@
 // Macro scenery (Stage 2 prompt 6.9 and 8.2): prop counts of the tour table, the rank rule, determinism, clearance, radii.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCatalog, CATALOG_MASTER_SEED } from '../../src/tracks/catalog.js';
+import { catalogV1 } from '../lib/synthTracks.mjs';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { THEME_DEFS } from '../../src/themes/themeManager.js';
 import { planScenery, PROP_SHAPES, propBound, propClearance } from '../../src/render/scenery.js';
 import { MODEL_INFO } from '../../src/render/modelKit.js';
 
 const TOUR = { 'cyber_grid-pro-04': [66, 130, 197], 'arctic_overdrive-hyper-01': [54, 103, 157], 'cyber_grid-pro-03': [70, 122, 189] };
-const cat = buildCatalog(CATALOG_MASTER_SEED, {});
+const cat = catalogV1();
 const key = (p) => `${p.prop},${p.x},${p.y},${p.z},${p.scale},${p.yaw},${p.tiltX},${p.tiltZ}`;
 
 for (const [id, want] of Object.entries(TOUR)) {
