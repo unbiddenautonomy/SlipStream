@@ -56,7 +56,7 @@ export function garageCheck({ tracks, limits: R, metric }) {
   for (const st of STATS) { const [lo, hi] = ranges[st.id]; if (!(Number.isFinite(lo) && Number.isFinite(hi) && hi > lo)) { flatStats++; lines.push(`stat ${st.id}: range ${lo} to ${hi}`); } }
   const defStats = deriveStats(resolveSpec(DEFAULT_PARTS, base));
 
-  // rivals: R.rivalRaces races, the player's build walking through all 81
+  // rivals: R.rivalRaces races, the player's build walking through every build
   let repeat = 0, dupBuild = 0, copyOfPlayer = 0, dupPaint = 0, badCount = 0, badIds = 0;
   for (let n = 0; n < R.rivalRaces; n++) {
     const player = { ...DEFAULT_LOADOUT, parts: builds[n % builds.length], liveryId: LIVERY_IDS[n % LIVERY_IDS.length] };
@@ -68,7 +68,7 @@ export function garageCheck({ tracks, limits: R, metric }) {
     if (keys.includes(keyOf(player.parts))) copyOfPlayer++;
     if (new Set([player.liveryId, ...a.map((l) => l.liveryId)]).size !== a.length + 1) dupPaint++;
     const count = {}; for (const l of a) for (const s of SLOTS) count[l.parts[s]] = (count[l.parts[s]] || 0) + 1;
-    if (PART_IDS.some((id) => !(count[id] >= 2 && count[id] <= 3))) badCount++;
+    if (PART_IDS.some((id) => !(count[id] >= 3 && count[id] <= 4))) badCount++;
     if (a.some((l) => JSON.stringify(sanitizeLoadout(l)) !== JSON.stringify(l))) badIds++;
   }
 
@@ -76,12 +76,12 @@ export function garageCheck({ tracks, limits: R, metric }) {
   const sample = R.lapTracks.map((k) => tracks[k]).filter((t) => t && !t.track.error);
   const T = lapTable(sample, (track, spec) => { const r = runLap(track, { pace: R.pace, spec }); return { ok: r.finished && !r.timeout && !r.nonFinite, lap: r.lapTime, falls: r.falls, wall: r.wall }; });
   for (const f of T.fail) lines.push(f);
-  lines.push(`fastest ${T.order[0][0].toFixed(2)}% ${nameOf(T.builds[T.order[0][1]])}; slowest ${T.order[80][0].toFixed(2)}% ${nameOf(T.builds[T.order[80][1]])}`);
+  lines.push(`fastest ${T.order[0][0].toFixed(2)}% ${nameOf(T.builds[T.order[0][1]])}; slowest ${T.order[T.order.length - 1][0].toFixed(2)}% ${nameOf(T.builds[T.order[T.order.length - 1][1]])}`);
   const top = fastestTopSpeed(base);
   return {
     summary: `${builds.length} builds valid, fastest top speed ${top.toFixed(2)} m/s; ${R.rivalRaces} rival grids; ${builds.length * sample.length} laps on ${sample.length} tracks, spread ${T.spread.toFixed(2)}%`,
     metrics: [
-      metric('builds', builds.length, builds.length === 81, 81, 'hard'),
+      metric('builds', builds.length, builds.length === R.builds, R.builds, 'hard'),
       metric('builds that resolve to an invalid spec', invalid, invalid === 0, 0, 'hard'),
       metric('spec fields on a range limit (a clamp hides a part)', onLimit, onLimit === 0, 0, 'hard'),
       metric('the contract stock loadout resolves to the base spec', stockSame, stockSame, true, 'hard'),
@@ -92,7 +92,7 @@ export function garageCheck({ tracks, limits: R, metric }) {
       metric('rival grids with two equal builds', dupBuild, dupBuild === 0, 0, 'hard'),
       metric("rival grids with a copy of the player's build", copyOfPlayer, copyOfPlayer === 0, 0, 'hard'),
       metric('grids with a paint colour used twice', dupPaint, dupPaint === 0, 0, 'hard'),
-      metric('rival grids where a part appears under 2 or over 3 times', badCount, badCount === 0, 0, 'hard'),
+      metric('rival grids where a part appears under 3 or over 4 times (of seven cars)', badCount, badCount === 0, 0, 'hard'),
       metric('rival builds that sanitizeLoadout would change', badIds, badIds === 0, 0, 'hard'),
       metric(`laps that did not finish (of ${builds.length * sample.length})`, T.fail.length, T.fail.length === 0, 0, 'hard', '0'),
       metric('falls in those laps', T.falls, T.falls <= R.falls, `<= ${R.falls}`, 'soft', '0'),
@@ -133,17 +133,17 @@ export function balanceCheck({ tracks, limits: R, metric }) {
   const places = PART_IDS.map(place), worstGap = Math.max(...SLOTS.map((s) => T.slotGap[s]));
   const inBand = (v, [lo, hi]) => v >= lo && v <= hi;
   return {
-    summary: `${builds.length} builds on ${sample.length} tracks: fastest ${T.order[0][0].toFixed(2)}%, slowest ${T.order[80][0].toFixed(2)}%, spread ${T.spread.toFixed(2)}%; ${races} pack races, mean place per part ${Math.min(...places).toFixed(2)} to ${Math.max(...places).toFixed(2)}`,
+    summary: `${builds.length} builds on ${sample.length} tracks: fastest ${T.order[0][0].toFixed(2)}%, slowest ${T.order[T.order.length - 1][0].toFixed(2)}%, spread ${T.spread.toFixed(2)}%; ${races} pack races, mean place per part ${Math.min(...places).toFixed(2)} to ${Math.max(...places).toFixed(2)}`,
     metrics: [
       metric(`time trials that did not finish (of ${builds.length * sample.length})`, T.fail.length, T.fail.length === 0, 0, 'hard', '0'),
       metric('falls in the time trials', T.falls, T.falls <= R.falls, `<= ${R.falls}`, 'soft', '0'),
       metric('wall contact in the time trials (s)', T.wall, T.wall <= R.wallSeconds, `<= ${R.wallSeconds}`, 'soft', R.ref.wall),
       metric('lap-time spread, fastest to slowest build (%)', T.spread, T.spread <= R.spreadMax, `<= ${R.spreadMax}`, 'soft', R.ref.spread),
       metric('fastest build against the bare default car (%)', T.order[0][0], T.order[0][0] >= R.fastestMin, `>= ${R.fastestMin}`, 'soft', R.ref.fastest),
-      metric('slowest build against the bare default car (%)', T.order[80][0], T.order[80][0] <= R.slowestMax, `<= ${R.slowestMax}`, 'soft', R.ref.slowest),
+      metric('slowest build against the bare default car (%)', T.order[T.order.length - 1][0], T.order[T.order.length - 1][0] <= R.slowestMax, `<= ${R.slowestMax}`, 'soft', R.ref.slowest),
       metric('largest gap between the parts of one slot (% of lap time)', worstGap, worstGap <= R.slotGapMax, `<= ${R.slotGapMax}`, 'soft', R.ref.slotGap),
       metric('fastest build', nameOf(builds[T.order[0][1]]), true, '', 'report', R.ref.fastestBuild),
-      metric('slowest build', nameOf(builds[T.order[80][1]]), true, '', 'report', R.ref.slowestBuild),
+      metric('slowest build', nameOf(builds[T.order[T.order.length - 1][1]]), true, '', 'report', R.ref.slowestBuild),
       metric(`pack: racers that did not finish (of ${8 * races})`, unfinished, unfinished === 0, 0, 'hard', '0'),
       metric('pack: invariant violations', violations, violations === 0, 0, 'hard', '0'),
       metric('pack: best mean place of a part', Math.min(...places), inBand(Math.min(...places), R.placeBand), R.placeBand.join(' to '), 'soft', R.ref.placeBest),

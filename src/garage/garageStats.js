@@ -60,7 +60,7 @@ export function gripCharacter(s) {
 
 /** { id: value } for the ten stats of a spec. */
 export function deriveStats(spec) { const out = {}; for (const st of STATS) out[st.id] = st.value(spec); return out; }
-/** Smallest and largest value of each stat over all 81 builds of the catalog on `base`: { id: [min, max] }. */
+/** Smallest and largest value of each stat over all builds of the catalog on `base`: { id: [min, max] }. */
 export function statRanges(base = BASE_SPEC, table = PARTS) {
   const out = {}; for (const st of STATS) out[st.id] = [Infinity, -Infinity];
   for (const parts of allBuilds(table)) { const d = deriveStats(resolveSpec(parts, base, table)); for (const st of STATS) { const r = out[st.id]; if (d[st.id] < r[0]) r[0] = d[st.id]; if (d[st.id] > r[1]) r[1] = d[st.id]; } }
@@ -107,18 +107,14 @@ export function partEffects(parts, partId, base = BASE_SPEC, ranges = statRanges
 }
 /** One line per part for its card. The numbers are in the part table; these lines say what the part is for. */
 export const PART_TEXT = Object.freeze({
-  dart_mk1: 'Light open-wheel single seater. Turns in a little harder, but carries a smaller capacitor, reboots slowly and gets shoved around in a pack.',
-  interceptor_v8: 'Closed prototype and the all-round baseline. No strength to lean on, no weakness to drive around.',
-  titan_rig: 'Heavy armoured rig. A big capacitor and a thick skin against walls and rivals, paid for with a slower launch.',
-  drift_slicks: 'Wide slicks that slide early and charge a drift boost fastest. They give up grip at very high speed.',
-  mag_claws: 'Magnetised treads. The most grip, and far more of it on banking and walls. Drift boosts build slowly.',
-  hybrid_tread: 'Grooved all-rounder. Steady grip, a quicker drift charge and a wider window for clean landings.',
-  overdrive_turbine: 'One large nozzle. The highest top speed and the hardest Overdrive, which empties the capacitor sooner.',
-  capacitor_bank: 'Twin nozzles and extra cells. Recharges a third faster and reboots from Limp Mode much sooner.',
-  slipstream_siphon: 'Wide slot nozzle with intake louvres. Recharges fast in another car’s tow and on pads, and drifts with less drag. The slowest reactor on an empty road.',
-  low_drag_fin: 'Slim tail fin and lip. Top speed for long straights, with less downforce in corners and less pitch control in the air.',
-  tri_wing_downforce: 'Three-element wings front and rear. Corner grip and bigger landing boosts, at the cost of top speed.',
-  active_canards: 'Moving rear plane and nose canards. Tighter drifts, strong pitch control in the air and faster Flow.',
+  interceptor_v8: 'Mid-engined hypercar and the all-round baseline. No strength to lean on, no weakness to drive around.',
+  basilisk_xp: 'Low, light endurance prototype. Turns in a little harder, but carries a smaller capacitor, reboots slowly and gets shoved around in a pack.',
+  hybrid_tread: 'Ten-spoke all-rounder. Steady grip, a quicker drift charge and a wider window for clean landings.',
+  vortex_blades: 'Turbine rims on magnetised low-profile tyres. The most grip, and far more of it on banking and walls. Drift boosts build slowly.',
+  capacitor_bank: 'Twin round nozzles and extra cells. Recharges a third faster and reboots from Limp Mode much sooner.',
+  hex_drive: 'Twin hexagonal nozzles. The highest top speed and the hardest Overdrive, which empties the capacitor sooner.',
+  active_canards: 'Rear wing with a moving flap. Tighter drifts, strong pitch control in the air and faster Flow.',
+  swan_neck_wing: 'Tall wing hung from above between hexagonal end plates. Corner grip and bigger landing boosts, at the cost of top speed.',
 });
 export const SLOT_LABEL = Object.freeze({ chassis: 'Chassis', wheels: 'Wheels', reactor: 'Reactor', wing: 'Aero' });
 export { SLOTS };

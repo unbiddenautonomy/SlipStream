@@ -14,6 +14,9 @@ import { CAR_ENV } from '../../src/render/carEnv.js';
 import { THEME_DEFS } from '../../src/themes/themeManager.js';
 import { GLOWS } from '../../src/garage/loadouts.js';
 import { createGarageHooks } from '../../src/garage/garageHooks.js';
+import { adoptTestWheel } from '../lib/testParts.mjs';
+
+adoptTestWheel();      // gives the builds with the green car's wheels a shape of their own (see testParts.mjs)
 
 const GHOST = 8;
 const track = buildTrack(getRecipe('cyber_grid-novice-01')), prep = prepFrames(track);
@@ -74,7 +77,7 @@ test('shipRig: a race without loadouts shows the fitted build for the player and
 });
 
 test('shipRig: the ghost shows the build of its lap, else the player\'s build of this race, else none', () => {
-  const lapBuild = Object.freeze({ parts: { chassis: 'titan_rig', wheels: 'mag_claws', reactor: 'slipstream_siphon', wing: 'tri_wing_downforce' }, liveryId: 'graphite', glowId: 'ember' });
+  const lapBuild = Object.freeze({ parts: { chassis: 'basilisk_xp', wheels: 'vortex_blades', reactor: 'hex_drive', wing: 'swan_neck_wing' }, liveryId: 'graphite', glowId: 'ember' });
   for (const [name, ghostLoadout, builds, expected] of [
     ['lap', lapBuild, true, () => lapBuild],
     ['race', null, true, (race) => race.config.loadouts[0]],
