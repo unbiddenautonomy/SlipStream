@@ -46,7 +46,7 @@ export function glowGain(hex, target) { return target / Math.max(luminance(_c.se
 // Bloom guard: the lit (non-emissive) light of a MeshStandardMaterial is scaled down to a luminance cap below the bloom
 // threshold, and the emissive light is left alone. So a sun glint on metal cannot bloom, and an emitter still does.
 export const GUARD_FROM = 'vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;';
-const GUARD_TO = 'vec3 litOnly = totalDiffuse + totalSpecular;\n\tif ( isnan( litOnly.r + litOnly.g + litOnly.b ) ) litOnly = vec3( 0.0 );\n\tlitOnly *= min( 1.0, uBloomGuard / max( luminance( litOnly ), 1e-5 ) );\n\tvec3 outgoingLight = litOnly + totalEmissiveRadiance;';
+export const GUARD_TO = 'vec3 litOnly = totalDiffuse + totalSpecular;\n\tif ( isnan( litOnly.r + litOnly.g + litOnly.b ) ) litOnly = vec3( 0.0 );\n\tlitOnly *= min( 1.0, uBloomGuard / max( luminance( litOnly ), 1e-5 ) );\n\tvec3 outgoingLight = litOnly + totalEmissiveRadiance;';
 
 /** Patches a MeshStandardMaterial (and no other kind) and returns it. */
 export function bloomGuard(material, cap = BLOOM_GUARD_CAP) {

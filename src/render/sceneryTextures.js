@@ -21,6 +21,8 @@ export const SURFACE = Object.freeze({
   rock: Object.freeze({ tile: 30 }),
   steel: Object.freeze({ tile: 8 }),
   strata: Object.freeze({ tile: 90 }),
+  sand: Object.freeze({ tile: 14, relief: 2.2 }),      // open ground, seen from above (terrain.js)
+  snow: Object.freeze({ tile: 18, relief: 1.6 }),
 });
 
 /**
@@ -205,7 +207,35 @@ export function strataLayers(size, style) {
   });
 }
 
-export const SURFACE_LAYERS = Object.freeze({ facade: facadeLayers, curtain: curtainLayers, slit: slitLayers, roof: roofLayers, concrete: concreteLayers, stone: stoneLayers, ice: iceLayers, rock: rockLayers, steel: steelLayers, strata: strataLayers });
+/** Desert hardpan seen from above: packed sand in wind-laid drifts, gravel, scattered stones, dry cracks. style = { color, dark, seed }. */
+export function sandLayers(size, style) {
+  const L = makeLayers(size), base = lin(style.color), dark = lin(style.dark), seed = style.seed | 0;
+  return paint(L, (u, v, p) => {
+    const n = fbm(u, v, 4, seed, 5), drift = fbm(u, v, 9, seed + 2, 3), fine = valueNoise(u, v, 160, seed + 3), grit = valueNoise(u, v, 96, seed + 4);
+    const ripple = 0.5 + 0.5 * Math.sin((u * 22 + v * 9 + 2.5 * drift) * Math.PI * 2);       // wind ripples on the drifts
+    const loose = Math.min(1, Math.max(0, (drift - 0.45) * 5));                              // loose sand over hardpan
+    const k = 0.82 + 0.3 * (n - 0.5) + 0.1 * (fine - 0.5);
+    p.r = (dark[0] + (base[0] - dark[0]) * (0.35 + 0.65 * loose)) * k; p.g = (dark[1] + (base[1] - dark[1]) * (0.35 + 0.65 * loose)) * k; p.b = (dark[2] + (base[2] - dark[2]) * (0.35 + 0.65 * loose)) * k;
+    p.rough = 0.95; p.metal = 0; p.h = 0.45 + 0.12 * (n - 0.5) + 0.05 * loose * ripple + 0.04 * fine;
+    const crack = !loose && Math.abs(fbm(u, v, 14, seed + 6, 2) - 0.5) < 0.012;              // dry cracks in the hardpan
+    if (crack) { p.r *= 0.6; p.g *= 0.58; p.b *= 0.55; p.h -= 0.2; }
+    const stone = grit > 0.8 && fine > 0.45;                                                 // gravel and small stones
+    if (stone) { const s = 0.55 + 0.5 * hash(Math.floor(u * 96), Math.floor(v * 96), seed + 8); p.r = dark[0] * s * 1.2; p.g = dark[1] * s * 1.15; p.b = dark[2] * s * 1.2; p.h += 0.25 * (grit - 0.8) * 5; }
+  });
+}
+
+/** Wind-packed snow seen from above: sastrugi ridges, drifts, a blue cast in the hollows. style = { color, shade, seed }. */
+export function snowLayers(size, style) {
+  const L = makeLayers(size), base = lin(style.color), shade = lin(style.shade), seed = style.seed | 0;
+  return paint(L, (u, v, p) => {
+    const n = fbm(u, v, 4, seed, 5), fine = valueNoise(u, v, 128, seed + 3), ridge = 1 - Math.abs(fbm(u * 1.0, v * 2.5, 6, seed + 2, 3) - 0.5) * 2;
+    const k = Math.min(1, Math.max(0, 0.35 + 0.9 * (n - 0.35) + 0.4 * (ridge - 0.6)));
+    p.r = shade[0] + (base[0] - shade[0]) * k; p.g = shade[1] + (base[1] - shade[1]) * k; p.b = shade[2] + (base[2] - shade[2]) * k;
+    p.rough = 0.55 + 0.3 * fine; p.metal = 0; p.h = 0.4 + 0.25 * (n - 0.5) + 0.2 * Math.max(0, ridge - 0.7) + 0.03 * fine;
+  });
+}
+
+export const SURFACE_LAYERS = Object.freeze({ facade: facadeLayers, curtain: curtainLayers, slit: slitLayers, roof: roofLayers, concrete: concreteLayers, stone: stoneLayers, ice: iceLayers, rock: rockLayers, steel: steelLayers, strata: strataLayers, sand: sandLayers, snow: snowLayers });
 
 const cache = new Map();
 /**

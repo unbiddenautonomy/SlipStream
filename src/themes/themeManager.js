@@ -11,6 +11,7 @@ import { deckLayers, trimLayers, bake, toMaps } from '../render/proceduralTextur
 import { createSkyMaterial } from './skyShader.js';
 import { createScenery } from '../render/scenery.js';
 import { createGround } from '../render/ground.js';
+import { createTerrain, TERRAIN } from '../render/terrain.js';
 import { skinDef, resolveRoadSkin, DEFAULT_ROAD_SKIN } from '../render/roadSkins.js';
 import { carEnvPanels } from '../render/carEnv.js';
 import cyber_grid from './cyberGrid.js';
@@ -79,7 +80,7 @@ export function createThemeManager({ pipeline }) {
   function hooksFor(id) {
     const def = get(id);
     const UP = new Vector3(0, 1, 0), dir = new Vector3(0, 1, 0), target = new Vector3(), frame = createTrackFrame();
-    const built = { scenery: null, ground: null };                  // what buildEnvironment made that setQuality reaches
+    const built = { scenery: null, ground: null, terrain: null };                  // what buildEnvironment made that setQuality reaches
     let a = null, dome = null, scene = null, lights = null, track = null;
     const hooks = createThemeHooks(def.id, {
       label: def.label,
@@ -97,9 +98,12 @@ export function createThemeManager({ pipeline }) {
         scene.add(dome);
         if (built.scenery) built.scenery.dispose();
         if (built.ground) built.ground.dispose();
-        built.ground = track ? createGround({ track, def }) : null;
+        if (built.terrain) built.terrain.dispose();
+        built.terrain = track && def.terrain ? createTerrain({ track, def, quality: ctx.quality, verge: ctx.jet ? TERRAIN.vergeJet : TERRAIN.vergeFlat }) : null;
+        if (built.terrain) scene.add(built.terrain.group);
+        built.ground = track && !built.terrain ? createGround({ track, def }) : null;
         if (built.ground) scene.add(built.ground.group);
-        built.scenery = track ? createScenery({ track, kit: def.scenery, density: ctx.density ?? 1, groundY: built.ground ? built.ground.y : null }) : null;
+        built.scenery = track ? createScenery({ track, kit: def.scenery, density: ctx.density ?? 1, groundY: built.ground ? built.ground.y : null, groundAt: built.terrain ? built.terrain.y : null }) : null;
         if (built.scenery) scene.add(built.scenery.group);
         dir.set(0, 1, 0);
         live.set(hooks, built);
@@ -122,6 +126,7 @@ export function createThemeManager({ pipeline }) {
         if (dome) { dome.removeFromParent(); dome = null; }
         if (built.scenery) { built.scenery.dispose(); built.scenery = null; }
         if (built.ground) { built.ground.dispose(); built.ground = null; }
+        if (built.terrain) { built.terrain.dispose(); built.terrain = null; }
         live.delete(hooks);
         a = null; scene = null; lights = null; track = null;
       },

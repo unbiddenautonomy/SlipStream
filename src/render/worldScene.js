@@ -8,7 +8,7 @@
 // sign or scenery instance that reaches inside the jet corridor is hidden until the race ends (jetCorridor.js).
 //
 // Created once. It owns the Scene, its FogExp2 (restyled, never replaced), the light rig (1 hemisphere, 1 directional,
-// 4 point lights; created once, restyled, none casts a shadow), the cockpit visor (camera-bound, created once) and, per
+// 4 point lights; created once, restyled; the directional one casts shadows where the look and the quality ask: sunShadow.js), the cockpit visor (camera-bound, created once) and, per
 // track, the kits that stand on the road: road, signs, obstacle skins, landmarks, ships, car trails, combat effects. The theme hooks own the surroundings: sky, fog and light values, reflections,
 // scenery. Presentation only: it reads the track, the obstacle defs and the public race state, never race.aux.
 // update order (4.3): render clock, tau, road, obstacles (at tau), signs, landmarks, ships, effects, target, visor;
@@ -30,6 +30,8 @@ import { createPitchLadder } from './jetLadder.js';
 import { createTipRibbons } from './jetTips.js';
 import { pickTarget } from './targeting.js';
 import { createRoadFurniture } from './roadFurniture.js';
+import { terrainOf, TERRAIN } from './terrain.js';
+import { createSunShadow } from './sunShadow.js';
 import { groundHeight } from './ground.js';
 
 const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
@@ -50,6 +52,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
   scene.add(hemi, sun, ...points);
   scene.add(camera);
   const lights = { hemi, sun, points };
+  const sunShadow = createSunShadow({ renderer: pipeline.renderer, sun, scene });   // off until a look with ThemeDef.sunShadow asks for it
   const visor = createCockpitVisor({ camera, scene });   // camera-bound, created once, restyled on load and look
   const ladder = createPitchLadder({ camera });          // Stage 4: the jet canopy's pitch ladder, created once
   const target = { id: -1, distance: 0, kind: 0 };
@@ -69,14 +72,14 @@ export function createWorldScene({ pipeline, themes, camera }) {
 
   /** The ThemeBuildContext of contract set 3 (a superset of Stage 1's { track, scene, quality }). */
   const buildContext = () => ({
-    track, scene, quality: profile.id, density: profile.density, pipeline, lights: { hemi, sun },
+    track, scene, quality: profile.id, density: profile.density, pipeline, lights: { hemi, sun }, jet: !!jetData,
     road: road ? { group: road.group, deck: road.materials.deck, trim: road.materials.trim } : undefined,
   });
 
   /** Guardrails and piers from the modelled kit, for the look's road skin (roadFurniture.js); rebuilt on every look. */
   function buildFurniture(def) {
     if (furniture) furniture.dispose();
-    furniture = createRoadFurniture({ track, rings, def, groundY: def.ground ? groundHeight(track, def.ground) : null });
+    furniture = createRoadFurniture({ track, rings, def, groundY: def.terrain ? terrainOf(track, def.terrain, jetData ? TERRAIN.vergeJet : TERRAIN.vergeFlat).heightAt : def.ground ? groundHeight(track, def.ground) : null });
     scene.add(furniture.group);
   }
 
@@ -122,9 +125,21 @@ export function createWorldScene({ pipeline, themes, camera }) {
     }
   }
   function environment(ctx) {
+    applySunShadow();                                  // before the build: whether there are shadows is part of every lit program
     theme.buildEnvironment(ctx);
+    markShadows();
     fogBase = scene.fog.density;
     scene.fog.density = fogBase * fogScale;
+  }
+  /** The sun casts shadows when the look asks for it (ThemeDef.sunShadow) and the quality level has a shadow map. */
+  function applySunShadow() {
+    const def = themes.get(theme.id);
+    sunShadow.set({ dir: def.sunShadow ? def.sunDir : null, size: profile.shadowMap || 0 });
+  }
+  /** Who casts and who receives. The cars keep their blob shadows: in the shade of a cliff they are all that grounds a car. */
+  function markShadows() {
+    sunShadow.mark(road && road.group, furniture && furniture.group, signs && signs.group, obstacles && obstacles.group, landmarks && landmarks.group,
+      ships && ships.group, scene.getObjectByName('scenery'), ...overrides);
   }
 
   /** Hide the scenery, landmarks and signs that reach inside the jet corridor (again after a look change rebuilt them). */
@@ -227,14 +242,18 @@ export function createWorldScene({ pipeline, themes, camera }) {
     setObstacles(defs) {
       obstacleDefs = defs;
       if (road) road.setObstaclePaint(defs);
-      if (obstacles) { obstacles.setObstacles(defs, skip); showOverrides(); }
+      if (obstacles) { obstacles.setObstacles(defs, skip); showOverrides(); markShadows(); }
     },
     setStudioTime(tau) { studioTime = tau; },
     /** A jet race's ring and hazard plan and corridor ({ elements: race.jetElements, corridor: race.tk.jet }), or null. */
     setJetRace(data) {
       if (!jetSkins) return;
+      const wasJet = !!jetData;
       jetData = data && data.elements && data.corridor ? data : null;
       jetSkins.setRace(jetData && jetData.elements, jetData && jetData.corridor);
+      // a look with land (terrain.js) keeps it out of the flight corridor: the land, what stands on it and the piers are rebuilt
+      const def = themes.get(theme.id);
+      if (def.terrain && wasJet !== !!jetData) { buildFurniture(def); environment(buildContext()); if (!jetData) compile(); }
       applyJetHide();
       // a jet race has the canopy, the ladder and the tip ribbons; a car race the car's visor and the trails
       visor.setLayout(jetData ? JET_VISOR : CAR_VISOR);
@@ -252,6 +271,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
       if (signs) signs.update(clock);
       if (landmarks) landmarks.update(clock);
       if (ships) ships.update(race, view, dt);
+      sunShadow.update(camera);
       if (trails) trails.update(race, view, dt);
       if (tips) tips.update(race, view, dt);
       if (vfx) vfx.update(race, view, dt);
@@ -262,7 +282,11 @@ export function createWorldScene({ pipeline, themes, camera }) {
       visor.update(race, view, dt, target, target.id >= 0 && ships ? ships.getMatrix(target.id) : null);
       if (jetData) ladder.update(race, view, dt, view ? view.cameraRoll || 0 : 0);
     },
-    setQuality(p) { profile = p || QUALITY_PROFILES.MEDIUM; if (vfx) vfx.setQuality(profile); },
+    setQuality(p) {
+      profile = p || QUALITY_PROFILES.MEDIUM;
+      if (vfx) vfx.setQuality(profile);
+      if (track && theme) { const was = sunShadow.enabled; applySunShadow(); markShadows(); if (was !== sunShadow.enabled) compile(); }
+    },
     setFogScale(k) {
       fogScale = k;
       scene.fog.density = fogBase * fogScale;
@@ -294,6 +318,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     get obstacles() { return obstacleDefs; },
     dispose() {
       clearTrack();
+      sunShadow.dispose();
       visor.dispose(); ladder.dispose();
       camera.removeFromParent();
     },
