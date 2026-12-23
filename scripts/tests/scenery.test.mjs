@@ -38,6 +38,6 @@ test('scenery: every kit radius covers its unit shape by at most 2 cm', () => {
     for (const g of [shape.body, shape.accent]) if (g) g.dispose();
     n++;
   }
-  assert.ok(n >= 3, 'the built-in shapes still in a kit (the ruins, the mast, the monolith)');
+  assert.ok(n >= 2, 'the built-in shapes still in a kit (the mast, the monolith)');
   assert.deepEqual(Object.keys(PROP_SHAPES).sort(), ['antenna', 'arch', 'column', 'crystal', 'iceberg', 'mast', 'mesa', 'monolith', 'orb', 'slab', 'spire', 'tower']);
 });

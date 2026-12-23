@@ -1,6 +1,6 @@
 // src/render/sunShadow.js — the sun's cast shadows (environment rebuild).
 //
-// createSunShadow({ renderer, sun, scene }) -> { enabled, set({ dir, size }), mark(...roots), update(camera), dispose() }
+// createSunShadow({ renderer, sun, scene }) -> { enabled, set({ dir, size }), mark(...roots), receive(...roots), update(camera), dispose() }
 //
 // One shadow map for the one directional light, over a square of land that travels with the camera: SUN_SHADOW.half
 // metres to each side of a point SUN_SHADOW.ahead metres in front of it. The square moves in whole texels, so a shadow's
@@ -39,13 +39,16 @@ export function createSunShadow({ renderer, sun, scene }) {
    * Every lit, opaque mesh under each root casts and receives (one flagged userData.thin only receives); the land keeps
    * the flags terrain.js gave it. Roots are the world's groups: nothing bound to the camera is ever passed.
    */
-  function mark(...roots) {
+  function flag(roots, cast) {
     for (const root of roots) if (root) root.traverse((o) => {
       if (!o.isMesh || (o.name && o.name.startsWith('terrain'))) return;
       const ok = enabled && shadowable(o);
-      o.castShadow = ok && !o.userData.thin; o.receiveShadow = ok;
+      o.castShadow = ok && cast && !o.userData.thin; o.receiveShadow = ok;
     });
   }
+  function mark(...roots) { flag(roots, true); }
+  /** The same, but nothing under these roots casts: for what has a shadow of its own (a car's blob) or is too costly to draw twice. */
+  function receive(...roots) { flag(roots, false); }
 
   return {
     get enabled() { return enabled; },
@@ -69,7 +72,7 @@ export function createSunShadow({ renderer, sun, scene }) {
       }
       if (!on) { sun.target.position.set(0, 0, 0); sun.target.updateMatrixWorld(); }
     },
-    mark,
+    mark, receive,
     /** Each frame: the square follows the camera, a whole texel at a time. */
     update(camera) {
       if (!enabled) return;

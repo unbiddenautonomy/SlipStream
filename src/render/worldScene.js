@@ -59,6 +59,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
 
   let track = null, hooks = null, prep = null, rings = null, road = null, furniture = null, obstacles = null, signs = null, landmarks = null, ships = null, trails = null, vfx = null;
   let jetSkins = null, jetData = null, jetHidden = null;   // Stage 4: the jet race's skins, plan and hidden scenery
+  let shipsMarked = 0;                                     // racers' models already flagged for the sun's shadows (markShips)
   let tips = null;                                    // Stage 4: wingtip vapour, in a jet race instead of the car trails
   let theme = null;                                   // the theme hooks whose environment stands (main swaps hooks.theme before setLook)
   let profile = pipeline.profile;
@@ -136,10 +137,21 @@ export function createWorldScene({ pipeline, themes, camera }) {
     const def = themes.get(theme.id);
     sunShadow.set({ dir: def.sunShadow ? def.sunDir : null, size: profile.shadowMap || 0 });
   }
-  /** Who casts and who receives. The cars keep their blob shadows: in the shade of a cliff they are all that grounds a car. */
+  /** Who casts and who receives: the world's own groups, then the racers. */
   function markShadows() {
     sunShadow.mark(road && road.group, furniture && furniture.group, signs && signs.group, obstacles && obstacles.group, landmarks && landmarks.group,
-      ships && ships.group, scene.getObjectByName('scenery'), scene.getObjectByName('groundCover'), ...overrides);
+      scene.getObjectByName('scenery'), scene.getObjectByName('groundCover'), ...overrides);
+    markShips();
+  }
+  /**
+   * A jet casts on the land it flies over. A car keeps its blob shadow, which grounds it in the shade of a cliff too, and
+   * only takes the shade it drives through: eight cars are too many meshes to draw twice. Models are built as racers
+   * first appear, so update() calls this again when the group has grown.
+   */
+  function markShips() {
+    if (!ships) { shipsMarked = 0; return; }
+    if (jetData) sunShadow.mark(ships.group); else sunShadow.receive(ships.group);
+    shipsMarked = ships.group.children.length;
   }
 
   /** Hide the scenery, landmarks and signs that reach inside the jet corridor (again after a look change rebuilt them). */
@@ -271,6 +283,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
       if (signs) signs.update(clock);
       if (landmarks) landmarks.update(clock);
       if (ships) ships.update(race, view, dt);
+      if (ships && ships.group.children.length !== shipsMarked) markShips();
       sunShadow.update(camera);
       if (trails) trails.update(race, view, dt);
       if (tips) tips.update(race, view, dt);
