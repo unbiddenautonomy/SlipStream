@@ -21,6 +21,8 @@ export const SURFACE = Object.freeze({
   rock: Object.freeze({ tile: 30 }),
   steel: Object.freeze({ tile: 8 }),
   strata: Object.freeze({ tile: 90 }),
+  sandstone: Object.freeze({ tile: 2.4 }),                         // stones you pass at a few metres: grain, thin beds, pits
+  leaves: Object.freeze({ tile: 1.2, relief: 4 }),                 // the leaf mass of a bush: small leaves over dark gaps
 });
 
 /**
@@ -205,7 +207,42 @@ export function strataLayers(size, style) {
   });
 }
 
-export const SURFACE_LAYERS = Object.freeze({ facade: facadeLayers, curtain: curtainLayers, slit: slitLayers, roof: roofLayers, concrete: concreteLayers, stone: stoneLayers, ice: iceLayers, rock: rockLayers, steel: steelLayers, strata: strataLayers });
+/**
+ * Weathered sandstone close up: sand grain, thin beds along u (a side wall's v is its height), pits and hairline cracks.
+ * Near white by default, because a modelled piece multiplies its own colour in. style = { color, stain, seed }.
+ */
+export function sandstoneLayers(size, style) {
+  const L = makeLayers(size), base = lin(style.color), stain = lin(style.stain), seed = style.seed | 0;
+  return paint(L, (u, v, p) => {
+    const n = fbm(u, v, 4, seed, 5), grain = valueNoise(u, v, 128, seed + 3), warp = 0.05 * (fbm(u, v, 3, seed + 7, 3) - 0.5), y = (v + warp) * 22, bed = hash(((Math.floor(y) % 22) + 22) % 22, 0, seed + 11), t = y - Math.floor(y);
+    const pit = Math.max(0, valueNoise(u, v, 26, seed + 13) - 0.74) * 3.2 * (0.4 + bed), crack = Math.abs(fbm(u, v, 3, seed + 17, 4) - 0.5) < 0.004 ? 1 : 0, joint = Math.max(0, 1 - Math.min(t, 1 - t) * 9) * (bed > 0.45 ? 1 : 0.25);
+    const k = (0.74 + 0.36 * n + 0.2 * (grain - 0.5) + 0.16 * (bed - 0.5)) * (1 - 0.45 * pit) * (1 - 0.3 * crack) * (1 - 0.16 * joint), d = Math.max(0, n - 0.52) * 1.6;
+    p.r = (base[0] + (stain[0] - base[0]) * d) * k; p.g = (base[1] + (stain[1] - base[1]) * d) * k; p.b = (base[2] + (stain[2] - base[2]) * d) * k;
+    p.rough = 0.9; p.metal = 0; p.h = 0.5 + 0.3 * (n - 0.5) + 0.1 * (bed - 0.5) + 0.07 * (grain - 0.5) - 0.3 * pit - 0.16 * crack - 0.14 * joint;
+  });
+}
+
+/**
+ * A bush's leaf mass: five layers of small leaves turned every way, the lower ones in the shade of the upper ones, and dark
+ * gaps between them. Grey, because a modelled plant multiplies its own colour in. style = { color, gap, cells, seed }.
+ */
+export function leavesLayers(size, style) {
+  const L = makeLayers(size), base = lin(style.color), gap = lin(style.gap), seed = style.seed | 0, C = style.cells | 0;
+  return paint(L, (u, v, p) => {
+    let k = 0, h = 0.05, vein = 0;
+    for (let q = 4; q >= 0 && k === 0; q--) {                                       // from the top layer down, the first leaf hit
+      const x = u * C + q * 0.37, y = v * C + q * 0.61, ix = Math.floor(x), iy = Math.floor(y);
+      for (let j = -1; j <= 1 && k === 0; j++) for (let i = -1; i <= 1; i++) {
+        const cx = (((ix + i) % C) + C) % C, cy = (((iy + j) % C) + C) % C, a = hash(cx, cy, seed + q * 31) * Math.PI, dx = x - (ix + i + hash(cx, cy, seed + q * 31 + 5)), dy = y - (iy + j + hash(cx, cy, seed + q * 31 + 9));
+        const along = (dx * Math.cos(a) + dy * Math.sin(a)) / 0.62, across = (-dx * Math.sin(a) + dy * Math.cos(a)) / 0.2, e = along * along + Math.abs(across) * (0.65 + 0.35 * Math.abs(across));
+        if (e < 1) { k = (0.34 + 0.13 * q) * (0.72 + 0.5 * hash(cx, cy, seed + q * 31 + 13)) * (0.8 + 0.25 * along); h = 0.12 + 0.17 * q + 0.14 * (1 - e); vein = Math.abs(across) < 0.12 ? 1 : 0; break; }
+      }
+    }
+    const c = k === 0 ? gap : base, m = k === 0 ? 1 : k * (1 + 0.18 * vein); set(p, c, m); p.rough = 0.78; p.metal = 0; p.h = h;
+  });
+}
+
+export const SURFACE_LAYERS = Object.freeze({ facade: facadeLayers, curtain: curtainLayers, slit: slitLayers, roof: roofLayers, concrete: concreteLayers, stone: stoneLayers, ice: iceLayers, rock: rockLayers, steel: steelLayers, strata: strataLayers, sandstone: sandstoneLayers, leaves: leavesLayers });
 
 const cache = new Map();
 /**

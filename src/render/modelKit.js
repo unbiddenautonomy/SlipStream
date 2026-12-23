@@ -33,6 +33,10 @@
 // hanging part of an obstacle, placed by code: see OBSTACLE_PARTS below for where each origin is).
 // kind is 'landform', 'building', 'rock', 'plant', 'road' or 'obstacle'. Unit-size pieces (bound near 1 to 3 m: rocks,
 // boulders, ice blocks, quartz, ice spires) are meant to be scaled up; everything else is real size.
+//
+// The verge set (scrub_*, grass_*, tree_*, rock_*) is dry-country scatter for beside the road: 150 to 310 triangles each, up
+// to 800 for a tree, one surface each (tree_juniper_a has two), nothing alpha-tested or seen only from one side but the
+// leaves on a bush's opaque body. Feet reach 0.05 to 0.25 m under the ground, so they may stand on a slope.
 import { BufferGeometry, Float32BufferAttribute, Matrix3, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -61,6 +65,9 @@ export const MODEL_INFO = Object.freeze({
   butte_a: info('butte_a.glb', 'landform', 'ground', 123.2, [188.9, 127.2, 176.3], 7999, ['strata']),
   canyon_wall_a: info('canyon_wall_a.glb', 'landform', 'ground', 206.4, [405.4, 102.2, 161.8], 12000, ['strata']),
   canyon_wall_b: info('canyon_wall_b.glb', 'landform', 'ground', 151.5, [295.4, 77.4, 146.4], 8999, ['strata']),
+  grass_a: info('grass_a.glb', 'plant', 'ground', 0.83, [1.017, 0.867, 1.108], 290, ['foliage']),
+  grass_b: info('grass_b.glb', 'plant', 'ground', 0.638, [1.085, 0.408, 1.017], 292, ['foliage']),
+  grass_c: info('grass_c.glb', 'plant', 'ground', 0.537, [0.682, 0.552, 0.701], 188, ['foliage']),
   headland_a: info('headland_a.glb', 'landform', 'waterline', 465.1, [869.7, 147.2, 620.8], 11999, ['strata']),
   headland_b: info('headland_b.glb', 'landform', 'waterline', 210, [399.7, 105.5, 354], 9000, ['strata']),
   ice_block_a: info('ice_block_a.glb', 'rock', 'waterline', 0.956, [1.531, 1.094, 1.179], 1400, ['ice']),
@@ -132,6 +139,16 @@ export const MODEL_INFO = Object.freeze({
   arch_span: kit('roadkit2.glb', 'arch_span', 'road', 'deck', 32, [8.997, 22.9, 44], 1324, ['concrete']),
   gantry_sign: kit('roadkit2.glb', 'gantry_sign', 'road', 'span', 17.56, [30.5, 9.961, 1.999], 800, ['galv', 'concrete', 'sign']),
   lamp_post: kit('roadkit2.glb', 'lamp_post', 'road', 'roadside', 10.806, [4.06, 10.78, 0.34], 154, ['galv', 'steel', 'lamp']),
+  rock_chunk_a: info('rock_chunk_a.glb', 'rock', 'ground', 1.327, [2.003, 1.04, 1.813], 206, ['sandstone']),
+  rock_chunk_b: info('rock_chunk_b.glb', 'rock', 'ground', 0.799, [1.123, 0.818, 1.152], 157, ['sandstone']),
+  rock_chunk_c: info('rock_chunk_c.glb', 'rock', 'ground', 1.172, [1.483, 1.223, 1.302], 186, ['sandstone']),
+  rock_rubble_a: info('rock_rubble_a.glb', 'rock', 'ground', 1.226, [2.112, 0.503, 2.202], 249, ['sandstone']),
+  rock_rubble_b: info('rock_rubble_b.glb', 'rock', 'ground', 0.874, [1.313, 0.422, 1.555], 208, ['sandstone']),
+  rock_slab_a: info('rock_slab_a.glb', 'rock', 'ground', 1.328, [2.2, 0.813, 1.332], 230, ['sandstone']),
+  rock_slab_b: info('rock_slab_b.glb', 'rock', 'ground', 1.184, [1.75, 0.642, 2.104], 177, ['sandstone']),
+  scrub_a: info('scrub_a.glb', 'plant', 'ground', 1.014, [1.342, 0.935, 1.677], 310, ['leafage']),
+  scrub_b: info('scrub_b.glb', 'plant', 'ground', 1.049, [1.805, 0.673, 1.46], 305, ['leafage']),
+  scrub_c: info('scrub_c.glb', 'plant', 'ground', 1.004, [1.438, 0.878, 1.32], 246, ['bark']),
   sea_cliff_a: info('sea_cliff_a.glb', 'landform', 'waterline', 182.2, [325.5, 80.9, 265.8], 11000, ['strata']),
   sea_stack_a: info('sea_stack_a.glb', 'landform', 'waterline', 48.6, [80.5, 58.1, 68.6], 4000, ['strata']),
   tower_block: info('tower_block.glb', 'building', 'ground', 106, [83.5, 105.9, 53.5], 3294, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'clad', 'steel'], LIGHTS),
@@ -139,6 +156,8 @@ export const MODEL_INFO = Object.freeze({
   tower_octa: info('tower_octa.glb', 'building', 'ground', 324.9, [60.8, 324.9, 60.8], 5438, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'steel', 'clad'], LIGHTS),
   tower_setback: info('tower_setback.glb', 'building', 'ground', 250.9, [51.5, 250.9, 51.5], 3474, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'clad', 'steel'], LIGHTS),
   tower_slab: info('tower_slab.glb', 'building', 'ground', 214.1, [65.5, 213.9, 35.5], 3552, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'steel', 'clad'], LIGHTS),
+  tree_dead_a: info('tree_dead_a.glb', 'plant', 'ground', 3.384, [2.434, 3.434, 1.895], 640, ['bark']),
+  tree_juniper_a: info('tree_juniper_a.glb', 'plant', 'ground', 2.877, [3.088, 2.904, 3.275], 796, ['bark', 'leafage']),
   tv_tower: info('tv_tower.glb', 'building', 'ground', 323.9, [57.4, 323.9, 57.4], 4302, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'clad', 'steel'], LIGHTS),
   // @model-info-end
 });
@@ -172,6 +191,9 @@ export const MODEL_SURFACES = Object.freeze({
   rubber: Object.freeze({ kind: 'concrete', style: Object.freeze({ color: 0x1c1c1e, seed: 60 }) }),
   foliage: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0xd4d8d0, dust: 0xf0f2ec, seed: 61 }) }),
   bark: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0xd8d2cc, dust: 0xf0ece6, seed: 62 }) }),
+  // small pieces beside the road, seen from a few metres: loose rock, the leaf mass of a bush or a small tree
+  sandstone: Object.freeze({ kind: 'sandstone', style: Object.freeze({ color: 0xf4efe8, stain: 0xe0b89a, seed: 71 }), env: 0.7 }),
+  leafage: Object.freeze({ kind: 'leaves', style: Object.freeze({ color: 0xffffff, gap: 0x2c2c22, cells: 15, seed: 72 }), env: 0.5 }),
   // a piece with its own baked textures (modelMaterials.js): how much sky it reflects, its glow, a fill light, an edge light
   baked: Object.freeze({ baked: true, env: 1.2, emissive: 1.5, fill: Object.freeze([0xcfc4ff, 0.3]), edge: Object.freeze([0xa9b4ff, 0.35]) }),
 });
