@@ -13,6 +13,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), D
 const RULES = [['mesa', 'landform', 'ground'], ['butte', 'landform', 'ground'], ['canyon_wall', 'landform', 'ground'], ['peak', 'landform', 'ground'], ['ridge', 'landform', 'ground'],
   ['iceberg', 'landform', 'waterline'], ['sea_', 'landform', 'waterline'], ['headland', 'landform', 'waterline'], ['ice_block', 'rock', 'waterline'], ['ice_spire', 'rock', 'ground'],
   ['tower', 'building', 'ground'], ['arcology', 'building', 'ground'], ['tv_tower', 'building', 'ground'], ['pine', 'plant', 'ground'],
+  ['scrub', 'plant', 'ground'], ['grass', 'plant', 'ground'], ['tree_', 'plant', 'ground'], ['rock_', 'rock', 'ground'],
   ['quartz', 'rock', 'ground'], ['asteroid', 'rock', 'centre'], ['boulder', 'rock', 'centre']];
 /** Files that hold several pieces, one per node: the kind of their pieces, and the anchor of each (default first). */
 const KITS = { 'roadkit.glb': 'road', 'roadkit2.glb': 'road', 'obstacles.glb': 'obstacle', 'obstacles2.glb': 'obstacle' };
