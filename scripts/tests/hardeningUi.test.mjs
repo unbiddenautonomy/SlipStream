@@ -21,7 +21,7 @@ test('the Studio preview draws the rows a default race races (activeObstacles), 
 });
 
 // ------------------------------------------------------------------------------------------------ the daily
-import { DEFAULT_LOADOUT, LIVERY_IDS, rivalLoadouts, rivalBasis } from '../../src/garage/loadouts.js';
+import { DEFAULT_LOADOUT, DAILY_BASIS, LIVERY_IDS, rivalLoadouts, rivalBasis } from '../../src/garage/loadouts.js';
 import { countdownText, msToNextDay } from '../../src/meta/dailyChallenge.js';
 import { dailyBestText, dailyLogLines } from '../../src/ui/metaScreens.js';
 import { dailyBestLine, signedSeconds } from '../../src/ui/awardView.js';
@@ -36,7 +36,7 @@ test('daily rivals depend on the day alone; a single race keeps drawing them aro
     assert.ok(grid(a, false, seed).every((r) => r.liveryId !== a.liveryId), 'a single race keeps rivals off the player paint');
   }
   assert.ok(differ > 0, 'two players get different rivals in a single race');
-  assert.equal(rivalBasis(a, true), DEFAULT_LOADOUT);
+  assert.equal(rivalBasis(a, true), DAILY_BASIS);
   assert.equal(rivalBasis(a, false), a);
 });
 

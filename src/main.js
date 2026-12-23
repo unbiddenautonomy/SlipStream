@@ -41,6 +41,7 @@ import { storage, loadSettings, saveSettings, loadBest, recordBest } from './eng
 import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
 import { createAudio } from './engine/audio.js';
 import { createGarageHooks } from './garage/garageHooks.js';
+import { loadCarFiles } from './garage/carFiles.js';
 import { rivalBasis } from './garage/loadouts.js';
 import { createAeroLabScene } from './garage/aeroLabScene.js';
 import { createGarageUi } from './garage/garageUi.js';
@@ -174,6 +175,9 @@ let photoFrom = 'paused';
 const meta = createMetaGame({ storage, today: () => dayKeyOf(new Date()), officialKey, onChange: () => refreshMetaUi() });
 const isUnlocked = (kind, id) => meta.hooks.isUnlocked(kind, id);
 const garage = createGarageHooks({ storage, isUnlocked });
+// Chassis saved as model files load behind the first screen. Until one is there its generated stand-in is shown; an open
+// garage swaps to it at once, a race that is running keeps the car it has.
+if (useWorld) loadCarFiles().then(() => { if (state.garageView) state.garageView.scene.refresh(); });
 /** Redraw what shows the progression (credits, medals, prices). Filled in by the screens as they are created. */
 const metaViews = new Set();
 function refreshMetaUi() { for (const f of metaViews) f(); }

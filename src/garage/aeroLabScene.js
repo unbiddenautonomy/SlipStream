@@ -4,7 +4,7 @@
 //
 //   createAeroLabScene({ pipeline, kit, reflect = true, base }) ->
 //     { scene, camera, studio, lab, state,
-//       show(loadout), setMode(mode), setFrame(rect, width, height), drag(dx, dy), zoom(factor), hold(on),
+//       show(loadout), refresh(), setMode(mode), setFrame(rect, width, height), drag(dx, dy), zoom(factor), hold(on),
 //       setReducedMotion(on), update(dt, time), readout(), labels(), dispose() }
 //
 // `pipeline` is src/render/pipeline.js (its makeEnvironment takes the studio's capture), `kit` is the session's high-detail
@@ -15,8 +15,8 @@ import { createAeroLab, LAB } from './aeroLab.js';
 import { THERMAL } from './aeroFlow.js';
 import { buildCarModel } from './carAssembler.js';
 import { createVehicleSpec } from '../contracts.js';
-import { SLOTS, resolveSpec, AERO_BALANCE } from './carParts.js';
-import { liveryOf, glowOf } from './loadouts.js';
+import { SLOTS, resolveSpec, sanitizeKit, AERO_BALANCE } from './carParts.js';
+import { paintOf, trailOf, glowOf, sanitizeLook, LOOK_SLOTS } from './loadouts.js';
 
 /**
  * The garage camera. It stays on the car's -Z side and looks at a point on the turntable's axis; the TURNTABLE turns the car.
@@ -74,19 +74,24 @@ export function createAeroLabScene({ pipeline, kit, reflect = true, base = creat
   /** Put a build on the turntable. A change of paint or glow recolours the car that is there; a change of parts swaps the model. */
   function show(loadout) {
     const s = state.shown, parts = loadout.parts;
-    if (s && SLOTS.every((k) => s.parts[k] === parts[k])) {
-      if (s.liveryId !== loadout.liveryId) state.model.setLivery(liveryOf(loadout.liveryId));
+    const look = sanitizeLook(loadout.look);
+    const pieces = sanitizeKit(loadout.kit, parts.chassis);
+    if (s && SLOTS.every((k) => s.parts[k] === parts[k]) && Object.keys(pieces).every((k) => s.pieces[k] === pieces[k])) {
+      if (s.liveryId !== loadout.liveryId || LOOK_SLOTS.some((k) => s.look[k] !== look[k])) state.model.setLivery(paintOf(loadout));
       if (s.glowId !== loadout.glowId) state.model.setGlow(glowOf(loadout.glowId));
+      state.model.setTrail(trailOf(loadout));
     } else {
       if (state.model) { state.model.root.removeFromParent(); state.model.dispose(); }
-      state.model = buildCarModel(kit, { parts, livery: liveryOf(loadout.liveryId), glow: glowOf(loadout.glowId), role: 'player' });
+      state.model = buildCarModel(kit, { parts, pieces, livery: paintOf(loadout), glow: glowOf(loadout.glowId), trail: trailOf(loadout), role: 'player' });
       state.model.root.position.y = RIDE; studio.stage.add(state.model.root);
       state.spec = resolveSpec(parts, base);
       state.model.update(state.cue, 5);                                        // the new car appears in the pose the old one had
       lab.setBuild(state.model, state.spec, AERO_BALANCE[parts.wing]);
     }
-    state.shown = { parts: { ...parts }, liveryId: loadout.liveryId, glowId: loadout.glowId };
+    state.shown = { parts: { ...parts }, liveryId: loadout.liveryId, glowId: loadout.glowId, look, pieces };
   }
+  /** Build the shown car again: a chassis' model file has arrived. */
+  function refresh() { const s = state.shown; if (!s) return; state.shown = null; show({ parts: s.parts, liveryId: s.liveryId, glowId: s.glowId, look: s.look, kit: s.pieces }); }
   /** mode: 'off' (showroom) | 'tunnel' | 'drift'. The camera goes to the mode's view; the player can still turn it. */
   function setMode(mode) {
     if (!GARAGE_CAM.views[mode] || mode === state.mode) return;
@@ -130,7 +135,7 @@ export function createAeroLabScene({ pipeline, kit, reflect = true, base = creat
     camera.lookAt(0, state.lookY, 0); camera.updateMatrixWorld();
   }
   return {
-    scene, camera, studio, lab, state, show, setMode, setFrame, drag, zoom, hold, setReducedMotion, update,
+    scene, camera, studio, lab, state, show, refresh, setMode, setFrame, drag, zoom, hold, setReducedMotion, update,
     /** The lab's numbers for the readout: see aeroLab.js. */
     readout: () => lab.readout(),
     /** Label positions in CSS pixels of the canvas: [{ id, text, x, y, visible }], the same array every call. */

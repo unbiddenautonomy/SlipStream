@@ -1,4 +1,7 @@
-// The twelve parts as geometry (three chassis, three wheel sets, three reactors, three aero kits).
+// The twelve code-drawn parts as geometry (three chassis, three wheel sets, three reactors, three aero kits).
+// The game's catalog (carParts.js) is the modelled cars today. Of the shapes here it draws the Interceptor body, the
+// hybrid wheels, the capacitor bank and the canard kit, as the stand-in of a part whose file has not loaded; the other
+// eight are retired from the catalog and are built only by tests and the `cars` check.
 // Pure three.js geometry, no DOM. Every builder returns surface-tagged geometries (carMaterial.tag) in metres.
 //
 // Car space (the ShipModel convention): origin 0.35 m above the road for a car at rest, +X right, +Y up, -Z nose.
@@ -6,8 +9,25 @@
 import { loft, loftSection, loftPoint, sectionPoint, rbox, box, rod, tube, plateYZ, plateXZ, wingElement, lathe, ringX, torusX, sweepX, merge, mirrorX, both, xform } from './carGeo.js';
 import { tag } from './carMaterial.js';
 import { Vector3 } from 'three';
+import { CAR_FOOTPRINT, CAR_MOUNTS } from '../contracts.js';
 
-export const ENV = Object.freeze({ halfWidth: 0.9, nose: -2.1, tail: 2.1, top: 0.75, road: -0.35, floor: -0.20, axleFront: -1.30, axleRear: 1.25 });
+/** The envelope of a build: the contract's shared footprint, and the height of the body's underside. */
+export const ENV = Object.freeze({ ...CAR_FOOTPRINT, floor: -0.20 });
+/**
+ * The contract's mounts (CAR_MOUNTS) of a generated chassis, from its hard points: { id: [x, y, z] } in car space.
+ * A wheel mount is the hub centre of the seat's wheel: the seat's outer face is the envelope's side less the fender's
+ * overhang. The assembler places every part from these, exactly as it will from the markers of a saved chassis file.
+ */
+export function chassisMounts(hard, fenderSpec) {
+  const over = fenderSpec ? fenderSpec.over : 0, out = {};
+  for (const [id, side, z] of [['wheel_fl', -1, ENV.axleFront], ['wheel_fr', 1, ENV.axleFront], ['wheel_rl', -1, ENV.axleRear], ['wheel_rr', 1, ENV.axleRear]]) {
+    const seat = CAR_MOUNTS[id].seat; out[id] = [side * (ENV.halfWidth - over - seat.width / 2), ENV.road + seat.radius, z];
+  }
+  out.reactor = hard.rearCore.slice(); out.wing = hard.wingMount.slice(); out.nose = hard.frontNose.slice(); out.roof = hard.roof.slice();
+  out.side_l = [-hard.side[0], hard.side[1], hard.side[2]]; out.side_r = hard.side.slice();
+  out.trail_l = [-hard.trail[0], hard.trail[1], hard.trail[2]]; out.trail_r = hard.trail.slice();
+  return out;
+}
 /** Detail levels. `ds`: loft step along the car, `sides`: points around a loft section, `seg`: segments around a wheel or nozzle, `fine`: small parts modelled (tread grooves and lugs, rounded spokes, nozzle vanes, collar rings). */
 export const QUALITY = Object.freeze({ high: { ds: 0.07, sides: 32, seg: 36, fine: true }, low: { ds: 0.14, sides: 18, seg: 20, fine: false } });
 const D = Math.PI / 180;
@@ -60,12 +80,12 @@ function interceptor(q) {
   add('paint', lo(tub, q))('glass', lo(canopy, q))('paint', lo(fairing, q));
   add('paint', both(lo(pod, q, { capStart: false })))('black', both(intake(pod, q)));
   add('carbon', floorPlate([[0.16, -2.06], [0.38, -2.02], [0.50, -1.92], [0.50, -0.94], [0.87, -0.78], [0.87, 0.84], [0.53, 0.90], [0.53, 1.64], [0.72, 1.72], [0.72, 2.02]]));
-  add('carbon', diffuser(0.54, 1.56, 2.02, 0.12, [-0.54, -0.42, -0.30, 0.30, 0.42, 0.54]));
+  const kit = { diffuser: [tag(diffuser(0.54, 1.56, 2.02, 0.12, [-0.54, -0.42, -0.30, 0.30, 0.42, 0.54]), 'carbon')] };      // the piece the garage can take off (carParts KITS)
   add('paint2', both(xform(rbox(0.13, 0.06, 0.07, 0.022), { pos: [0.53, 0.40, -0.62] })))('carbon', both(rod([0.34, 0.27, -0.62], [0.50, 0.39, -0.62], 0.011, 6)));
   for (const th of [30 * D, 150 * D]) { const { p } = loftPoint(tub, -1.84, th); add('head', xform(rbox(0.085, 0.012, 0.05, 0.005, 1), { pos: [p.x, p.y + 0.002, p.z] })); }
   { const [fence, lamp] = tailFences(0.70, 2.02); add('carbon', fence)('tail', lamp); }
   add('accent', both(stripOn(pod, -0.45, 0.80, 50 * D)));
-  return { list: add.list, hard: { frontNose: [0, -0.12, -1.98], wingMount: [0, 0.31, 1.78], rearCore: [0, 0.03, 1.88], noseHalf: 0.27, trail: [0.70, -0.12, 2.03], pivot: { f: [0.34, -0.10, 0.08], r: [0.42, -0.10, 0.10] } }, fender: { style: 'cycle', a0: -64 * D, a1: 80 * D, over: 0.01 } };
+  return { list: add.list, kit, hard: { roof: [0, 0.71, 0.15], side: [0.875, 0.0, 0.35], frontNose: [0, -0.12, -1.98], wingMount: [0, 0.31, 1.78], rearCore: [0, 0.03, 1.88], noseHalf: 0.27, trail: [0.70, -0.12, 2.03], pivot: { f: [0.34, -0.10, 0.08], r: [0.42, -0.10, 0.10] } }, fender: { style: 'cycle', a0: -64 * D, a1: 80 * D, over: 0.01 } };
 }
 
 function dart(q) {
@@ -87,12 +107,12 @@ function dart(q) {
   const halo = []; for (let i = 0; i <= 10; i++) { const a = Math.PI * i / 10; halo.push([-0.25 * Math.cos(a), 0.33 + 0.17 * Math.sin(a), 0.12 - 0.56 * Math.sin(a)]); }
   add('carbon', merge([tube(halo, 0.02, 8), rod([0, 0.50, -0.42], [0, 0.21, -0.56], 0.016, 8)]));
   add('carbon', floorPlate([[0.30, -1.98], [0.36, -1.70], [0.40, -0.92], [0.80, -0.70], [0.80, 0.80], [0.50, 0.88], [0.50, 1.64], [0.62, 1.70], [0.62, 2.00]]));
-  add('carbon', diffuser(0.48, 1.56, 2.00, 0.11, [-0.48, -0.30, 0.30, 0.48], 0.30));
+  const kit = { diffuser: [tag(diffuser(0.48, 1.56, 2.00, 0.11, [-0.48, -0.30, 0.30, 0.48], 0.30), 'carbon')] };      // the piece the garage can take off (carParts KITS)
   add('paint2', both(xform(rbox(0.11, 0.05, 0.06, 0.02), { pos: [0.50, 0.30, -0.50] })))('carbon', both(rod([0.34, 0.20, -0.50], [0.47, 0.29, -0.50], 0.009, 6)));
   for (const th of [40 * D, 140 * D]) { const { p } = loftPoint(tub, -1.70, th); add('head', xform(rbox(0.04, 0.012, 0.08, 0.005, 1), { pos: [p.x, p.y + 0.002, p.z] })); }
   { const [fence, lamp] = tailFences(0.60, 2.00, 0.18); add('carbon', fence)('tail', lamp); }
   add('accent', both(stripOn(pod, -0.30, 0.78, 55 * D)));
-  return { list: add.list, hard: { frontNose: [0, -0.07, -2.00], wingMount: [0, 0.20, 1.76], rearCore: [0, 0.0, 1.90], noseHalf: 0.11, trail: [0.60, -0.13, 2.01], pivot: { f: [0.19, -0.10, 0.06], r: [0.29, -0.10, 0.10] } }, fender: null };
+  return { list: add.list, kit, hard: { roof: [0, 0.66, 0.35], side: [0.77, -0.03, 0.45], frontNose: [0, -0.07, -2.00], wingMount: [0, 0.20, 1.76], rearCore: [0, 0.0, 1.90], noseHalf: 0.11, trail: [0.60, -0.13, 2.01], pivot: { f: [0.19, -0.10, 0.06], r: [0.29, -0.10, 0.10] } }, fender: null };
 }
 
 function titan(q) {
@@ -111,11 +131,11 @@ function titan(q) {
   add('steel', merge([tube([[-0.43, 0.38, 0.74], [-0.38, 0.70, 0.74], [0.38, 0.70, 0.74], [0.43, 0.38, 0.74]], 0.026, 8), rod([-0.38, 0.70, 0.74], [-0.36, 0.49, 1.62], 0.02, 8), rod([0.38, 0.70, 0.74], [0.36, 0.49, 1.62], 0.02, 8)]));
   add('steel', merge([tube([[-0.42, -0.14, -2.03], [-0.42, 0.12, -2.07], [0.42, 0.12, -2.07], [0.42, -0.14, -2.03]], 0.022, 8), rod([-0.42, -0.02, -2.06], [0.42, -0.02, -2.06], 0.018, 8)]));
   add('carbon', floorPlate([[0.44, -1.98], [0.50, -1.70], [0.50, -0.92], [0.86, -0.78], [0.86, 0.86], [0.50, 0.90], [0.50, 1.64], [0.74, 1.72], [0.74, 2.02]]));
-  add('carbon', diffuser(0.54, 1.62, 2.02, 0.10, [-0.54, -0.32, 0.32, 0.54], 0.32));
+  const kit = { diffuser: [tag(diffuser(0.54, 1.62, 2.02, 0.10, [-0.54, -0.32, 0.32, 0.54], 0.32), 'carbon')] };      // the piece the garage can take off (carParts KITS)
   add('head', both(merge([xform(rbox(0.085, 0.022, 0.02, 0.006, 1), { pos: [0.31, 0.05, -2.012] }), xform(rbox(0.085, 0.022, 0.02, 0.006, 1), { pos: [0.31, 0.01, -2.012] })])));
   { const [fence, lamp] = tailFences(0.72, 2.03, 0.24); add('carbon', fence)('tail', lamp); }
   add('accent', both(xform(box(0.006, 0.012, 1.20), { pos: [0.868, 0.03, 0.05] })));
-  return { list: add.list, hard: { frontNose: [0, -0.10, -2.02], wingMount: [0, 0.49, 1.74], rearCore: [0, 0.07, 2.00], noseHalf: 0.45, trail: [0.72, -0.10, 2.04], pivot: { f: [0.42, -0.10, 0.10], r: [0.46, -0.10, 0.12] } }, fender: { style: 'box', a0: -80 * D, a1: 85 * D, over: 0.02 } };
+  return { list: add.list, kit, hard: { roof: [0, 0.74, 0.0], side: [0.865, 0.03, 0.05], frontNose: [0, -0.10, -2.02], wingMount: [0, 0.49, 1.74], rearCore: [0, 0.07, 2.00], noseHalf: 0.45, trail: [0.72, -0.10, 2.04], pivot: { f: [0.42, -0.10, 0.10], r: [0.46, -0.10, 0.12] } }, fender: { style: 'box', a0: -80 * D, a1: 85 * D, over: 0.02 } };
 }
 export const CHASSIS = Object.freeze({ dart_mk1: dart, interceptor_v8: interceptor, titan_rig: titan });
 
@@ -138,15 +158,15 @@ function wheel(id, rear, q) {
   const grooves = id === 'hybrid_tread' && q.fine ? [-W / 5, 0, W / 5] : [];
   spin('rubber', lathe(tyreProfile(R, W, RIM, grooves), 'x', seg));
   // barrel (seen from outside through the spokes) and the outer lip
-  spin('alloy', lathe([[RIM - 0.004, fx + 0.035], [RIM - 0.004, fx + 0.02], [RIM - 0.03, fx - 0.01], [RIM - 0.035, -W / 2 + 0.03], [RIM - 0.045, -W / 2 + 0.03], [RIM - 0.04, fx - 0.015], [RIM - 0.012, fx + 0.035]], 'x', seg));
+  spin('rim', lathe([[RIM - 0.004, fx + 0.035], [RIM - 0.004, fx + 0.02], [RIM - 0.03, fx - 0.01], [RIM - 0.035, -W / 2 + 0.03], [RIM - 0.045, -W / 2 + 0.03], [RIM - 0.04, fx - 0.015], [RIM - 0.012, fx + 0.035]], 'x', seg));
   spin('steel', ringX(0.06, RIM - 0.05, fx - 0.075, seg, 0.022));
-  spin('alloy', lathe([[0.0, fx + 0.03], [0.028, fx + 0.03], [0.045, fx + 0.012], [0.062, fx - 0.015], [0.062, fx - 0.07], [0.0, fx - 0.07]], 'x', q.fine ? 16 : 10));
+  spin('rim', lathe([[0.0, fx + 0.03], [0.028, fx + 0.03], [0.045, fx + 0.012], [0.062, fx - 0.015], [0.062, fx - 0.07], [0.0, fx - 0.07]], 'x', q.fine ? 16 : 10));
   const spokes = [], r0 = 0.05, r1 = RIM - 0.008, len = r1 - r0, mid = (r0 + r1) / 2;
   const spoke = (w, t, ang, twist = 0, dz = 0) => (q.fine ? rbox(t, len, w, Math.min(0.006, w / 3), 1) : box(t, len, w)).rotateY(twist).translate(fx + 0.004, mid, dz).rotateX(ang);
   if (id === 'drift_slicks') for (let k = 0; k < 5; k++) for (const o of [-0.035, 0.035]) spokes.push(spoke(0.026, 0.026, k * 72 * D, 0, o));
   if (id === 'hybrid_tread') for (let k = 0; k < 10; k++) spokes.push(spoke(0.024, 0.022, k * 36 * D));
   if (id === 'mag_claws') { for (let k = 0; k < 12; k++) spokes.push(spoke(0.075, 0.008, k * 30 * D, 38 * D)); spokes.push(ringX(RIM - 0.065, RIM - 0.008, fx + 0.006, seg, 0.01)); }
-  spin('alloy', merge(spokes));
+  spin('rim', merge(spokes));
   spin('accent', torusX(RIM - 0.045, 0.0055, fx - 0.03, seg, q.fine ? 5 : 4));
   if (id === 'drift_slicks' && q.fine) spin('red', ringX(R - 0.062, R - 0.05, W / 2 + 0.0015, seg, 0.003));
   if (id === 'hybrid_tread' && q.fine) spin('yellow', ringX(R - 0.062, R - 0.05, W / 2 + 0.0015, seg, 0.003));
@@ -158,7 +178,7 @@ function wheel(id, rear, q) {
     const shoes = []; for (let k = 0; k < 30; k++) shoes.push(box(W * 0.13, 0.008, 0.03).translate(0, R - 0.002, 0).rotateX(k * 12 * D));
     spin('steel', merge(shoes));
   }
-  fixed('paint2', xform(rbox(0.06, 0.085, 0.17, 0.02, 1), { pos: [fx - 0.075, RIM - 0.105, 0] }).rotateX(-125 * D));
+  fixed('detail', xform(rbox(0.06, 0.085, 0.17, 0.02, 1), { pos: [fx - 0.075, RIM - 0.105, 0] }).rotateX(-125 * D));
   fixed('steel', xform(rbox(0.07, 0.22, 0.09, 0.02, 1), { pos: [fx - 0.14, 0, 0] }));
   return { R, W, RIM, spin: spin.list, fixed: fixed.list };
 }
@@ -166,7 +186,7 @@ function wheel(id, rear, q) {
 export function fender(spec, R, W) {
   const boxy = spec.style === 'box', hw = W / 2 + spec.over, r0 = R + (boxy ? 0.065 : 0.04), t = boxy ? 0.026 : 0.011, c = boxy ? 0.006 : 0.018;
   const outline = [[-hw, r0], [-hw * 0.55, r0 + c * 0.8], [0, r0 + c], [hw * 0.55, r0 + c * 0.8], [hw, r0], [hw, r0 - t], [0, r0 + c - t], [-hw, r0 - t]];
-  return tag(sweepX(outline, spec.a0, spec.a1, 16, true), 'paint');
+  return tag(sweepX(outline, spec.a0, spec.a1, 16, true), 'panel');      // wheel space: no decal
 }
 export const WHEELS = Object.freeze({ drift_slicks: (rear, q) => wheel('drift_slicks', rear, q), hybrid_tread: (rear, q) => wheel('hybrid_tread', rear, q), mag_claws: (rear, q) => wheel('mag_claws', rear, q) });
 

@@ -7,9 +7,12 @@ import {
   createPartLoadoutHooks, createStageHooks,
 } from '../../src/contracts.js';
 import { createStorage } from '../../src/engine/storage.js';
-import { allBuilds, DEFAULT_PARTS } from '../../src/garage/carParts.js';
-import { DEFAULT_LOADOUT, LIVERIES, GLOWS, sameLoadout } from '../../src/garage/loadouts.js';
+import { allBuilds, DEFAULT_PARTS, sanitizeKit } from '../../src/garage/carParts.js';
+import { DEFAULT_LOADOUT, DEFAULT_LOOK, LIVERIES, GLOWS, sameLoadout } from '../../src/garage/loadouts.js';
 import { createGarageHooks, kitLevel } from '../../src/garage/garageHooks.js';
+import { adoptTestWheel } from '../lib/testParts.mjs';
+
+adoptTestWheel();      // gives the builds with the green car's wheels a shape of their own (see testParts.mjs)
 
 function fakeLocalStorage() {
   const m = new Map();
@@ -21,12 +24,15 @@ function rig(opts = {}) {
   const garage = createGarageHooks({ storage, onLoadoutChanged: (spec, loadout) => calls.push({ spec, loadout }), ...opts.deps });
   return { ls, storage, calls, garage, hooks: garage.hooks, writes0: ls.writes };
 }
-const FAST = { parts: { chassis: 'dart_mk1', wheels: 'mag_claws', reactor: 'overdrive_turbine', wing: 'low_drag_fin' }, liveryId: 'racing_red', glowId: 'amber' };
+const FAST = { parts: { chassis: 'basilisk_xp', wheels: 'vortex_blades', reactor: 'hex_drive', wing: 'swan_neck_wing' }, liveryId: 'racing_red', glowId: 'amber' };      // the green prototype with its own parts
 const request = (role, quality, loadout = DEFAULT_LOADOUT, more = {}) => ({ vehicleType: 'car', role, body: 0xffffff, glow: 0x4ad8ff, loadout, quality, ...more });
 const stored = (r) => JSON.parse(r.ls.map.get(STORAGE_KEYS.garage));
 
+/** A build as the garage returns it: with the default looks and body kit where the test names none. */
+const full = (l) => ({ look: { ...DEFAULT_LOOK }, kit: sanitizeKit(null, l.parts.chassis), ...l });
+
 test('contract set 4: version 3, the garage key and storage key, three new hook members with stock defaults', () => {
-  assert.equal(CONTRACT_VERSION, 6);
+  assert.equal(CONTRACT_VERSION, 7);
   assert.deepEqual(KEYMAP.garage, ['KeyB']);
   const used = Object.entries(KEYMAP).filter(([name]) => name !== 'garage').flatMap(([, codes]) => codes);
   assert.ok(!used.includes('KeyB') && !used.includes('KeyT'), 'KeyB and KeyT are bound to nothing else');
@@ -55,14 +61,14 @@ test('a fresh garage holds the default build and writes nothing; the build is fr
 test('setLoadout: sanitized, stored as { v: 1, loadout }, announced once with the resolved spec; the same build again does nothing', () => {
   const r = rig();
   const fitted = r.garage.setLoadout({ ...FAST, glowId: 'no_such_glow', extra: 1 });
-  assert.deepEqual(fitted, { ...FAST, glowId: 'ice' });
+  assert.deepEqual(fitted, full({ ...FAST, glowId: 'ice' }));
   assert.equal(r.garage.getLoadout(), fitted);
   assert.ok(Object.isFrozen(fitted) && Object.isFrozen(fitted.parts));
-  assert.deepEqual(stored(r), { v: 1, loadout: { ...FAST, glowId: 'ice' } });
+  assert.deepEqual(stored(r), { v: 1, loadout: full({ ...FAST, glowId: 'ice' }) });
   assert.equal(r.calls.length, 1);
   assert.equal(r.calls[0].loadout, fitted);
   assert.deepEqual(validateVehicleSpec(r.calls[0].spec), []);
-  assert.ok(Math.abs(r.calls[0].spec.topSpeed - 104.0375) < 1e-9);
+  assert.ok(Math.abs(r.calls[0].spec.topSpeed - 100 * 1.015 * 0.97) < 1e-9);
   const writes = r.ls.writes;
   assert.equal(r.garage.setLoadout({ ...FAST, glowId: 'ice' }), fitted, 'an equal build returns the fitted object');
   assert.equal(r.ls.writes, writes);
@@ -71,47 +77,47 @@ test('setLoadout: sanitized, stored as { v: 1, loadout }, announced once with th
   const mine = { parts: { ...FAST.parts }, liveryId: 'graphite', glowId: 'lime' };
   const next = r.garage.setLoadout(mine);
   assert.notEqual(next, mine); assert.notEqual(next.parts, mine.parts);
-  mine.parts.chassis = 'titan_rig';
-  assert.equal(r.garage.getLoadout().parts.chassis, 'dart_mk1');
+  mine.parts.chassis = 'interceptor_v8';
+  assert.equal(r.garage.getLoadout().parts.chassis, 'basilisk_xp');
 });
 
 test('the fitted build survives a reload; a damaged or foreign stored value gives the default', () => {
   const r = rig();
   r.garage.setLoadout(FAST);
   const again = rig({ ls: r.ls });
-  assert.deepEqual(again.garage.getLoadout(), FAST);
+  assert.deepEqual(again.garage.getLoadout(), full(FAST));
   assert.equal(again.calls.length, 0, 'loading announces nothing');
   for (const text of ['{not json', '{"v":2,"loadout":{}}', '{"v":1}', '{"v":1,"loadout":7}', '{"v":1,"loadout":{"parts":{"chassis":"wing"},"liveryId":3}}']) {
     const ls = fakeLocalStorage(); ls.map.set(STORAGE_KEYS.garage, text);
     assert.deepEqual(rig({ ls }).garage.getLoadout(), DEFAULT_LOADOUT, text);
   }
-  const ls = fakeLocalStorage(); ls.map.set(STORAGE_KEYS.garage, JSON.stringify({ v: 1, loadout: { parts: { chassis: 'titan_rig', wheels: 'low_drag_fin' }, liveryId: 'graphite', glowId: 'violet' } }));
-  assert.deepEqual(rig({ ls }).garage.getLoadout(), { parts: { ...DEFAULT_PARTS, chassis: 'titan_rig' }, liveryId: 'graphite', glowId: 'violet' }, 'a part in the wrong slot falls back alone');
+  const ls = fakeLocalStorage(); ls.map.set(STORAGE_KEYS.garage, JSON.stringify({ v: 1, loadout: { parts: { chassis: 'basilisk_xp', wheels: 'swan_neck_wing', reactor: 'overdrive_turbine' }, liveryId: 'graphite', glowId: 'violet' } }));
+  assert.deepEqual(rig({ ls }).garage.getLoadout(), full({ parts: { ...DEFAULT_PARTS, chassis: 'basilisk_xp' }, liveryId: 'graphite', glowId: 'violet' }), 'a part in the wrong slot and a retired part fall back alone');
 });
 
 test('unlocks: a locked item is replaced by the starter of its slot, at load and when fitting; starters are never locked', () => {
-  const locked = new Set(['titan_rig', 'racing_red', 'amber']), asked = [];
+  const locked = new Set(['vortex_blades', 'racing_red', 'amber']), asked = [];
   const isUnlocked = (kind, id) => { asked.push(kind); return !locked.has(id); };
-  const ls = fakeLocalStorage(); ls.map.set(STORAGE_KEYS.garage, JSON.stringify({ v: 1, loadout: { ...FAST, parts: { ...FAST.parts, chassis: 'titan_rig' } } }));
+  const ls = fakeLocalStorage(); ls.map.set(STORAGE_KEYS.garage, JSON.stringify({ v: 1, loadout: FAST }));
   const r = rig({ ls, deps: { isUnlocked } });
-  assert.deepEqual(r.garage.getLoadout(), { parts: { ...FAST.parts, chassis: 'interceptor_v8' }, liveryId: 'arctic_silver', glowId: 'ice' });
+  assert.deepEqual(r.garage.getLoadout(), full({ parts: { ...FAST.parts, wheels: 'hybrid_tread' }, liveryId: 'ceramic_white', glowId: 'ice' }));
   assert.deepEqual([...new Set(asked)].sort(), ['glow', 'livery', 'part']);
-  const fitted = r.garage.setLoadout({ parts: { ...DEFAULT_PARTS, chassis: 'titan_rig', wing: 'tri_wing_downforce' }, liveryId: 'cobalt_blue', glowId: 'amber' });
-  assert.deepEqual(fitted, { parts: { ...DEFAULT_PARTS, wing: 'tri_wing_downforce' }, liveryId: 'cobalt_blue', glowId: 'ice' });
+  const fitted = r.garage.setLoadout({ parts: { ...DEFAULT_PARTS, wheels: 'vortex_blades', wing: 'swan_neck_wing' }, liveryId: 'cobalt_blue', glowId: 'amber' });
+  assert.deepEqual(fitted, full({ parts: { ...DEFAULT_PARTS, wing: 'swan_neck_wing' }, liveryId: 'cobalt_blue', glowId: 'ice' }));
   // everything locked: the default build is still fitted, because starters are not asked about
   const none = rig({ deps: { isUnlocked: () => false } });
-  assert.deepEqual(none.garage.setLoadout(FAST), DEFAULT_LOADOUT);
+  assert.deepEqual(none.garage.setLoadout(FAST), full({ parts: { ...DEFAULT_PARTS }, liveryId: 'ceramic_white', glowId: 'ice' }), 'the starter parts and paint; FAST names no look, so it keeps the plain one');
   // rivals and models are not checked against the player's unlocks
-  const model = r.hooks.createShipModel(request('rival', 'LOW', { ...FAST, parts: { ...FAST.parts, chassis: 'titan_rig' } }));
-  assert.equal(model.info.triangles, r.hooks.createShipModel(request('rival', 'LOW', { ...DEFAULT_LOADOUT, parts: { ...FAST.parts, chassis: 'titan_rig' } })).info.triangles);
-  assert.notEqual(model.info.triangles, r.hooks.createShipModel(request('rival', 'LOW', FAST)).info.triangles, 'the locked chassis was built for the rival');
+  const model = r.hooks.createShipModel(request('rival', 'LOW', FAST));
+  assert.equal(model.info.triangles, r.hooks.createShipModel(request('rival', 'LOW', { ...DEFAULT_LOADOUT, parts: FAST.parts })).info.triangles);
+  assert.notEqual(model.info.triangles, r.hooks.createShipModel(request('rival', 'LOW', { ...FAST, parts: { ...FAST.parts, wheels: 'hybrid_tread' } })).info.triangles, 'the locked wheels were built for the rival');
 });
 
 test('reset: back to the default build, stored and announced', () => {
   const r = rig();
   r.garage.setLoadout(FAST);
   assert.deepEqual(r.garage.reset(), DEFAULT_LOADOUT);
-  assert.deepEqual(stored(r).loadout, { parts: { ...DEFAULT_PARTS }, liveryId: 'arctic_silver', glowId: 'ice' });
+  assert.deepEqual(stored(r).loadout, JSON.parse(JSON.stringify(DEFAULT_LOADOUT)));
   assert.equal(r.calls.length, 2);
   assert.equal(r.garage.reset(), r.garage.getLoadout());
   assert.equal(r.calls.length, 2);
@@ -137,8 +143,9 @@ test('resolveVehicleSpec: the stock loadout gives the Stage 1 car, every build a
 
 test('describeLivery: the paint and the glow palette of the build; anything else gives the defaults', () => {
   const { hooks } = rig();
-  assert.deepEqual(hooks.describeLivery(FAST), { body: LIVERIES.racing_red.primary, glow: GLOWS.amber.color });
-  const def = { body: LIVERIES.arctic_silver.primary, glow: GLOWS.ice.color };
+  assert.deepEqual(hooks.describeLivery(FAST), { body: LIVERIES.racing_red.primary, glow: GLOWS.amber.color, trail: GLOWS.amber.color });
+  assert.equal(hooks.describeLivery({ ...FAST, look: { trail: 'lime' } }).trail, GLOWS.lime.color, 'a trail colour of its own');
+  const def = { body: LIVERIES.ceramic_white.primary, glow: GLOWS.ice.color, trail: GLOWS.ice.color };
   assert.deepEqual(hooks.describeLivery(createPartLoadoutHooks().getDefaultLoadout()), def);
   assert.deepEqual(hooks.describeLivery(null), def);
 });
@@ -214,7 +221,7 @@ test('models own no geometry and recycle their materials: a second grid builds n
   assert.equal(new Set(lit1).size, 4, 'one lit material per car');
   for (const m of first) m.dispose();
   for (const m of first) m.dispose();                                   // a second dispose hands nothing back twice
-  assert.equal(flames, 7, 'one flame on the turbine, two on each capacitor bank, none on the ghost');
+  assert.equal(flames, 8, 'two on each Gemini Core and on the Hex Drive, which stands in as one here; none on the ghost');
   assert.equal(kit.stats().materials, 4 + 1 + flames, 'four lit materials, the ghost material and the flames wait in the kit');
   const second = grid();
   assert.equal(kit.stats().geometries, geos, 'the same builds again: no new geometry');
@@ -223,7 +230,7 @@ test('models own no geometry and recycle their materials: a second grid builds n
   // a recycled material shows its new car's paint and reflection map, not the old one's
   const paint = (m) => m.material.userData.car.uPaintA.value.getHex();
   assert.equal(paint(second[0]), LIVERIES.racing_red.primary);
-  assert.equal(paint(second[1]), LIVERIES.arctic_silver.primary);
+  assert.equal(paint(second[1]), LIVERIES.ceramic_white.primary);
   for (const m of second) m.dispose();
   const env = { isTexture: true }, again = hooks.createShipModel(request('player', 'HIGH', { ...FAST, liveryId: 'cobalt_blue' }, { envMap: env }));
   assert.equal(paint(again), LIVERIES.cobalt_blue.primary); assert.equal(again.material.envMap, env);

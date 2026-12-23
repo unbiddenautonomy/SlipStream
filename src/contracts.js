@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 6;
+export const CONTRACT_VERSION = 7;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -1183,13 +1183,129 @@ export function createThemeHooks(themeId = 'cyber_grid', overrides = {}) {
  * @property {Object<string, string>} parts
  * @property {string} liveryId
  * @property {string} glowId
+ * @property {Object<string, string>} [look]  Contract set 8, optional. One id per CAR_LOOK_SLOTS entry (paint finish,
+ *   accent colour, rims, window tint, decal, trail colour): looks that need no fitting. A missing field or id means the default look.
+ * @property {Object<string, string>} [kit]   Contract set 8, optional. One id per CAR_KIT_SLOTS entry: the body kit
+ *   pieces, which are made per chassis. A missing field or id means the chassis' own ('stock') piece.
  */
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Contract set 8: the car customization standard. One saved model file per PART, never one per build: the game puts
+// the parts together at load. Every chassis carries the same named mounts with the same seats, so any wheel, reactor
+// or wing fits any chassis; every part uses the same material names, so paint, finish, rims, tint and glow reach all
+// of them. Jets get their own mounts in a later set and share `mount_reactor` and CAR_MATERIALS.
+//
+// A part file is in car space as glTF writes it: metres, +Y up, +X right, the nose toward -Z, the origin 0.35 m above
+// the road for a car at rest. A wheel, reactor or wing file has its origin at its mount.
+
+/** The slots whose parts change the VehicleSpec (garage/carParts.js SLOTS). Each has one mount, or four for the wheels. */
+export const CAR_PART_SLOTS = Object.freeze(['chassis', 'wheels', 'reactor', 'wing']);
+/**
+ * Body kit slots: front splitter, side skirts, rear diffuser, roof scoop, front fender vents, engine cover. These
+ * pieces follow one body's skin, so each chassis brings its own. No effect on the VehicleSpec. Canopy and lamps are
+ * not slots: they stay in the body and take their colour through CAR_MATERIALS.
+ */
+export const CAR_KIT_SLOTS = Object.freeze(['splitter', 'skirts', 'diffuser', 'scoop', 'vents', 'cover']);
+/** Look slots: settings of the shared materials and effects. They fit every part and need no model file. */
+export const CAR_LOOK_SLOTS = Object.freeze(['finish', 'accent', 'rims', 'tint', 'decal', 'trail']);
+/** The ids every chassis shares in a kit slot: its own piece, and no piece at all. */
+export const KIT_STOCK = 'stock', KIT_NONE = 'none';
+/** The kit slots a car can go without. Vents and engine cover close a hole in the body, so they are always fitted. */
+export const CAR_KIT_REMOVABLE = Object.freeze(['splitter', 'skirts', 'diffuser', 'scoop']);
+
+/**
+ * The nominal footprint of a car (car space, metres) and the hitbox of all of them. A saved chassis may differ by some
+ * centimetres: its axles are read from its markers.
+ */
+export const CAR_FOOTPRINT = Object.freeze({ halfWidth: 0.9, nose: -2.1, tail: 2.1, top: 0.75, road: -0.35, axleFront: -1.30, axleRear: 1.25 });
+
+/**
+ * The mounts of a car chassis: the name of the marker (an empty node) in the chassis' model file, the slot that
+ * plugs into it, and its seat, the room the chassis keeps free there (metres).
+ *   wheel    marker at the hub centre of the largest wheel that fits. Seat: `radius`, `width`. A narrower wheel is
+ *            set flush with the seat's outer face; every wheel stands on the road (hub height = its own radius).
+ *   reactor  marker at the tail centre, +Z rearward. Seat: a box `width` x `height`, reaching `depth` ahead of it.
+ *   wing     marker on the rear deck. Seat: a level pad `width` x `length`, its normal +Y.
+ *   roof, nose, side_l, side_r   spare pads for parts to come (scoops, lamps, canards, pods). side pads face outward.
+ *   trail_l, trail_r             no part: where the light trails leave the car.
+ * A chassis file may save its own seat sizes as custom properties of the marker (glTF extras: `radius`, `width`,
+ * `height`, `depth`, `length`). The wheels and the reactor are scaled from the seat below to that one.
+ * `required`: a chassis file without it is rejected (garage/partStandard.js).
+ */
+export const CAR_MOUNTS = Object.freeze({
+  wheel_fl: Object.freeze({ node: 'mount_wheel_fl', slot: 'wheels', required: true, seat: Object.freeze({ radius: 0.34, width: 0.28 }) }),
+  wheel_fr: Object.freeze({ node: 'mount_wheel_fr', slot: 'wheels', required: true, seat: Object.freeze({ radius: 0.34, width: 0.28 }) }),
+  wheel_rl: Object.freeze({ node: 'mount_wheel_rl', slot: 'wheels', required: true, seat: Object.freeze({ radius: 0.36, width: 0.34 }) }),
+  wheel_rr: Object.freeze({ node: 'mount_wheel_rr', slot: 'wheels', required: true, seat: Object.freeze({ radius: 0.36, width: 0.34 }) }),
+  reactor: Object.freeze({ node: 'mount_reactor', slot: 'reactor', required: true, seat: Object.freeze({ width: 0.90, height: 0.44, depth: 0.64 }) }),
+  wing: Object.freeze({ node: 'mount_wing', slot: 'wing', required: true, seat: Object.freeze({ width: 0.60, length: 0.25 }) }),
+  roof: Object.freeze({ node: 'mount_roof', slot: null, required: false, seat: Object.freeze({ width: 0.30, length: 0.30 }) }),
+  nose: Object.freeze({ node: 'mount_nose', slot: null, required: false, seat: Object.freeze({ width: 0.20, length: 0.15 }) }),
+  side_l: Object.freeze({ node: 'mount_side_l', slot: null, required: false, seat: Object.freeze({ width: 0.25, length: 0.15 }) }),
+  side_r: Object.freeze({ node: 'mount_side_r', slot: null, required: false, seat: Object.freeze({ width: 0.25, length: 0.15 }) }),
+  trail_l: Object.freeze({ node: 'mount_trail_l', slot: null, required: false, seat: null }),
+  trail_r: Object.freeze({ node: 'mount_trail_r', slot: null, required: false, seat: null }),
+});
+export const CAR_MOUNT_IDS = Object.freeze(Object.keys(CAR_MOUNTS));
+
+/** Mesh nodes of a chassis file: `body` is everything fixed to the chassis, `kit_<slot>` its own piece for a kit slot. */
+export const CAR_BODY_NODE = 'body';
+export const kitNodeName = (slot) => 'kit_' + slot;
+
+/**
+ * A wheel, a reactor or a wing saved as a model file: one file per part, never per chassis. `CAR_PART_NODES[slot]` is
+ * the node that holds the part's meshes. The node's origin is the part's origin, the axes are the car's (+X right,
+ * +Y up, +Z rearward), the sizes are metres, the materials are CAR_MATERIALS. The game puts the origin on the mount.
+ *   wheel    the right-hand wheel and everything that spins. Origin at the hub centre, axle along X, outer face +X.
+ *            Custom properties `radius`, `width` (measured from the mesh when missing). The game mirrors it for the
+ *            left and scales radius and width to each seat. `wheel_fixed` (optional, beside it, same origin): what
+ *            does not spin (calliper, disc, upright).
+ *   reactor  origin on `mount_reactor`: the housing reaches ahead of it (-Z), the nozzle behind (+Z). Custom properties
+ *            `width`, `height`, `depth`. Scaled uniformly to the smaller of seat width / width and seat height /
+ *            height, and moved forward until its rearmost point is inside the footprint. Every empty whose name starts
+ *            with `nozzle` (one to four, custom property `radius`) is the centre of an outlet: a flame leaves it toward +Z.
+ *   wing     origin on `mount_wing`: the middle of its base on the deck, span along X, trailing edge +Z. Custom
+ *            properties `width`, `length` of the base. Never stretched; shrunk uniformly where the pad, or the room
+ *            above and behind the mount, is smaller. It is the rear element alone.
+ *            `flap` (optional, a child): an air brake, turned about X through its own origin (trailing edge up).
+ */
+export const CAR_PART_NODES = Object.freeze({ wheels: 'wheel', reactor: 'reactor', wing: 'wing' });
+export const CAR_WHEEL_FIXED_NODE = 'wheel_fixed';
+export const CAR_WING_FLAP_NODE = 'flap';
+export const CAR_NOZZLE_PREFIX = 'nozzle';
+export const CAR_NOZZLE_MAX = 4;
+
+/**
+ * The material names of a part file and what the game does with each. A material whose name STARTS with one of these
+ * (so `.001` or `ss_glass_quarter` is fine) is driven by the build; any other material keeps its saved look. A mesh's
+ * vertex colour (COLOR_0) multiplies the colour either way: it holds baked shading. Glass keeps its saved opacity.
+ * Only the front of a face is drawn: every visible face points outward, and a thin sheet seen from both sides has two.
+ * Textures are not drawn.
+ *   paint      the livery's main colour, in the chosen finish, with the chosen decal
+ *   trim       the livery's second colour (wings, reactor housing, mirrors)
+ *   accent     the accent colour: small painted details (brake callipers, pinstripes, badges)
+ *   glass      the window tint
+ *   glow       the accent strips: the glow palette colour
+ *   rim        the wheel rims: the chosen rim finish
+ *   tyre       fixed rubber
+ *   lamp_head, lamp_tail   the lamps: the game drives their brightness (braking, Limp Mode hazard)
+ */
+export const CAR_MATERIALS = Object.freeze({
+  paint: 'ss_paint', trim: 'ss_trim', accent: 'ss_accent', glass: 'ss_glass', glow: 'ss_glow', rim: 'ss_rim', tyre: 'ss_tyre', lamp_head: 'ss_lamp_head', lamp_tail: 'ss_lamp_tail',
+});
+/** The CAR_MATERIALS key a material name stands for, or null for a material that keeps its saved look. Longest prefix wins. */
+export function carMaterialRole(name) {
+  let best = null;
+  if (typeof name === 'string') for (const k of Object.keys(CAR_MATERIALS)) if (name.startsWith(CAR_MATERIALS[k]) && (best === null || CAR_MATERIALS[k].length > CAR_MATERIALS[best].length)) best = k;
+  return best;
+}
 
 /**
  * @typedef {Object} PartLoadoutHooks
  * @property {() => PartLoadout} getDefaultLoadout
  * @property {(loadout: PartLoadout, base: VehicleSpec) => VehicleSpec} resolveVehicleSpec  Must return a valid VehicleSpec of the same type.
- * @property {(loadout: PartLoadout) => {body: number, glow: number}} describeLivery        Flat colours for the debug car.
+ * @property {(loadout: PartLoadout) => {body: number, glow: number, trail?: number}} describeLivery   Flat colours for the debug car.
+ *   `trail` (contract set 8, optional): the colour of the exhaust flame and the light trails; missing means `glow`.
  * @property {ShipModelFactory|null} [createShipModel]  Stage 3: builds the model of one racer. null = the stock car.
  * @property {(spec: VehicleSpec, loadout: PartLoadout) => void} [onLoadoutChanged]
  *   Contract set 4. Called by the garage after the fitted build changed and was stored. Stage 5 listens here.
@@ -1242,6 +1358,7 @@ export function createThemeHooks(themeId = 'cyber_grid', overrides = {}) {
  * @property {'player'|'rival'|'ghost'} role
  * @property {number} body             0xRRGGBB.
  * @property {number} glow             0xRRGGBB.
+ * @property {number} [trail]          Contract set 8, optional. 0xRRGGBB of the exhaust flame and the trails. Default: `glow`.
  * @property {PartLoadout|null} loadout  The racer's build. Since contract set 4 also set for a rival and for the ghost
  *                                     when the race carries one (RaceConfig.loadouts, race.ghost.loadout); null still
  *                                     means "no build": the stock look.

@@ -2,7 +2,7 @@
 // no three.js. It knows nothing about the 3D scene: it reports what the player points at and picks, and is told what to show.
 //
 //   createGarageUi({ parent, loadout, base, isUnlocked, keys, onPreview, onEquip, onMode, onAction, onOrbit, onZoom, onHold }) ->
-//     { root, state, setLoadout(loadout), setTab(tab), setHover(id | null), setMode(mode), setReadout(readout), setLabels(labels),
+//     { root, state, setLoadout(loadout), setTab(tab), setHover(slot, id | null), setMode(mode), setReadout(readout), setLabels(labels),
 //       freeRect(), focus(), dispose() }
 //
 //   onPreview(loadout | null)  the build to SHOW (the equipped one with the pointed-at item fitted), or null for the equipped build
@@ -23,33 +23,55 @@
 // tab row, the card list and the mode switch. The root is focusable (tabIndex -1), so a click on any free part of the
 // garage keeps the focus inside it. While the focus is outside the root the caller handles the same actions through
 // the input module (main.js, prompt section 6.15).
-import { createVehicleSpec } from '../contracts.js';
-import { PARTS, SLOTS, partsOf, resolveSpec } from './carParts.js';
+import { createVehicleSpec, CAR_KIT_SLOTS } from '../contracts.js';
+import { PARTS, SLOTS, partsOf, resolveSpec, kitOptions, sanitizeKit, KIT_LABEL, KIT_PIECES } from './carParts.js';
 import { statRanges, compareStats, traits, partEffects, PART_TEXT, SLOT_LABEL } from './garageStats.js';
-import { LIVERIES, GLOWS, LIVERY_IDS, GLOW_IDS } from './loadouts.js';
+import { LIVERIES, GLOWS, LIVERY_IDS, GLOW_IDS, LOOKS, LOOK_SLOTS, LOOK_LABEL, looksOf, sanitizeLook } from './loadouts.js';
 import { creditsText } from '../ui/awardView.js';
 
 export const GARAGE_UI = Object.freeze({
   previewDelay: 120,                       // ms the pointer rests on a card before the car changes (the bars change at once)
   wheelZoom: 0.0012,                       // zoom factor = exp(deltaY * wheelZoom), deltaY clamped to +-240 per event
   gap: 12, edge: 16,                       // CSS pixels kept clear between the car's rectangle and the panels, and the window's edge
-  tabs: Object.freeze(['chassis', 'wheels', 'reactor', 'wing', 'livery', 'glow']),
+  tabs: Object.freeze(['chassis', 'wheels', 'reactor', 'wing', 'body', 'livery', 'glow']),
   modes: Object.freeze([['off', 'Showroom'], ['tunnel', 'Wind tunnel'], ['drift', 'Drift test']]),
   keys: Object.freeze({ back: Object.freeze(['Escape', 'KeyB']), test: Object.freeze(['KeyT']) }),   // main.js passes KEYMAP.pause + KEYMAP.garage for back
 });
-const TAB_LABEL = { ...SLOT_LABEL, livery: 'Paint', glow: 'Glow' };
-const KIND = { chassis: 'part', wheels: 'part', reactor: 'part', wing: 'part', livery: 'livery', glow: 'glow' };
+const TAB_LABEL = { ...SLOT_LABEL, body: 'Body', livery: 'Paint', glow: 'Glow' };
+/** The slots each tab lists, one titled section each. A tab that is not here lists the slot of its own name. */
+const SECTIONS = Object.freeze({ wheels: ['wheels', 'rims'], body: CAR_KIT_SLOTS, livery: ['livery', 'finish', 'accent', 'decal', 'tint'], glow: ['glow', 'trail'] });
+const SECTION_LABEL = { wheels: 'Wheel set', livery: 'Colours', glow: 'Glow colour', ...LOOK_LABEL, ...KIT_LABEL };
+const isLook = (slot) => LOOK_SLOTS.includes(slot), isKit = (slot) => CAR_KIT_SLOTS.includes(slot);
+const KIND = { chassis: 'part', wheels: 'part', reactor: 'part', wing: 'part', livery: 'livery', glow: 'glow' };      // looks and body kit pieces are free
 const css = (n) => '#' + n.toString(16).padStart(6, '0');
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-const itemsOf = (tab) => (tab === 'livery' ? LIVERY_IDS : tab === 'glow' ? GLOW_IDS : partsOf(tab));
-const current = (loadout, tab) => (tab === 'livery' ? loadout.liveryId : tab === 'glow' ? loadout.glowId : loadout.parts[tab]);
-/** The loadout with one item changed. */
-export const withItem = (loadout, tab, id) => (tab === 'livery' ? { ...loadout, liveryId: id } : tab === 'glow' ? { ...loadout, glowId: id } : { ...loadout, parts: { ...loadout.parts, [tab]: id } });
+const itemsOf = (loadout, slot) => (slot === 'livery' ? LIVERY_IDS : slot === 'glow' ? GLOW_IDS : isLook(slot) ? looksOf(slot) : isKit(slot) ? kitOptions(loadout.parts.chassis, slot) : partsOf(slot));
+const current = (loadout, slot) => (slot === 'livery' ? loadout.liveryId : slot === 'glow' ? loadout.glowId : isLook(slot) ? sanitizeLook(loadout.look)[slot]
+  : isKit(slot) ? sanitizeKit(loadout.kit, loadout.parts.chassis)[slot] : loadout.parts[slot]);
+/** The loadout with one item changed: a part, a paint, a glow, a look or a body kit piece. */
+export const withItem = (loadout, slot, id) => (slot === 'livery' ? { ...loadout, liveryId: id } : slot === 'glow' ? { ...loadout, glowId: id }
+  : isLook(slot) ? { ...loadout, look: { ...loadout.look, [slot]: id } } : isKit(slot) ? { ...loadout, kit: { ...loadout.kit, [slot]: id } } : { ...loadout, parts: { ...loadout.parts, [slot]: id } });
+const nameOf = (slot, id) => (slot === 'livery' ? LIVERIES[id].name : slot === 'glow' ? GLOWS[id].name : isLook(slot) ? LOOKS[slot][id].name : isKit(slot) ? KIT_PIECES[id] || id : PARTS[id].name);
+/** The background of a card's colour dot: what the look does to this build, not to a neutral car. */
+function swatchOf(loadout, slot, id) {
+  const l = LIVERIES[slot === 'livery' ? id : loadout.liveryId] || LIVERIES[LIVERY_IDS[0]], main = css(l.primary), second = css(l.secondary);
+  if (slot === 'livery') return `linear-gradient(135deg, ${main} 0 62%, ${second} 62% 100%)`;
+  if (slot === 'glow') return css(GLOWS[id].color);
+  const x = LOOKS[slot][id];
+  if (slot === 'trail') return css((GLOWS[x.glowId || loadout.glowId] || GLOWS.ice).color);
+  if (slot === 'accent') return x.trim ? second : css(x.color);
+  if (slot === 'rims') return x.body ? main : css(x.color);
+  if (slot === 'tint') return `linear-gradient(135deg, #ffffff55, transparent 45%), ${css(x.color)}`;
+  if (slot === 'finish') return `radial-gradient(circle at 35% 30%, rgba(255, 255, 255, ${(0.95 - x.roughness).toFixed(2)}), transparent ${Math.round(20 + 70 * x.roughness)}%), ${main}`;
+  // decal: seen from above, 60 cm of the car's width across the dot; the sill band along the bottom
+  const pc = (m) => (50 + m / 0.6 * 100).toFixed(0) + '%';
+  return [...x.bands.map(([c, h]) => `linear-gradient(90deg, transparent ${pc(c - h)}, ${second} ${pc(c - h)} ${pc(c + h)}, transparent ${pc(c + h)})`), ...(x.sill === null ? [] : [`linear-gradient(0deg, ${second} 0 28%, transparent 28%)`]), `linear-gradient(${main}, ${main})`].join(', ');
+}
 export const buildName = (loadout) => SLOTS.map((s) => PARTS[loadout.parts[s]].name).join(' · ');
 
 export function createGarageUi({ parent, loadout, base = createVehicleSpec(), isUnlocked = () => true, keys = GARAGE_UI.keys, onPreview = () => {}, onEquip = () => {}, onMode = () => {}, onAction = () => {}, onOrbit = () => {}, onZoom = () => {}, onHold = () => {}, shop = null }) {
   const ranges = statRanges(base);
-  const state = { equipped: loadout, tab: 'chassis', hover: null, mode: 'off', timer: 0, free: null, confirm: null, note: '' };
+  const state = { equipped: loadout, tab: 'chassis', hover: null /* { slot, id } */, mode: 'off', timer: 0, free: null, confirm: null, note: '' };
   const root = el('div', 'garage'); root.setAttribute('role', 'region'); root.setAttribute('aria-label', 'Garage');
   root.tabIndex = -1; root.dataset.ownKeys = '1';
 
@@ -119,8 +141,8 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   root.append(stage, labels, top, partsPanel, perf, readout, hint);
   parent.append(root);
 
-  const locked = (tab, id) => isUnlocked(KIND[tab], id) !== true;
-  const candidate = () => (state.hover ? withItem(state.equipped, state.tab, state.hover) : state.equipped);
+  const locked = (slot, id) => !!KIND[slot] && isUnlocked(KIND[slot], id) !== true;
+  const candidate = () => (state.hover ? withItem(state.equipped, state.hover.slot, state.hover.id) : state.equipped);
   const spec = (l) => resolveSpec(l.parts, base);
 
   function renderTop() {
@@ -134,41 +156,48 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   }
   function renderList() {
     renderTabs();
-    const focused = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;      // keep the keyboard's place across a rebuild
+    const at = list.contains(document.activeElement) ? document.activeElement.dataset : null, focused = at && { slot: at.slot, id: at.id };      // keep the keyboard's place across a rebuild
+    const top = list.scrollTop, slots = (SECTIONS[state.tab] || [state.tab]).filter((slot) => itemsOf(state.equipped, slot).length);
     list.replaceChildren(); list.className = 'g-list' + (state.tab === 'livery' || state.tab === 'glow' ? ' g-swatches' : '');
-    for (const id of itemsOf(state.tab)) {
-      const fitted = current(state.equipped, state.tab) === id, lock = locked(state.tab, id), card = el('button', 'g-card'); card.type = 'button'; card.dataset.id = id;
-      if (fitted) card.setAttribute('aria-pressed', 'true'); if (lock && !shop) card.setAttribute('aria-disabled', 'true'); if (lock) card.dataset.locked = '1';
-      if (state.tab === 'livery') {
-        const l = LIVERIES[id], sw = el('span', 'g-swatch'); sw.style.background = `linear-gradient(135deg, ${css(l.primary)} 0 62%, ${css(l.secondary)} 62% 100%)`;
-        card.append(sw, el('span', 'g-name', l.name));
-      } else if (state.tab === 'glow') {
-        const g = GLOWS[id], sw = el('span', 'g-swatch g-dot'); sw.style.background = css(g.color);
-        card.append(sw, el('span', 'g-name', g.name));
-      } else {
-        const head = el('span', 'g-card-head'); head.append(el('span', 'g-name', PARTS[id].name));
-        card.append(head, el('span', 'g-text', PART_TEXT[id]));
-        const chips = el('span', 'g-chips');
-        for (const e of partEffects(state.equipped.parts, id, base, ranges)) chips.append(el('span', 'g-chip ' + (e.verdict > 0 ? 'good' : e.verdict < 0 ? 'bad' : ''), e.label + (e.text ? ' ' + e.text : '')));
-        if (chips.childElementCount) card.append(chips);
-      }
-      const price = lock && shop ? shop.priceOf(KIND[state.tab], id) : 0;
-      const badge = !lock ? 'Fitted' : !shop ? 'Locked' : state.confirm === id ? `Buy for ${creditsText(price)}?` : `${creditsText(price)} credits`;
-      if (fitted || lock) (card.querySelector('.g-card-head') || card).append(el('span', 'g-badge' + (lock ? ' lock' : '') + (state.confirm === id ? ' ask' : ''), badge));
-      card.addEventListener('pointerenter', () => setHover(id, true)); card.addEventListener('pointerleave', () => setHover(null, true));
-      card.addEventListener('focus', () => setHover(id, true)); card.addEventListener('blur', () => setHover(null, true));
-      card.addEventListener('click', () => { if (lock) { if (shop) buy(id); else onAction('locked', id); return; } if (!fitted) onEquip(withItem(state.equipped, state.tab, id)); });
-      list.append(card);
-      if (id === focused) card.focus();
+    if (!slots.length) list.append(el('p', 'g-text', 'This chassis has no separate body pieces.'));
+    for (const slot of slots) {
+      if (slots.length > 1 || isKit(slot)) list.append(el('h2', 'g-section', SECTION_LABEL[slot]));
+      for (const id of itemsOf(state.equipped, slot)) list.append(card(slot, id));
     }
+    list.scrollTop = top;
+    if (focused) [...list.querySelectorAll('.g-card')].find((c) => c.dataset.slot === focused.slot && c.dataset.id === focused.id)?.focus({ preventScroll: true });
+  }
+  function card(slot, id) {
+    const fitted = current(state.equipped, slot) === id, lock = locked(slot, id), c = el('button', 'g-card'); c.type = 'button'; c.dataset.slot = slot; c.dataset.id = id;
+    if (fitted) c.setAttribute('aria-pressed', 'true'); if (lock && !shop) c.setAttribute('aria-disabled', 'true'); if (lock) c.dataset.locked = '1';
+    c.setAttribute('aria-label', `${SECTION_LABEL[slot] || TAB_LABEL[slot]}: ${nameOf(slot, id)}`);
+    if (SLOTS.includes(slot)) {
+      const head = el('span', 'g-card-head'); head.append(el('span', 'g-name', PARTS[id].name));
+      c.append(head, el('span', 'g-text', PART_TEXT[id]));
+      const chips = el('span', 'g-chips');
+      for (const e of partEffects(state.equipped.parts, id, base, ranges)) chips.append(el('span', 'g-chip ' + (e.verdict > 0 ? 'good' : e.verdict < 0 ? 'bad' : ''), e.label + (e.text ? ' ' + e.text : '')));
+      if (chips.childElementCount) c.append(chips);
+    } else {
+      c.classList.add('g-pick');
+      if (!isKit(slot)) { const sw = el('span', 'g-swatch' + (slot === 'glow' || slot === 'trail' ? ' g-dot' : '')); sw.style.background = swatchOf(state.equipped, slot, id); c.append(sw); }
+      c.append(el('span', 'g-name', nameOf(slot, id)));
+    }
+    const price = lock && shop ? shop.priceOf(KIND[slot], id) : 0;
+    const badge = !lock ? 'Fitted' : !shop ? 'Locked' : state.confirm === id ? `Buy for ${creditsText(price)}?` : `${creditsText(price)} credits`;
+    if (fitted || lock) (c.querySelector('.g-card-head') || c).append(el('span', 'g-badge' + (lock ? ' lock' : '') + (state.confirm === id ? ' ask' : ''), badge));
+    const point = { slot, id };
+    c.addEventListener('pointerenter', () => setHover(point, true)); c.addEventListener('pointerleave', () => setHover(null, true));
+    c.addEventListener('focus', () => setHover(point, true)); c.addEventListener('blur', () => setHover(null, true));
+    c.addEventListener('click', () => { if (lock) { if (shop) buy(slot, id); else onAction('locked', id); return; } if (!fitted) onEquip(withItem(state.equipped, slot, id)); });
+    return c;
   }
   /** Stage 5: the first click on a card the player does not own asks, the second buys it and fits it. */
-  function buy(id) {
-    const kind = KIND[state.tab];
+  function buy(slot, id) {
+    const kind = KIND[slot];
     if (state.confirm !== id) { state.confirm = id; state.note = ''; renderList(); renderShop(); return; }
     state.confirm = null;
     const r = shop.buy(kind, id);
-    if (r.ok) { state.note = 'Bought'; onEquip(withItem(state.equipped, state.tab, id)); }
+    if (r.ok) { state.note = 'Bought'; onEquip(withItem(state.equipped, slot, id)); }
     else if (r.reason === 'credits') state.note = `${creditsText(shop.priceOf(kind, id) - shop.credits())} more credits needed`;
     else state.note = '';
     renderList(); renderShop();
@@ -181,8 +210,8 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   }
   function refresh() { renderList(); renderPerf(); renderShop(); }
   function renderPerf() {
-    const eq = spec(state.equipped), cand = spec(candidate()), comparing = !!state.hover && current(state.equipped, state.tab) !== state.hover && KIND[state.tab] === 'part';
-    versus.textContent = comparing ? 'With ' + PARTS[state.hover].name + ' fitted' : 'Fitted build';
+    const eq = spec(state.equipped), cand = spec(candidate()), comparing = !!state.hover && KIND[state.hover.slot] === 'part' && current(state.equipped, state.hover.slot) !== state.hover.id;
+    versus.textContent = comparing ? 'With ' + PARTS[state.hover.id].name + ' fitted' : 'Fitted build';
     for (const r of compareStats(eq, comparing ? cand : eq, ranges)) {
       let row = rows.get(r.id);
       if (!row) {
@@ -199,14 +228,15 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
     traitList.replaceChildren();
     for (const t of traits(comparing ? cand : eq, base)) { const li = el('li', t.verdict > 0 ? 'good' : t.verdict < 0 ? 'bad' : '', t.label + (t.text ? ' ' + t.text : '')); li.title = t.note; traitList.append(li); }
   }
-  function setHover(id, fromPointer = false) {
-    if (state.hover === id) return;
-    state.hover = id; renderPerf();
+  /** point: { slot, id } or null. */
+  function setHover(point, fromPointer = false) {
+    if (state.hover === point || (state.hover && point && state.hover.slot === point.slot && state.hover.id === point.id)) return;
+    state.hover = point; renderPerf();
     clearTimeout(state.timer);
     const send = () => onPreview(state.hover ? candidate() : null);
-    if (fromPointer && id) state.timer = setTimeout(send, GARAGE_UI.previewDelay); else send();
+    if (fromPointer && point) state.timer = setTimeout(send, GARAGE_UI.previewDelay); else send();
   }
-  function setTab(tab) { if (!GARAGE_UI.tabs.includes(tab)) return; root.classList.remove('stats'); state.tab = tab; state.confirm = null; state.note = ''; state.hover = null; clearTimeout(state.timer); onPreview(null); renderList(); renderPerf(); }
+  function setTab(tab) { if (!GARAGE_UI.tabs.includes(tab)) return; root.classList.remove('stats'); state.tab = tab; state.confirm = null; state.note = ''; state.hover = null; clearTimeout(state.timer); onPreview(null); list.scrollTop = 0; renderList(); renderPerf(); }
   function setMode(mode) {
     state.mode = mode; renderTop(); hint.hidden = mode !== 'off'; readout.hidden = mode === 'off';
     cells = (CELLS[mode] || []).map(([label, get]) => { const c = el('span', 'g-cell'), b = el('b'); c.append(el('small', '', label), b); return { c, b, get, text: '' }; });
@@ -256,7 +286,7 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   root.addEventListener('keydown', onKey);
   renderTop(); renderList(); renderPerf(); renderShop();
   return {
-    root, state, setLoadout, refresh, setTab, setHover: (id) => setHover(id, false), setMode, setReadout, setLabels, freeRect,
+    root, state, setLoadout, refresh, setTab, setHover: (slot, id) => setHover(id ? { slot, id } : null, false), setMode, setReadout, setLabels, freeRect,
     focus() { (list.querySelector('[aria-pressed="true"]') || list.querySelector('button') || root).focus(); },
     dispose() { clearTimeout(state.timer); root.removeEventListener('keydown', onKey); stage.removeEventListener('wheel', onWheel); root.remove(); },
   };
