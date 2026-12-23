@@ -98,6 +98,10 @@
 .controls-card .menu-keys { grid-template-columns: 1fr; gap: 6px; font-size: 14px; }
 .controls-go { margin-top: 12px; padding: 12px; font-weight: 700; background: rgb(40, 120, 220); border-radius: 6px; }
 
+/* ---- the colour card before a race with a look-alike ---- */
+:is(.touch, .compact) .paint-veil { padding-top: calc(8px + var(--st)); padding-bottom: calc(8px + var(--sb)); }
+.compact .paint-card { gap: 8px; padding: 10px 14px; overscroll-behavior: contain; }
+
 /* ---- every button is a finger's size ---- */
 :is(.touch, .compact) .st-btn, :is(.touch, .compact) .st-btn.small { min-height: 44px; padding: 6px 12px; font-size: 13px; }
 :is(.touch, .compact) .st-seed { box-sizing: border-box; min-height: 44px; padding: 6px 10px; }
