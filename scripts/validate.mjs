@@ -222,10 +222,11 @@ export const LIMITS = Object.freeze({
     // all but laps (one car, no rival) re-pinned by the rivals pass (effort by skill, mistakes): before it
     // speed 0xb6d92289, combat 0x19d62d29, fast 0xfcabef84, jets 0xc22a1b3a, 0x3b9e266c, 0xf11cf8e4, 0x547bfe6e
     // re-pinned for the circuits of grammar version 2 and the rivals tuned on them: before it laps 0x6d82543b, speed
-    // 0xb3a98d88, combat 0x2086534a, fast 0x59fe338c, jets 0xd8d1bd66, 0x971cd347, 0x79ba4835, 0xb6c4c2ca
-    22: { laps: 0xac1e7147, speed: 0xff741a08, combat: 0x3d3bde91, fast: 0xc64028c2,
+    // 0xb3a98d88, combat 0x2086534a, fast 0x59fe338c, jets 0xd8d1bd66, 0x971cd347, 0x79ba4835, 0xb6c4c2ca. The three car races once more
+    // when a fall began to end at the far side (FALL_LIP): before it speed 0xff741a08, combat 0x3d3bde91, fast 0xc64028c2
+    22: { laps: 0xac1e7147, speed: 0x74d56c30, combat: 0x7d4e3f20, fast: 0x58a6193a,
       jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
-    24: { laps: 0xac1e7147, speed: 0xff741a08, combat: 0x3d3bde91, fast: 0xc64028c2,
+    24: { laps: 0xac1e7147, speed: 0x74d56c30, combat: 0x7d4e3f20, fast: 0x58a6193a,
       jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
   },
 });
