@@ -12,6 +12,7 @@
 // DOM writes happen only when a shown value changes.
 import { TUNING } from '../engine/tuning.js';
 import { createTouchCore, layout } from './touchCore.js';
+import { viewSize } from './viewport.js';
 
 const DRIFT_FULL = TUNING.car.DRIFT_T2;
 const LABELS = Object.freeze({
@@ -37,7 +38,7 @@ export function createTouchControls(root, { input, tilt = null, settings = {}, o
   function arrange(o, keep) {
     const swap = settings.touchSwap === true;
     root.classList.toggle('swap', swap);                      // the race readouts change sides with the buttons (mobile.css)
-    core.setPlan(layout({ w: window.innerWidth, h: window.innerHeight, insets: insets(), swap, scale: settings.touchScale, arrows: settings.touchSteer === 'arrows', ...o }), keep);
+    core.setPlan(layout({ ...viewSize(), insets: insets(), swap, scale: settings.touchScale, arrows: settings.touchSteer === 'arrows', ...o }), keep);
     for (const n of nodes.values()) n.remove();
     nodes.clear(); shown.clear();
     for (const b of core.plan.buttons) {

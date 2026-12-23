@@ -2,6 +2,12 @@
    .compact (a small screen of a touch device), the classes device.js puts on <html>: a computer shows none of this. */
 :root { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px); }
 :is(.touch, .compact), :is(.touch, .compact) body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: manipulation; }
+/* The visible part of the window (viewport.js): Safari's bar of tabs shortens it without telling the page. #ui is that
+   high and, by its transform, what every fixed element inside it is placed against. */
+:is(.touch, .compact) { --sb: calc(env(safe-area-inset-bottom, 0px) + var(--guard, 0px)); }
+:is(.touch, .compact), :is(.touch, .compact) body { height: var(--vh, 100%); }
+:is(.touch, .compact) :is(#ui, #view) { bottom: auto; height: var(--vh, 100%); }
+:is(.touch, .compact) #ui { transform: translateZ(0); }
 :is(.touch, .compact) #view { touch-action: none; }
 :is(.touch, .compact) body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 :is(.touch, .compact) :is(input, textarea) { user-select: text; -webkit-user-select: text; font-size: 16px; }   /* under 16 px iOS zooms the page */
@@ -103,7 +109,7 @@
 :is(.touch, .compact) .st-chip:has(.st-x) { font-size: 12px; border-radius: 22px; padding: 0 0 0 12px; }
 :is(.touch, .compact) .share-opt { min-height: 44px; }
 
-/* ---- Track Studio ---- */
+/* ---- Track Studio: RACE at the top right, where no bar of the browser can cover it ---- */
 :is(.touch, .compact) .studio .st-phone { display: flex; }
 :is(.touch, .compact) .studio .st-homehint { display: block; }
 .compact .studio { width: 50%; padding: 0 10px calc(10px + var(--sb)) calc(10px + var(--sl)); gap: 8px; overscroll-behavior: contain; }
@@ -121,19 +127,19 @@
 .compact .studio .st-list { height: calc(100% - 44px - 52px - 52px - 30px - var(--st)); min-height: 132px; overscroll-behavior: auto; }
 .compact .studio .st-item { align-items: center; font-size: 14px; }
 .compact .studio :is(.st-source, .st-seedrow, .st-actrow, .st-curate) { order: 1; }          /* below the list, which fills the panel but for a glimpse of them */
-.compact .studio .st-msg { position: fixed; left: calc(50% + 12px); top: calc(8px + var(--st)); min-height: 0; padding: 4px 8px; background: rgba(6, 10, 20, 0.85); border-radius: 4px; }
+.compact .studio .st-msg { position: fixed; left: calc(50% + 12px); top: calc(64px + var(--st)); min-height: 0; padding: 4px 8px; background: rgba(6, 10, 20, 0.85); border-radius: 4px; }
 .compact .studio .st-msg:empty { display: none; }
-.compact .studio .st-race { position: fixed; left: calc(50% + 12px); right: calc(12px + var(--sr)); bottom: calc(10px + var(--sb)); min-height: 48px; background: rgb(40, 120, 220); }
+.compact .studio .st-race { position: fixed; left: calc(50% + 12px); right: calc(12px + var(--sr)); top: calc(8px + var(--st)); min-height: 48px; background: rgb(40, 120, 220); }
 .compact .studio .st-race:disabled { opacity: 1; color: rgba(255, 255, 255, 0.45); background: rgb(24, 50, 92); }
 .compact .studio :is(.st-metarow, .st-actrow) .st-btn { flex: 1 1 30%; }
 .compact .studio .st-range { width: 150px; }
-.compact .studio-strip { left: 50%; bottom: calc(68px + var(--sb)); padding: 6px calc(12px + var(--sr)) 6px 12px; gap: 2px; max-height: calc(100% - 76px - var(--st) - var(--sb)); overflow-y: auto; border-top: 0; }
+.compact .studio-strip { left: 50%; bottom: 0; padding: 6px calc(12px + var(--sr)) calc(8px + var(--sb)) 12px; gap: 2px; max-height: calc(100% - 64px - var(--st)); overflow-y: auto; border-top: 0; }
 .compact .studio-strip .st-hashes { display: none; }
 .compact .studio-strip .st-medals { gap: 2px 12px; }
 .compact .studio-strip > .st-chips .st-chip { display: none; }
-.compact .studio-strip > .st-chips .st-btn { position: fixed; right: calc(12px + var(--sr)); top: calc(8px + var(--st)); }
+.compact .studio-strip > .st-chips .st-btn { position: fixed; right: calc(12px + var(--sr)); top: calc(64px + var(--st)); }
 .compact .studio:not([data-show="track"]) ~ .studio-strip > .st-chips { display: none; }
-.compact .info-line { left: calc(50% + 12px); right: calc(12px + var(--sr)); top: calc(60px + var(--st)); bottom: auto; white-space: normal; }
+.compact .info-line { left: calc(50% + 12px); right: calc(12px + var(--sr)); top: calc(114px + var(--st)); bottom: auto; white-space: normal; }
 
 /* ---- cups, daily, a received challenge, sharing: pages of their own ---- */
 .compact .meta-screen { left: 0; right: 0; top: 0; bottom: 0; width: auto; max-height: none; z-index: 3; border: 0; border-radius: 0; padding: 0 calc(16px + var(--sr)) calc(12px + var(--sb)) calc(16px + var(--sl)); background: rgb(6, 10, 20); overscroll-behavior: contain; }

@@ -10,6 +10,8 @@
 // ?touch=, to see the phone layout on a computer or to switch it off.
 // In portrait a phone shows a card that asks to turn it, and onPortrait runs (main.js pauses the race).
 
+import { viewSize } from './viewport.js';
+
 /** The phone layout: a touch device whose short side is under 500 px, or that is narrower than 900 px. */
 export const isCompact = ({ touch, w, h }) => touch && (Math.min(w, h) < 500 || w < 900);
 export const needsTurn = (s) => isCompact(s) && s.h > s.w;
@@ -43,7 +45,7 @@ export function createDevice({ root, force = null, onFinger = () => {}, onPortra
   document.addEventListener('visibilitychange', onShow);
 
   function refresh() {
-    const s = { touch, w: window.innerWidth, h: window.innerHeight }, turn = needsTurn(s);
+    const s = { touch, ...viewSize() }, turn = needsTurn(s);
     html.classList.toggle('compact', isCompact(s));
     html.classList.toggle('touch', touch && active === 'touch');
     card.classList.toggle('hidden', !turn);
