@@ -15,14 +15,14 @@ import { Vector3 } from 'three';
 import { mulberry32, hash32, uniform as U, randInt, weightedIndex, clamp, smoothstep as smooth } from './prng.js';
 import { dsin, dcos, datan2, dhypot, dwrapPi, PI, TAU, DEG } from './dmath.js';
 import { dirOf, newState, runPrimitive } from './turtle.js';
-import { BUILD, SOCK, adjacency, CAPS, SIGNATURE, sigFamily, TIER_W, THEME_MUL, TIER_SIG_MIN, TIER_WIDTH } from './chunkLibrary.js';
+import { BUILD, SOCK, adjacency, CAPS, SIGNATURE, sigFamily, TIER_W, THEME_MUL, TIER_WIDTH } from './chunkLibrary.js';
 
 const V3 = Vector3;
 const abs = Math.abs, max = Math.max, min = Math.min;
 
 export const TL = Object.freeze({
   STREAM_PLAN: 0x504C4E32, STREAM_FILL: 0x46494C32, STREAM_RAISE: 0x52414932,
-  PLANS: 48, FREE_PLANS: 12,                     // skeletons tried per attempt; the last ones may have any number of crossings
+  PLANS: [48, 60, 84, 100], FREE_PLANS: 14,      // skeletons tried per attempt, by tier; the last ones may have any number of crossings
   CELLS: [[5, 6], [6, 7], [7, 9], [8, 11]],     // grid cells by tier: the outline has 2n + 2 sides before straight ones join
   SPAN: [3, 4, 4, 5],                            // widest grid, in cells
   LINE: [0.55, 1.5],                             // width of a grid column or row, in units
@@ -48,11 +48,13 @@ export const TL = Object.freeze({
   SLACK: 16,                                     // shortest straight between two turns
   LEAD: [150, 210], START: 220,                  // lead-in before the line, straight after it
   PIECE_GAP: 24, STRAIGHT_MIN: 100,              // room beside a set piece; shorter straights belong to the turn beside them
+  SIG_MIN: [2, 3, 3, 3],                         // kinds of signature pieces a lap must have
   PIECES: [3, 4, 5, 6], STEEP_TWICE: 0.4,        // set pieces by tier; share of circuits with both a dive and a climb
   // set pieces against the weights of chunkLibrary.js: long ones fit few sides, so they weigh more
   PIECE_W: { zero_g_launch_ramp: 3, mobius_half_flip: 3, gauntlet_weave: 3.5, narrow_abyss_bridge: 1.6, corkscrew_360_cw: 1.2, corkscrew_360_ccw: 1.2, vertical_dive_drop: 0.4, upward_spire_climb: 0.33, wave_undulation: 2, overdrive_recharge_strip: 1.4 },
+  RARE: { zero_g_launch_ramp: 1, mobius_half_flip: 1, gauntlet_weave: 0.8, narrow_abyss_bridge: 0.8, split_fork_lateral: 0.7, wave_undulation: 0.5 },   // worth to a plan of the pieces that seldom fit
   CORNERS: [[9, 13], [11, 16], [13, 19], [15, 22]],
-  CROSS_ANGLE: 38 * DEG, CROSS_CLEAR: 70,        // crossing angle; metres between a crossing and the nearest turn
+  CROSS_ANGLE: 38 * DEG, CROSS_CLEAR: 60,        // crossing angle; metres between a crossing and the nearest turn
   GAP: 40, GAP_DY: 24,                           // edge to edge between two stretches, unless one is this far above the other
   CROSS_DY: 30, BUMP: 360, HILLS: [7, 11, 15, 18], RAISE_PASSES: 10,
   CP: [11, 20], INT_DS: 2,
@@ -119,7 +121,7 @@ function skeleton(recipe, rng, twists) {
   const line = () => { const o = []; for (let i = 0; i <= 8; i++) o.push(U(rng, TL.LINE[0], TL.LINE[1])); return o; };
   const wx = line(), wy = line();
   let pts = outline(cells); const used = [], want = twists < 0 ? weightedIndex(rng, TL.TWISTS[tier]) : twists;
-  for (let k = 0; k < want; k++) pts = twist(rng, pts, used, (x, y) => min(wx[x], wy[y]) > 0.8);
+  for (let k = 0; k < want; k++) pts = twist(rng, pts, used, (x, y) => min(wx[x], wy[y]) > 0.72);
   if (used.length < want) return null;
   const sum = (w, k) => { let s = 0; for (let i = 0; i < k; i++) s += w[i]; return s; };
   const n = pts.length, keep = [];
@@ -313,12 +315,16 @@ function fillPlan(recipe, rng, plan) {
     for (const s of [sa, sb]) for (const d of s.crossings) { const far = s === sb ? d : s.len - d; R = min(R, (far - TL.CROSS_CLEAR) / t.unit); }
     t.R = max(t.R, min(R, t.kind === 'ess' ? clamp(want, 75, 140) : max(want, t.rMin))); t.in = t.out = t.unit * t.R;
   }
-  const canyon = turns.filter((t) => t.kind === 'corner' && t.R >= 120 && turnLength(t.theta, t.R) >= 240 && abs(t.theta) <= 110 * DEG);
+  const fits = (i) => {
+    const p = sides[(i + sides.length - 1) % sides.length].pieces, q = sides[i].pieces, a = p.length ? p[p.length - 1].p.parts : null;
+    return (!a || adjacency(a[a.length - 1][0], 'halfpipe_canyon')) && (!q.length || adjacency('halfpipe_canyon', q[0].p.parts[0][0]));
+  };
+  const canyon = turns.filter((t, i) => t.kind === 'corner' && t.R >= 120 && turnLength(t.theta, t.R) >= 240 && abs(t.theta) <= 110 * DEG && fits(i));
   if (canyon.length && rng() < clamp(0.25 * TIER_W.halfpipe_canyon[tier] * (mul.halfpipe_canyon || 1), 0, 0.75)) { canyon[randInt(rng, canyon.length)].halfpipe = true; sig.add('halfpipe_canyon'); placed++; }
-  if (sig.size < TIER_SIG_MIN[tier]) return null;
+  if (sig.size < TL.SIG_MIN[tier]) return null;
   let L = 0; for (const t of turns) L += turnLength(t.theta, t.R); for (const s of sides) L += room(s) + s.used;
   if (L < TL.LENGTH[tier][0] * 0.92 || L > min(TL.LENGTH[tier][1] * 1.06, 7900)) return null;
-  plan.length = L; plan.placed = placed; plan.target = target; plan.width = W;
+  plan.length = L; plan.placed = placed; plan.rare = 0; for (const id in TL.RARE) if (counts[id]) plan.rare += TL.RARE[id]; plan.target = target; plan.width = W;
   return plan;
 }
 
@@ -335,7 +341,7 @@ function scorePlan(plan, tier) {
   const [lo, hi] = TL.CORNERS[tier], off = corners < lo ? lo - corners : corners > hi ? corners - hi : 0;
   const both = min(1, min(left, right) / (left + right) / 0.36);
   const spread = min(1, tight / 3) + min(1, mid / 3) + min(1, fast / 2);
-  return -1.5 * off + 4 * both + 1.2 * spread + 1.5 * min(1, pins / (tier === 0 ? 1 : 2)) + 2.5 * min(1, plan.placed / plan.target) - max(0, long) / 120;
+  return -1.5 * off + 4 * both + 1.2 * spread + 1.5 * min(1, pins / (tier === 0 ? 1 : 2)) + 2.5 * min(1, plan.placed / plan.target) + min(1.8, plan.rare) - max(0, long) / 120;
 }
 
 /** Does the plan keep GAP metres from edge to edge, but for the crossings? Sampled along sides and turns. */
@@ -368,10 +374,10 @@ function planClear(plan) {
 
 /** The best plan of an attempt, or null. Deterministic in (recipe.seed, tier, themeId, attempt). */
 export function planLayout(recipe, attempt) {
-  const list = [], want = weightedIndex(mulberry32(hash32(recipe.seed, attempt, TL.STREAM_PLAN)), TL.TWISTS[recipe.tier]);
-  for (let k = 0; k < TL.PLANS; k++) {
+  const list = [], N = TL.PLANS[recipe.tier], want = weightedIndex(mulberry32(hash32(recipe.seed, attempt, TL.STREAM_PLAN)), TL.TWISTS[recipe.tier]);
+  for (let k = 0; k < N; k++) {
     const rng = mulberry32(hash32(recipe.seed, attempt, k, TL.STREAM_PLAN));
-    const poly = skeleton(recipe, rng, k < TL.PLANS - TL.FREE_PLANS ? want : -1); if (!poly) continue;
+    const poly = skeleton(recipe, rng, k < N - TL.FREE_PLANS ? want : -1); if (!poly) continue;
     const plan = turnsOf(poly); if (!plan) continue;
     const x = crossingsOf(plan); if (!x) continue;
     if (!fillPlan(recipe, mulberry32(hash32(recipe.seed, attempt, k, TL.STREAM_FILL)), plan)) continue;
@@ -406,7 +412,7 @@ export function runPlan(recipe, attempt, plan) {
   // what every side holds, as chunk instances: { id, ops: [['s', metres] | ['t', turn] | ['p', primitive]] }
   const list = [], push = (id, ops, start) => { const it = { id, ops, start: !!start }; list.push(it); return it; };
   let carry = 0;                                  // a short straight that belongs to the turn after it
-  const straight = (len) => { if (len < 0.5) return; if (len >= TL.STRAIGHT_MIN) push('straight_sprint', [['s', len]]); else if (list.length && !list[list.length - 1].start) list[list.length - 1].ops.push(['s', len]); else carry += len; };
+  const straight = (len, glue) => { if (len < 0.5) return; if (len >= TL.STRAIGHT_MIN && !glue) push('straight_sprint', [['s', len]]); else if (list.length && !list[list.length - 1].start) list[list.length - 1].ops.push(['s', len]); else carry += len; };
   let leadIn = 0;
   for (let q = 0; q < n; q++) {
     const s = sides[(i0 + q) % n], K = s.pieces.length; let free = room(s);
@@ -419,12 +425,15 @@ export function runPlan(recipe, attempt, plan) {
       const w = []; let tot = 0; for (let k = 0; k <= K; k++) { const x = k === 0 && s.start ? 0 : U(rng, 0.4, 1); w.push(x); tot += x; }
       for (let k = 0; k <= K; k++) {
         const len = (k ? s.pieces[k - 1].post : 0) + (k < K ? s.pieces[k].pre : 0) + free * w[k] / tot;
-        if (k === K && len < TL.STRAIGHT_MIN) carry += len; else straight(len);
+        // a recharge strip is a straight already: what lies beside it belongs to the turns
+        const glue = (k > 0 && s.pieces[k - 1].p.id === 'overdrive_recharge_strip') || (k < K && s.pieces[k].p.id === 'overdrive_recharge_strip');
+        if (k === K && (len < TL.STRAIGHT_MIN || glue)) carry += len; else straight(len, glue);
         if (k < K) for (const [id, prims] of s.pieces[k].p.parts) push(id, prims.map((p) => ['p', p]));
       }
     }
     const t = s.b; const ops = carry > 0 ? [['s', carry], ['t', t]] : [['t', t]]; carry = 0;
-    push(TURN_ID(t), ops);
+    // a weave is one chicane, however many turns it has
+    const last = list[list.length - 1]; if (t.kind === 'ess' && last.id === 's_chicane') last.ops.push(...ops); else push(TURN_ID(t), ops);
   }
   const st = newState(), cps = [{ pos: st.p.clone(), roll: 0, width: 1, profile: 'open', gap: false, rails: true, split: 0, lift: 0, psi: 0, phi: 0, s: 0, chunk: 0 }], inst = [];
   for (const it of list) {

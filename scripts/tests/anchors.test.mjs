@@ -1,7 +1,7 @@
 // Landmarks (Stage 2 prompt 6.7 and 8.2): beacon reach, the landmark numbers of the tour table, part bases, hoop phases.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCatalog, CATALOG_MASTER_SEED } from '../../src/tracks/catalog.js';
+import { catalogV1 } from '../lib/synthTracks.mjs';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { planLandmarks, beaconReach, BEACONS, LGEO } from '../../src/render/anchors.js';
 import { basisOk } from '../lib/artMeasure.mjs';
@@ -11,7 +11,7 @@ const TOUR = {
   'arctic_overdrive-hyper-01': { beacons: 7, hoops: 23, gantries: 1, masts: 4, parts: 90, dropped: 0 },
   'cyber_grid-pro-03': { beacons: 7, hoops: 11, gantries: 1, masts: 4, parts: 81, dropped: 0 },
 };
-const cat = buildCatalog(CATALOG_MASTER_SEED, {});
+const cat = catalogV1();
 
 test('anchors: every beacon kind stays inside the 30 m clear sphere', () => {
   assert.deepEqual(Object.keys(BEACONS).sort(), ['bridge', 'canyon', 'corkscrew', 'drop', 'fork', 'inversion', 'jump', 'spire', 'start']);

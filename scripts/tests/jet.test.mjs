@@ -8,6 +8,7 @@ import {
 } from '../../src/contracts.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { getRecipe } from '../../src/tracks/catalog.js';
+import { recipeV1 } from '../lib/synthTracks.mjs';
 import { prepTrack, carSolver } from '../../src/engine/carPhysics.js';
 import { createRace } from '../../src/engine/race.js';
 import { deckHeight, canopy, prepJet, jetToWorld, jetSolver } from '../../src/engine/jetPhysics.js';
@@ -21,7 +22,7 @@ import { runRace } from '../lib/raceHarness.mjs';
 
 const DT = FIXED_DT, J = TUNING.jet, DEG = Math.PI / 180;
 const cache = new Map();
-const catalogTrack = (id) => { if (!cache.has(id)) cache.set(id, buildTrack(getRecipe(id))); return cache.get(id); };
+const catalogTrack = (id) => { if (!cache.has(id)) cache.set(id, buildTrack(recipeV1(id))); return cache.get(id); };
 const novice = () => catalogTrack('cyber_grid-novice-01');
 const jetRace = (track, cfg = {}, opts = {}) => createRace(track, createRaceConfig({ laps: 3, aiCount: 0, raceSeed: 1, ghostEnabled: false, playerSpec: createJetSpec(), ...cfg }), opts);
 /** Step to GO, then `seconds` more with the input `fn(race, input)` writes; collects every event. */
@@ -36,7 +37,7 @@ const count = (events, type, detail) => events.filter((e) => e.type === type && 
 
 // ------------------------------------------------------------------------------------------------ contract set 5
 test('contract set 5: version 4, four appended events, the jet spec, jet chunks and aerial kinds', () => {
-  assert.equal(CONTRACT_VERSION, 7);                                  // 7 since contract set 8 (car customization)
+  assert.equal(CONTRACT_VERSION, 8);                                  // 7 since contract set 8 (car customization)
   assert.deepEqual(Object.values(RACE_EVENTS).slice(31, 35), ['barrel_roll', 'deflect', 'ring', 'boundary']);
   assert.deepEqual(JET_CHUNK_IDS, ['abyss_canyon_slalom', 'vertical_reactor_shaft', 'inverted_sky_rings', 'orbital_debris_field', 'twin_helix_weave', 'atmosphere_reentry_dive']);
   assert.deepEqual(AERIAL_KINDS, ['sky_net', 'drone_curtain', 'debris_block', 'shutter']);

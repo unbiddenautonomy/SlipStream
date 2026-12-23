@@ -2,7 +2,7 @@
 // the obstacle counts and deck markings of the table, and the crusher's lift.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCatalog, CATALOG_MASTER_SEED } from '../../src/tracks/catalog.js';
+import { catalogV1 } from '../lib/synthTracks.mjs';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { prepFrames, buildRings } from '../../src/render/roadProfile.js';
 import { obstacleParts, STRIDE, MAX_PARTS, POSE, GEO } from '../../src/render/obstaclePose.js';
@@ -13,7 +13,7 @@ const TOUR = {
   'arctic_overdrive-hyper-01': { kinds: { barrier_low: 9, pylon: 10, pulse_ring: 5, laser_sweep: 3, crusher: 1 }, items: 10, tris: 324 },
   'cyber_grid-pro-03': { kinds: { pylon: 6, barrier_low: 2 }, items: 0, tris: 0 },
 };
-const cat = buildCatalog(CATALOG_MASTER_SEED, {});
+const cat = catalogV1();
 const built = {};
 const trackOf = (id) => (built[id] ??= buildTrack(cat.find((c) => c.id === id)));
 

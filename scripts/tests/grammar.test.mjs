@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { buildTrack, sequenceIssues, validateSequence, allowedNext } from '../../src/engine/trackGrammar.js';
 import { padHash } from '../../src/engine/obstacles.js';
-import { getRecipe } from '../../src/tracks/catalog.js';
+import { recipeV1 as getRecipe } from '../lib/synthTracks.mjs';
 import { CHUNK_IDS } from '../../src/contracts.js';
 import { mulberry32 } from '../../src/engine/prng.js';
 

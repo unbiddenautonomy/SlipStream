@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRaceConfig, createInputState, FIXED_DT, WEAPONS, wrap01 } from '../../src/contracts.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
-import { getRecipe } from '../../src/tracks/catalog.js';
+import { recipeV1 as getRecipe } from '../lib/synthTracks.mjs';
 import { fire, grant, threatDistance } from '../../src/engine/combat.js';
 import { createRace } from '../../src/engine/race.js';
 import { TUNING } from '../../src/engine/tuning.js';
