@@ -13,12 +13,15 @@
 //   ceiling   near any stretch of road the land is held below that road's surface: 0.7 m under the deck (inside the
 //             hull, so it never shows through), 0.3 m under it on a flat verge beside the lip, then free to rise at the
 //             local cut slope. The lowest ceiling wins, so nothing is ever buried: a crossing leaves the lower road in a
-//             cutting and loops stand on the ground they touch.
+//             cutting and loops stand on the ground they touch. Under a jump and under and beside an open bridge it
+//             is a ravine deeper than a car falls before it is wrecked (TUNING.car.FALL_DEPTH), for as far along the
+//             road as the fall carries it.
 //   floor     where the land would lie within embankMax of a level stretch, it is raised to carry it (an embankment);
 //             lower than that and the road is left to bridge (roadFurniture stands piers on the land below).
 // Presentation only: nothing here is read by physics.
 import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Uint32BufferAttribute, Vector3 } from 'three';
 import { FRAME_COUNT, createTrackFrame } from '../contracts.js';
+import { TUNING } from '../engine/tuning.js';
 import { BLOOM_GUARD_CAP, GUARD_FROM, GUARD_TO } from './glow.js';
 import { sceneryMaps } from './sceneryTextures.js';
 import { SUN_SHADOW } from './sunShadow.js';
@@ -40,7 +43,11 @@ export const TERRAIN = Object.freeze({
   bridgeGrow: 3,                                       // samples a bridge decision spreads along the road
   levelUp: 0.8, levelRun: 0.6,                         // a sample is "level" when its normal and tangent are this upright and flat
   structDrop: 1.2,                                     // metres kept under the lowest point of a rolled or steep stretch
-  gapDrop: 6, gapOut: 8,                               // the ravine under a jump
+  // the ravine under a jump and under an open bridge: a car that leaves the road there falls TUNING.car.FALL_DEPTH
+  // before it is wrecked, drifting outward and carried on along the road, and must not meet the land on the way
+  fallClear: 1.5,                                      // metres more than that depth
+  fallOut: 22,                                         // metres from the road's centre line it can reach
+  fallAhead: 100, fallBack: 12,                        // metres of road after and before the stretch that it can fall beside
   reach: 52,                                           // metres beyond the road edge that a sample can still shape
   hashCell: 64,
   datumCell: 64, datumSoft: 70, datumStep: 4,          // the datum grid, its softening radius and the frames it reads
@@ -139,7 +146,7 @@ function planTerrain(track, spec, verge) {
   const ax = new Float32Array(n), az = new Float32Array(n), tilt = new Float32Array(n);     // unit horizontal "across", and the deck's rise per metre across
   const lx = new Float32Array(n), lz = new Float32Array(n), grade = new Float32Array(n);    // unit horizontal "along", and the rise per metre along
   const halfW = new Float32Array(n), halfL = new Float32Array(n), low = new Float32Array(n), rad = new Float32Array(n);
-  const kind = new Uint8Array(n);                     // 0 level road, 1 structure (rolled or steep), 2 gap
+  const kind = new Uint8Array(n);                     // 0 level road, 1 structure (rolled or steep), 2 a jump, an open bridge or the road a fall from one is carried beside
   const bridge = new Uint8Array(n);
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (let k = 0; k < n; k++) {
@@ -150,7 +157,7 @@ function planTerrain(track, spec, verge) {
     const bh = Math.hypot(B.x, B.z), th = Math.hypot(Tn.x, Tn.z), nh = Math.hypot(Nn.x, Nn.z);
     const split = f.profileType === 'split', extra = split ? Math.max(0, f.splitOffset - W / 4) : 0, lift = split ? Math.max(0, f.splitLift) : 0;
     halfW[k] = W / 2 + extra;
-    const gap = F[Math.floor(k / T.sub) % N].isGap;
+    const fr = F[Math.floor(k / T.sub) % N], gap = fr.isGap || fr.hasRails === false;   // a jump, or a bridge with open edges
     const level = Nn.y >= T.levelUp && th >= T.levelRun && bh > 0.5;
     kind[k] = gap ? 2 : level ? 0 : 1;
     if (bh > 1e-3) { ax[k] = B.x / bh; az[k] = B.z / bh; tilt[k] = B.y / bh; } else { ax[k] = 1; az[k] = 0; tilt[k] = 0; }
@@ -161,6 +168,10 @@ function planTerrain(track, spec, verge) {
     rad[k] = halfW[k] * bh + 2.8 * nh + 1.5;
   }
   for (let k = 0; k < n; k++) { const j = (k + 1) % n; halfL[k] = 0.5 * Math.hypot(px[j] - px[k], pz[j] - pz[k]) + 0.35; }
+  // the level road a falling car is carried along beside is part of the ravine too
+  const per = track.length / n, ahead = Math.ceil(T.fallAhead / per), behind = Math.ceil(T.fallBack / per), falls = [];
+  for (let k = 0; k < n; k++) if (kind[k] === 2) falls.push(k);
+  for (const k of falls) for (let q = -behind; q <= ahead; q++) { const j = (k + q + n) % n; if (kind[j] === 0) kind[j] = 2; }
   for (let k = 0; k < n; k++) halfL[k] = Math.max(halfL[k], halfL[(k + n - 1) % n]);
 
   // ---- spatial hash of the samples ----
@@ -206,6 +217,7 @@ function planTerrain(track, spec, verge) {
   for (let k = 0; k < n; k++) deep[k] = kind[k] !== 0 || open(px[k], pz[k], 0) < py[k] - T.embankMax ? 1 : 0;
   for (let k = 0; k < n; k++) { let any = 0; for (let s = -T.bridgeGrow; s <= T.bridgeGrow; s++) any |= deep[(k + s + n) % n]; bridge[k] = any; }
 
+  const fallDrop = TUNING.car.FALL_DEPTH + T.fallClear;
   /** The land's height at (x, z). */
   function heightAt(x, z) {
     const d = roadDist(x, z), base = open(x, z, d);
@@ -231,7 +243,7 @@ function planTerrain(track, spec, verge) {
         if (e > T.reach + wider) continue;
         if (slope < 0) slope = cutSlope(x, z, seed);
         const s = py[k] + tilt[k] * clamp(u, -halfW[k], halfW[k]) + grade[k] * clamp(a, -halfL[k], halfL[k]);
-        if (kind[k] === 2) { const c = s - T.gapDrop + (e > T.gapOut ? (e - T.gapOut) * slope : 0); if (c < C) C = c; continue; }
+        if (kind[k] === 2) { const out = T.fallOut - halfW[k], c = s - fallDrop + (e > out ? (e - out) * slope : 0); if (c < C) C = c; continue; }
         const top = e <= 0 ? s - T.footDrop : s - T.vergeDrop, out = e > verge ? e - verge : 0;
         const c = top + out * slope;
         if (c < C) C = c;

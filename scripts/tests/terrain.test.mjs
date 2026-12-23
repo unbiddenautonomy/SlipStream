@@ -1,6 +1,7 @@
 // The land a road is laid on (environment rebuild): terrain.js, groundCover.js, the piers on land and the sun's shadows.
 //  - the land never comes through a road, on any circuit: new layouts with crossings, old ones with forks, loops and gaps
 //  - a level verge beside the road, as wide as the flight corridor in a jet race
+//  - a ravine under every jump and open bridge, deeper than a car falls before it is wrecked
 //  - the plan is pure: the same track gives the same land, and it is cached per track, spec and verge
 //  - plants and rocks stand on the land, off the road and its verge, and thin out by rank
 //  - piers stand on the land under them and never come down through the lower road of a crossing
@@ -12,6 +13,7 @@ import { recipeV1 } from '../lib/synthTracks.mjs';
 import { getRecipe } from '../../src/tracks/catalog.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { createTrackFrame, FRAME_COUNT } from '../../src/contracts.js';
+import { TUNING } from '../../src/engine/tuning.js';
 import { THEME_DEFS } from '../../src/themes/themeManager.js';
 import { LANDSCAPE, TERRAIN, terrainOf } from '../../src/render/terrain.js';
 import { COVER, coverModels, coverRange, planCover } from '../../src/render/groundCover.js';
@@ -78,6 +80,26 @@ for (const rec of TRACKS) {
     }
   });
 }
+
+test('terrain: a car that falls from a jump or an open bridge never meets the land before it is wrecked', () => {
+  const tr = trackOf(getRecipe('solar_ruins-pro-07')), plan = terrainOf(tr, SPEC), F = tr.frames, per = tr.length / FRAME_COUNT;
+  const falls = F.map((f) => f.isGap || !f.hasRails);
+  assert.ok(F.some((f) => f.isGap) && F.some((f) => !f.isGap && !f.hasRails), 'the circuit has a jump and an open bridge');
+  let worst = Infinity, checked = 0;
+  for (let i = 0; i < FRAME_COUNT; i++) {
+    let zone = falls[i];
+    for (let q = 1; q * per <= 60 && !zone; q++) zone = falls[(i - q + FRAME_COUNT) % FRAME_COUNT];      // carried on along the road while it falls
+    if (!zone || !level(F[i])) continue;
+    const f = F[i], B = f.binormal, bh = Math.hypot(B.x, B.z), half = 0.5 * f.width;
+    for (const u of [-20, -15, -half, 0, half, 15, 20]) {
+      const on = Math.max(-half, Math.min(half, u)), deck = f.position.y + on * B.y / bh;
+      worst = Math.min(worst, deck - plan.heightAt(f.position.x + u * B.x / bh, f.position.z + u * B.z / bh));
+      checked++;
+    }
+  }
+  assert.ok(checked > 200);
+  assert.ok(worst >= TUNING.car.FALL_DEPTH, `the land is deeper than the fall within 20 m of the centre line (closest ${worst.toFixed(2)} m, fall ${TUNING.car.FALL_DEPTH} m)`);
+});
 
 test('terrain: the plan is pure and cached; a jet race gets a verge as wide as its corridor', () => {
   const rec = TRACKS[0], a = trackOf(rec), b = buildTrack(rec), pa = terrainOf(a, SPEC), pb = terrainOf(b, SPEC);
