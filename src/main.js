@@ -58,6 +58,7 @@ import { resolveRoadSkin } from './render/roadSkins.js';
 import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
 import { createDevice, startsAsTouch } from './ui/device.js';
+import { viewSize, watchViewport } from './ui/viewport.js';
 import { createHaptics, hapticFor, HAPTIC } from './ui/haptics.js';
 import { createTouchControls } from './ui/touchControls.js';
 import { createTilt } from './ui/tilt.js';
@@ -73,6 +74,7 @@ import { CUPS } from './meta/cups.js';
 import { resolveDaily, dailyChallenge, dailyView, raceOffer } from './meta/dailyChallenge.js';
 import { createTrackStudio, vehicleOf } from './ui/trackStudio.js';
 
+watchViewport();                                               // before every other resize listener
 const canvas = document.getElementById('view');
 const ui = document.getElementById('ui');
 const params = new URLSearchParams(window.location.search);
@@ -110,24 +112,25 @@ const applyFirstPerson = () => {
 };
 
 // In the Studio the preview is centred in the space right of the 340 px panel and above the stats strip. On a phone the
-// panel is the left half, and the strip and RACE are the lower part of the right one (mobile.css).
-const STUDIO = { panel: 340, strip: 90 }, STUDIO_PHONE = { panel: 0.5, strip: 156 };
+// panel is the left half, with RACE at the top of the right one and the strip at its foot (mobile.css).
+const STUDIO = { panel: 340, top: 0, strip: 90 }, STUDIO_PHONE = { panel: 0.5, top: 60, strip: 96 };
 let offsetOn = null;
 function previewOffset(on) {
   if (on === offsetOn) return;
   offsetOn = on;
-  const w = window.innerWidth, h = window.innerHeight, phone = document.documentElement.classList.contains('compact');
-  const panel = phone ? STUDIO_PHONE.panel * w : STUDIO.panel, strip = phone ? STUDIO_PHONE.strip : STUDIO.strip;
-  if (on && (phone || w > 2 * panel) && h > (phone ? 1.5 : 2) * strip) {
+  const { w, h } = viewSize(), phone = document.documentElement.classList.contains('compact');
+  const panel = phone ? STUDIO_PHONE.panel * w : STUDIO.panel, { top, strip } = phone ? STUDIO_PHONE : STUDIO;
+  if (on && (phone || w > 2 * panel) && h > (phone ? 1.4 : 2) * (top + strip)) {
     // the camera's image, at the window's aspect, scaled down to fit the free area and centred on it: what the whole
     // window showed now shows there (the window shows virtual pixels offset..offset + size)
-    const k = Math.min((w - panel) / w, (h - strip) / h), vw = k * w, vh = k * h;
-    camera.setViewOffset(vw, vh, vw / 2 - (w + panel) / 2, vh / 2 - (h - strip) / 2, w, h);
+    const k = Math.min((w - panel) / w, (h - top - strip) / h), vw = k * w, vh = k * h;
+    camera.setViewOffset(vw, vh, vw / 2 - (w + panel) / 2, vh / 2 - (h + top - strip) / 2, w, h);
   } else camera.clearViewOffset();
 }
 function resize() {
-  pipeline.setSize(window.innerWidth, window.innerHeight);
-  camera.aspect = window.innerWidth / window.innerHeight;
+  const { w, h } = viewSize();
+  pipeline.setSize(w, h);
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
   const on = offsetOn; offsetOn = null; if (on !== null) previewOffset(on);
 }
@@ -459,7 +462,8 @@ function openGarage() {
   v.ui.setLoadout(fitted); v.ui.setMode('off'); v.scene.setMode('off'); v.scene.show(fitted);
   v.ui.root.classList.remove('hidden');
   studio.close(); infoLine.classList.add('hidden');
-  v.scene.setFrame(v.ui.freeRect(), window.innerWidth, window.innerHeight);     // freeRect measures the shown overlay
+  const size = viewSize();
+  v.scene.setFrame(v.ui.freeRect(), size.w, size.h);     // freeRect measures the shown overlay
   if (!v.compiled) {
     // link every program of the garage before its first frame, the lab's hidden lines, arrows and heat skins included
     const hidden = [];
@@ -485,8 +489,8 @@ function disposeGarageView() {
 }
 // after the first resize listener, which has already resized the pipeline
 window.addEventListener('resize', () => {
-  const v = state.garageView;
-  if (state.app === 'garage' && v) v.scene.setFrame(v.ui.freeRect(), window.innerWidth, window.innerHeight);
+  const v = state.garageView, { w, h } = viewSize();
+  if (state.app === 'garage' && v) v.scene.setFrame(v.ui.freeRect(), w, h);
 });
 
 // ---------------------------------------------------------------------------------------------------------------
