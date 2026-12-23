@@ -19,7 +19,9 @@ const COS_AIM = Math.cos(J.AIM_CONE);
 
 // ------------------------------------------------------------------------------------------------ per-rival data
 /**
- * Per-racer AI data for one race: { vs, xl, dz, br, straightAhead, nextBoost, pace, branchPref, aiBranch, rowV }.
+ * Per-racer AI data for one race: { vs, xl, dz, br, cz, straightAhead, nextBoost, pace, branchPref, aiBranch, rowV,
+ * over, slip }. `cz` numbers the corners (their braking zone included) from 1, 0 between them. `over` and `slip` are the
+ * mistake being made, set by the game layer: the factor on the planned speed, and metres added to the lateral target.
  * `pace` is the share of available grip the rival plans to use; `speedScale` is the race's config.speedScale.
  */
 export function prepAi(tk, pace, spec, branchPref = 1, lineBias = 0, speedScale = 1) {
@@ -41,6 +43,9 @@ export function prepAi(tk, pace, spec, branchPref = 1, lineBias = 0, speedScale 
     vs[i] = vi;
   }
   for (let pass = 0; pass < 2; pass++) for (let i = N - 1; i >= 0; i--) vs[i] = Math.min(vs[i], Math.sqrt(vs[(i + 1) % N] ** 2 + 2 * A.BRAKE_DECEL_PLAN * ds));
+  // corners: runs where the plan is below CORNER_V of the top speed, and the open edges, numbered around the lap
+  const cz = new Int16Array(N), vFast = A.MISTAKE.CORNER_V * spec.topSpeed * speedScale;
+  for (let i = 0, id = 0; i < N; i++) if (vs[i] < vFast) cz[i] = i > 0 && cz[i - 1] ? cz[i - 1] : ++id;
   // racing line: toward the inside of each corner, smoothed; personal bias on wide railed open road; 0 without rails
   const sm = (arr) => { const o = new Float64Array(N); for (let i = 0; i < N; i++) o[i] = (arr[(i + N - 2) % N] + 4 * arr[(i + N - 1) % N] + 6 * arr[i] + 4 * arr[(i + 1) % N] + arr[(i + 2) % N]) / 16; return o; };
   let xl = new Float64Array(N);
@@ -73,7 +78,7 @@ export function prepAi(tk, pace, spec, branchPref = 1, lineBias = 0, speedScale 
   tk.track.pads.forEach((p, k) => { if (p.type === 'boost') startOf[Math.ceil(p.tStart * N - 1e-9) % N] = k; });
   const nextBoost = new Int32Array(N);
   { let cur = -1; for (let pass = 0; pass < 2; pass++) for (let i = N - 1; i >= 0; i--) { if (startOf[i] >= 0) cur = startOf[i]; nextBoost[i] = cur; } }
-  return { vs, xl, dz, br, straightAhead, nextBoost, pace, branchPref, aiBranch: 0, rowV: Infinity };
+  return { vs, xl, dz, br, cz, straightAhead, nextBoost, pace, branchPref, aiBranch: 0, rowV: Infinity, over: 1, slip: 0 };
 }
 
 // ------------------------------------------------------------------------------------------------ obstacle avoidance
@@ -221,7 +226,7 @@ export function aiDrive(state, aux, tk, time, cfg, out) {
   } else {
     const hor = Math.max(A.WIDTH_HORIZON_MIN, A.WIDTH_HORIZON_T * v); let wMin = Infinity;
     for (let d = 0; d <= hor; d += ds) wMin = Math.min(wMin, sample(tk.W, (s + d) / ds));
-    const lim = Math.max(0, wMin / 2 - C.CAR_HALF - A.EDGE_MARGIN); xT = clamp(xT, -lim, lim);
+    const lim = Math.max(0, wMin / 2 - C.CAR_HALF - A.EDGE_MARGIN); xT = clamp(xT, -lim, lim) + ai.slip;
   }
   // 7. steering: curvature feed-forward plus heading feedback on the velocity angle
   const W = sample(tk.W, q), blend = sample(tk.blend, q);
@@ -233,10 +238,11 @@ export function aiDrive(state, aux, tk, time, cfg, out) {
   out.steer = clamp((kFF * v * v + C.G_LAT * exY) / aG + A.HEADING_GAIN * (psiDes - aux.psiV) - A.PSI_DAMP * aux.psiV, -1, 1);
   out.throttle = 1; out.brake = 0; out.airBrake = false; out.pitch = 0;
   // 8. speed
-  const vT = Math.min(sample(ai.vs, (s + A.SPEED_LEAD * v) / ds), ai.rowV);
+  const vT = Math.min(sample(ai.vs, (s + A.SPEED_LEAD * v) / ds) * ai.over, ai.rowV);
   if (v > vT + 1.0) { out.throttle = 0; out.brake = clamp((v - vT) / A.BRAKE_BAND, 0, 1); }
-  // 9. understeer guard: steering saturated and still sliding to the outside -> shed speed
-  if (Math.abs(out.steer) >= A.GUARD_STEER && aux.psiV * Math.sign(out.steer) < -A.GUARD_PSI) { out.throttle = 0; out.brake = Math.max(out.brake, A.GUARD_BRAKE); }
+  // 9. understeer guard: steering saturated and still sliding to the outside -> shed speed (not in a corner taken too fast:
+  // that car runs wide and leans on the rail)
+  if (ai.over === 1 && Math.abs(out.steer) >= A.GUARD_STEER && aux.psiV * Math.sign(out.steer) < -A.GUARD_PSI) { out.throttle = 0; out.brake = Math.max(out.brake, A.GUARD_BRAKE); }
   // 10. following: boxed in behind a slower car -> match its speed instead of ramming it
   if (others) {
     const racers = others.racers, oaux = others.aux;
@@ -290,6 +296,8 @@ export function create(race) {
     const data = prepAi(tk, pace, a.spec, branchPref, lineBias, config.speedScale);
     if (a.jet) { Object.assign(data, prepJetAi(tk, pace, a.spec, lineBias, config.speedScale)); data.planeS = -Infinity; data.missAir = false; data.threat = false; data.dodge = false; }
     data.skill = skill; data.rng = rng; data.launch = launch;
+    data.effort = rival ? lerp(A.EFFORT_MIN, 1, skill) : 1; a.handicap = data.effort;
+    data.corner = 0; data.edge = false;                      // the corner and the open edge the mistakes were last drawn for (rule 8)
     data.lineBias = lineBias; data.atFinishedPace = !rival;
     data.missS = -Infinity; data.miss = false;              // row misses (rule 2)
     data.overdrive = false;                                  // Overdrive held (rule 3)
@@ -324,8 +332,29 @@ function makePadTarget(race, id) {
 function toFinishedPace(race, id) {
   const a = race.aux[id], g = a.ai;
   const fin = prepAi(race.tk, A.FINISHED_PACE, a.spec, g.branchPref, g.lineBias, race.config.speedScale);
-  g.vs = fin.vs; g.xl = fin.xl; g.dz = fin.dz; g.br = fin.br; g.pace = fin.pace; g.atFinishedPace = true;
+  g.vs = fin.vs; g.xl = fin.xl; g.dz = fin.dz; g.br = fin.br; g.cz = fin.cz; g.pace = fin.pace; g.atFinishedPace = true; g.over = 1; g.slip = 0;
   if (a.jet) Object.assign(g, prepJetAi(race.tk, A.FINISHED_PACE, a.spec, g.lineBias, race.config.speedScale));
+}
+
+/** The chance that this rival gets something wrong whose chance at skill 0 is `base` (rule 8). */
+function slipChance(race, id, base) {
+  const M = A.MISTAKE, g = race.aux[id].ai;
+  let p = base * (1 - g.skill);
+  if (id > 0 && !race.playerAutopilot && !race.racers[0].finished) { const d = race.aux[id].s - race.aux[0].s; if (d > 0 && d < M.PRESSURE_DIST) p *= M.PRESSURE; }
+  return p;
+}
+/** Rule 8: a corner just reached draws whether this rival comes in too fast, a road without rails whether it leaves it. */
+function mistakes(race, id) {
+  const M = A.MISTAKE, tk = race.tk, g = race.aux[id].ai, c = race.racers[id], i0 = frameIdx(tk, race.aux[id].s);
+  if (g.cz[i0] !== g.corner) {
+    g.corner = g.cz[i0]; g.over = 1;
+    if (g.corner && g.rng() < slipChance(race, id, M.CORNER)) g.over = lerp(M.OVER[0], M.OVER[1], g.rng()) / Math.sqrt(g.pace);      // the plan's speed is sqrt(pace) of what the grip allows
+  }
+  const open = !tk.track.frames[i0].hasRails;
+  if (open !== g.edge) {
+    g.edge = open; g.slip = 0;
+    if (open && g.rng() < slipChance(race, id, M.EDGE)) g.slip = (c.x >= 0 ? 1 : -1) * (tk.W[i0] / 2 + M.EDGE_OUT);
+  }
 }
 
 const damp = (a, b, lambda, dt) => a + (b - a) * (1 - Math.exp(-lambda * dt));
@@ -340,12 +369,14 @@ export function drive(race, id, out) {
   const finished = c.finished;
   if (finished && !g.atFinishedPace) toFinishedPace(race, id);
   // rule 2: a new row ahead draws whether this rival misses it
-  if (a.nextRowS !== g.missS) { g.missS = a.nextRowS; g.miss = a.nextRowK >= 0 && g.rng() < A.ROW_MISS * (1 - g.skill) * (1 - g.skill); }
+  if (a.nextRowS !== g.missS) { g.missS = a.nextRowS; g.miss = a.nextRowK >= 0 && g.rng() < slipChance(race, id, A.MISTAKE.ROW); }
+  // rule 8: mistakes in corners and on open edges, in play only
+  if (!finished && !a.jet && c.respawnTimer === 0) mistakes(race, id);
   const cfg = DRIVE_CFG;
   cfg.drift = g.skill >= A.DRIFT_SKILL_MIN; cfg.avoid = !g.miss; cfg.others = g.others; cfg.padTarget = finished ? null : g.padTarget;
   if (a.jet) {
     // rule 2 in the air: a new plane ahead draws whether this rival misses its hazard
-    if (a.jet.nextPlaneS !== g.planeS) { g.planeS = a.jet.nextPlaneS; g.missAir = a.jet.nextPlaneK >= 0 && g.rng() < A.ROW_MISS * (1 - g.skill) * (1 - g.skill); }
+    if (a.jet.nextPlaneS !== g.planeS) { g.planeS = a.jet.nextPlaneS; g.missAir = a.jet.nextPlaneK >= 0 && g.rng() < slipChance(race, id, A.MISTAKE.ROW); }
     cfg.avoidAir = !g.missAir; cfg.rings = !finished && g.skill >= JA.RING_SKILL_MIN; cfg.elements = race.jetElements;
     jetDrive(c, a, tk, time, cfg, out);
   } else aiDrive(c, a, tk, time, cfg, out);
@@ -373,13 +404,13 @@ export function drive(race, id, out) {
       if (Math.abs(c.x + side * J.ROLL_SIDE) <= lim) out.roll = side;
     }
   }
-  // rule 5: rubber band toward the player (off when disabled or when the player is on autopilot)
+  // rule 5: rubber band toward the player (off when disabled or when the player is on autopilot), around the rival's own effort
   if (id > 0 && A.RUBBER.ENABLED && !race.playerAutopilot) {
     const gap = (racers[0].progress - c.progress) * tk.L;
-    const R = A.RUBBER, span = R.FAR - R.NEAR;
-    const target = gap > 0 ? 1 + R.MAX * clamp((gap - R.NEAR) / span, 0, 1) : 1 - R.MAX * clamp((-gap - R.NEAR) / span, 0, 1);
+    const R = A.RUBBER, near = clamp((Math.abs(gap) - R.NEAR) / (R.FAR - R.NEAR), 0, 1);
+    const target = g.effort * (gap > 0 ? 1 + lerp(R.FAST[0], R.FAST[1], g.skill) * near : 1 - lerp(R.SLOW[0], R.SLOW[1], g.skill) * near);
     a.handicap = damp(a.handicap, target, R.LAMBDA, dt);
-  } else a.handicap = 1;
+  } else a.handicap = g.effort;
   // rule 6: stuck below 3 m/s for 3 s -> respawn
   out.respawn = false;
   if (!finished && c.respawnTimer === 0 && c.speed < A.STUCK.SPEED) {

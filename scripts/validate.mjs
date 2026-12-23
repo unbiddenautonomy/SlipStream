@@ -29,6 +29,7 @@ import { jetsCheck } from './lib/jetChecks.mjs';
 import { metaCheck } from './lib/metaChecks.mjs';
 import { seamsCheck, feelCheck } from './lib/hardeningChecks.mjs';
 import { impactCheck } from './lib/impactChecks.mjs';
+import { rivalsCheck } from './lib/rivalChecks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Limits. Every limit lives here, so a changed limit is visible in a diff.
@@ -73,7 +74,7 @@ export const LIMITS = Object.freeze({
   'race-speed': {               // Speed mode, raceSeed 1 (07 section 7.4)
     raceSeed: 1,
     unfinished: 0,              // hard
-    falls: 2,                   // soft, wrecks 'gap' or 'abyss'
+    falls: 12,                  // soft, wrecks 'gap' or 'abyss': rivals leave an open bridge now and then (ai.js, rule 8)
     stuck: 0,                   // soft, wrecks 'manual'
     hardLandingPct: 3,          // soft, % of landings
     wallPerCarLap: 0.30,        // soft, s
@@ -89,7 +90,7 @@ export const LIMITS = Object.freeze({
     raceSeed: 3, speedScale: 1.25,
     unfinished: 0,              // hard
     rowsActive: [270, 308],     // hard, over the 30-track sample; with --full the rows check's 1060 of the 1252 placed
-    falls: 4,                   // soft
+    falls: 12,                  // soft
     wallPerCarLap: 0.40,        // soft, s
     obstacleHitPct: 4,          // soft
     vMax: 187.5,                // soft, m/s
@@ -101,7 +102,7 @@ export const LIMITS = Object.freeze({
     firedMin: 30,               // soft, each of the four weapons over the sample
     weaponHitsMin: 30,          // soft
     shieldBlocksMin: 1,         // soft
-    falls: 2, stuck: 0, hardLandingPct: 3,   // soft, as race-speed
+    falls: 12, stuck: 0, hardLandingPct: 3,  // soft, as race-speed
     wallPerCarLap: 0.5,         // soft, s
     bumpsPerCarLap: 3.0,        // soft
     obstacleHitPct: 4,          // soft
@@ -203,15 +204,24 @@ export const LIMITS = Object.freeze({
     every: 4, minImpacts: 250, minBreaks: 200,  // the rammer on every 4th circuit (reference 325 impacts; 277 obstacles broken with config.breakables)
     maxStep: 1, airMax: 1,      // m sideways in one step (reference 0.46); s in the air after an impact
   },
+  rivals: {                     // scripted drivers against the pack: each skill setting has the driver it is made for
+    every: 10,                  // 12 circuits, 3 laps
+    // [driver, setting, band of the mean place]: Rookie is a race for a casual driver and an average one wins it, Pro a
+    // race for an average driver, Elite one for a good driver. Before this pass casual and average were 8th on every setting
+    pairs: [['casual', 'Rookie', [2, 5]], ['average', 'Rookie', [1, 2.5]], ['average', 'Pro', [3, 6]], ['good', 'Pro', [1, 2.5]], ['good', 'Elite', [3, 6]]],
+    mistakes: [4, 16],          // rivals' crashes in a Pro race of 3 laps, all seven together
+  },
   physics: {
     // re-pinned by the hardening pass (the rail, the race rules for rows, the tunnel-mouth cone): before it
     // laps 0xb6503688, speed 0xc1fa889b, combat 0x15d02e75, fast 0xf981d37b, jets 0x6e7c8ee2, 0x3e0083e7, 0xe120d453, 0x47dca346
     // speed, combat and fast re-pinned by the impact pass (what a car does when it hits an obstacle): before it
     // speed 0x4ec453ae, combat 0x7e5220b1, fast 0xe2a3e2cb. laps (no row is hit) and the four jet values did not move.
-    22: { laps: 0x6d82543b, speed: 0xb6d92289, combat: 0x19d62d29, fast: 0xfcabef84,
-      jetSpeed: 0xc22a1b3a, jetCombat: 0x3b9e266c, jetCourseSpeed: 0xf11cf8e4, jetCourseCombat: 0x547bfe6e },
-    24: { laps: 0x6d82543b, speed: 0xb6d92289, combat: 0x19d62d29, fast: 0xfcabef84,
-      jetSpeed: 0xc22a1b3a, jetCombat: 0x3b9e266c, jetCourseSpeed: 0xf11cf8e4, jetCourseCombat: 0x547bfe6e },
+    // all but laps (one car, no rival) re-pinned by the rivals pass (effort by skill, mistakes): before it
+    // speed 0xb6d92289, combat 0x19d62d29, fast 0xfcabef84, jets 0xc22a1b3a, 0x3b9e266c, 0xf11cf8e4, 0x547bfe6e
+    22: { laps: 0x6d82543b, speed: 0xb3a98d88, combat: 0x2086534a, fast: 0x59fe338c,
+      jetSpeed: 0xd8d1bd66, jetCombat: 0x971cd347, jetCourseSpeed: 0x79ba4835, jetCourseCombat: 0xb6c4c2ca },
+    24: { laps: 0x6d82543b, speed: 0xb3a98d88, combat: 0x2086534a, fast: 0x59fe338c,
+      jetSpeed: 0xd8d1bd66, jetCombat: 0x971cd347, jetCourseSpeed: 0x79ba4835, jetCourseCombat: 0xb6c4c2ca },
   },
 });
 
@@ -761,6 +771,7 @@ register('meta', () => metaCheck({ tracks: catalogTracks(), limits: LIMITS.meta,
 register('seams', () => seamsCheck({ tracks: catalogTracks(), limits: LIMITS.seams, metric }));
 register('feel', () => feelCheck({ tracks: catalogTracks(), limits: LIMITS.feel, metric, flags: ctx.flags }));
 register('impact', () => impactCheck({ tracks: catalogTracks(), limits: LIMITS.impact, metric }));
+register('rivals', () => rivalsCheck({ tracks: catalogTracks(), limits: LIMITS.rivals, metric }));
 register('balance', () => balanceCheck({ tracks: catalogTracks(), limits: LIMITS.balance, metric }), { optIn: 'balance' });
 
 // ---------------------------------------------------------------------------------------------------------------
