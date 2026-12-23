@@ -12,6 +12,8 @@ import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { THEME_DEFS } from '../../src/themes/themeManager.js';
 import { readModels } from '../model-info.mjs';
 
+/** The small pieces that are scattered beside the road by the thousand. */
+const VERGE = /^(scrub|grass|tree|rock)_/;
 const files = await readModels(), IDENT = new Matrix4();
 const near = (a, b, tol) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
 
@@ -40,7 +42,7 @@ test('models: every piece is a valid shape, in metres, anchored as the table say
     let y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity, dark = 0;
     for (let i = 0; i < a.position.count; i++) { const y = a.position.getY(i), z = a.position.getZ(i); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z); if (a.color.getX(i) + a.color.getY(i) + a.color.getZ(i) < 0.01) dark++; }
     assert.ok(dark < 0.05 * a.position.count, `${m.id}: the baked colour is not black`);
-    if (m.anchor === 'ground') assert.ok(y0 <= 0.01 && y0 > -16 && y1 > 1, `${m.id}: stands on y = 0 (from ${y0.toFixed(2)} to ${y1.toFixed(2)})`);
+    if (m.anchor === 'ground') assert.ok(y0 <= 0.01 && y0 > -16 && y1 > (VERGE.test(m.id) ? 0.2 : 1), `${m.id}: stands on y = 0 (from ${y0.toFixed(2)} to ${y1.toFixed(2)})`);
     if (m.anchor === 'waterline') assert.ok(y0 < -0.05 * (y1 - y0) && y1 > 0.3 * (y1 - y0), `${m.id}: floats across y = 0 (from ${y0.toFixed(2)} to ${y1.toFixed(2)})`);
     if (m.anchor === 'centre') assert.ok(m.bound < 1.2 && y0 < -0.3 && y1 > 0.3, `${m.id}: unit size about the origin`);
     if (m.anchor === 'road') assert.ok(z0 >= -2.001 && z1 <= 2.001 && z1 - z0 > 3.9, `${m.id}: a 4 m segment along z`);
@@ -54,6 +56,17 @@ test('models: every piece is a valid shape, in metres, anchored as the table say
       for (let i = 0; i < c.count; i++) top = Math.max(top, c.getX(i), c.getY(i), c.getZ(i));
       assert.ok(top > 0.5 && top <= 1.001, `${m.id}: lit trim has a colour (brightest channel ${top.toFixed(2)})`);
     }
+  }
+});
+
+test('models: the verge pieces are light enough to scatter by the thousand', () => {
+  const list = files.filter((m) => VERGE.test(m.id));
+  assert.equal(list.length, 15, 'three bushes, three tufts, two trees, seven rocks');
+  for (const m of list) {
+    assert.ok(m.tris <= (m.id.startsWith('tree') ? 800 : 320), `${m.id}: ${m.tris} triangles`);
+    assert.ok(m.shape.surfaces.length <= (m.id.startsWith('tree') ? 2 : 1), `${m.id}: one surface, so one draw call for all of them`);
+    assert.ok(m.shape.body.boundingBox || (m.shape.body.computeBoundingBox(), true)); const b = m.shape.body.boundingBox;
+    assert.ok(b.min.y > -0.35 && b.min.y < 0, `${m.id}: its foot sinks a little into the ground (${b.min.y.toFixed(2)} m)`);
   }
 });
 

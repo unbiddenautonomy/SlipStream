@@ -5,7 +5,7 @@
 // PROP_SHAPES[id]() -> { body, accent, surfaces, base?, sea? }   the twelve props as unit geometries. body carries one
 //   geometry group per entry of `surfaces` (facade, roof, stone, ...); accent (may be null) is the small warning lights.
 // propBound(shape) -> metres              the largest distance from the origin to a vertex
-// createScenery({ track, kit, density, groundY? }) -> { group, stats, setDensity(d), dispose() }
+// createScenery({ track, kit, density, groundY?, groundAt? }) -> { group, stats, setDensity(d), dispose() }
 //
 // Props are built as real structures: office towers with curtain walls and roofs, a TV tower, sandstone ruins, glacial
 // ice, pitted asteroids, a banded steel mast. Their textures are laid out in metres (sceneryTextures.js), so a window or
@@ -65,13 +65,27 @@ export function propClearance(prop, p, f) {
 }
 
 /**
+ * Where a ground prop stands on land of height groundAt(x, z): the lowest of nine points under its footprint, sunk a
+ * little; null where those points differ by more than STAND.uneven of the prop's height (it would hang over a cliff).
+ */
+export const STAND = Object.freeze({ ring: 0.62, sink: 0.015, uneven: 0.45 });
+function standOn(groundAt, prop, x, z, scale) {
+  const d = propDims(prop), r = STAND.ring * d.foot * scale;
+  let lo = groundAt(x, z), hi = lo;
+  for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, y = groundAt(x + Math.cos(a) * r, z + Math.sin(a) * r); if (y < lo) lo = y; if (y > hi) hi = y; }
+  return hi - lo > STAND.uneven * d.height * scale ? null : lo - STAND.sink * d.height * scale;
+}
+
+/**
  * Scenery placement. kit = { seed, fill, cell?, drop?, props: [{ id, weight, radius?, sMin, sMax, yMin, yMax, tilt?, place? }] }.
  * place 'ground' stands the prop on the kit's ground (kitGroundY), 'sea' floats it at that level; otherwise it hangs at
  * yMin..yMax from the nearest road point. Props keep SCATTER.clearance from the road and do not overlap each other.
+ * With `groundAt` (the theme has land: terrain.js) a ground prop stands on the land instead: on the lowest point under
+ * its footprint, so no corner floats, and not at all where the land under it is too uneven to carry it.
  * `rank` in [0, 1) says at which density a prop appears: the plan at density d is the plan at 1 filtered by rank < d,
  * because every rule (clearance, overlap) is applied to the full candidate list before the rank filter.
  */
-export function planScenery(track, kit, density) {
+export function planScenery(track, kit, density, groundAt = null) {
   const F = track.frames, S = SCATTER, cell = kit.cell ?? S.cell, rng = mulberry32(hash32(track.geometryHash >>> 0, kit.seed >>> 0, 0x5343454e));
   let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
   for (const f of F) { x0 = Math.min(x0, f.position.x); x1 = Math.max(x1, f.position.x); z0 = Math.min(z0, f.position.z); z1 = Math.max(z1, f.position.z); }
@@ -89,7 +103,8 @@ export function planScenery(track, kit, density) {
     let w = r4 * wSum, prop = near[near.length - 1];
     for (const p of near) { w -= p.weight; if (w <= 0) { prop = p; break; } }
     const scale = prop.sMin + (prop.sMax - prop.sMin) * r5 * r5;
-    const py = placedOnGround(prop) ? groundY : F[bj].position.y + prop.yMin + (prop.yMax - prop.yMin) * r6;
+    let py = placedOnGround(prop) ? groundY : F[bj].position.y + prop.yMin + (prop.yMax - prop.yMin) * r6;
+    if (groundAt && placedOnGround(prop)) { py = standOn(groundAt, prop, px, pz, scale); if (py === null) continue; }
     const tilt = placedOnGround(prop) ? 0 : (prop.tilt || 0);
     const p = { prop: prop.id, x: px, y: py, z: pz, scale, yaw: 2 * Math.PI * ((r5 * 7.13) % 1), tiltX: (r2 - 0.5) * tilt, tiltZ: (r3 - 0.5) * tilt, rank };
     let ok = true;
@@ -113,6 +128,7 @@ export function planScenery(track, kit, density) {
       const a = 2 * Math.PI * (k + r2) / prop.count, d = reachOut + prop.dMin + (prop.dMax - prop.dMin) * r3;
       const p = { prop: prop.id, x: cxm + Math.cos(a) * d, y: groundY, z: czm + Math.sin(a) * d, scale: prop.sMin + (prop.sMax - prop.sMin) * r4, yaw: 2 * Math.PI * r5, tiltX: 0, tiltZ: 0, rank: r1 };
       let ok = true;
+      if (groundAt) { const y = standOn(groundAt, prop, p.x, p.z, p.scale); if (y === null) ok = false; else p.y = y; }
       for (let j = 0; j < N && ok; j += S.frameStride) if (propClearance(prop, p, F[j]) < S.clearance) ok = false;
       const foot = propDims(prop).foot * p.scale;
       for (const q of kept) if (ok && Math.hypot(q.p.x - p.x, q.p.z - p.z) < 0.85 * (foot + q.foot)) ok = false;
@@ -386,12 +402,13 @@ function shaftGeometry(base) {
 
 /**
  * @param {{track: Object, kit: Object, density: number, groundY?: number|null}} opts  the TrackDef, a theme's scenery kit
- *   (ThemeDef.scenery), the starting density (QualityProfile.density) and the height of the theme's ground (null: none).
+ *   (ThemeDef.scenery), the starting density (QualityProfile.density) and the height of the theme's ground (null: none);
+ *   or groundAt(x, z), the theme's land (terrain.js), which ground props then stand on.
  */
-export function createScenery({ track, kit, density, groundY = null }) {
+export function createScenery({ track, kit, density, groundY = null, groundAt = null }) {
   const group = new Group();
   group.name = 'scenery';
-  const list = planScenery(track, kit, 1).sort((a, b) => a.rank - b.rank);
+  const list = planScenery(track, kit, 1, groundAt).sort((a, b) => a.rank - b.rank);
   const F = track.frames;
   let minY = Infinity;
   for (const f of F) minY = Math.min(minY, f.position.y);
