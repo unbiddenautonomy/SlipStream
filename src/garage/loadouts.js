@@ -16,7 +16,18 @@ export const LIVERIES = Object.freeze({
   midnight_violet: { name: 'Midnight Violet', primary: 0x2b1e58, secondary: 0xbfc3ca },
   ceramic_white: { name: 'Ceramic White', primary: 0xe9ebee, secondary: 0x15171a },      // the white hypercar's own: white over carbon
   emerald_green: { name: 'Emerald', primary: 0x0f6b40, secondary: 0x15171a },            // the green prototype's own: deep emerald over carbon
+  // the metallics (METALLIC_IDS): what a look-alike is repainted in (lookAlikes.js), each one far from every other paint here
+  solar_gold: { name: 'Solar Gold', primary: 0xcfa03a, secondary: 0x1a1a1c },
+  rose_gold: { name: 'Rose Gold', primary: 0xcb8f8d, secondary: 0x241c20 },
+  glacier_blue: { name: 'Glacier Blue', primary: 0x6fb2de, secondary: 0x14202c },
+  petrol_teal: { name: 'Petrol Teal', primary: 0x0e8a92, secondary: 0xd6dade },
+  magenta_flare: { name: 'Magenta Flare', primary: 0x9c2487, secondary: 0x17131b },
+  volt_lime: { name: 'Volt Lime', primary: 0x86c232, secondary: 0x16191a },
+  bronze: { name: 'Bronze', primary: 0x7d5a30, secondary: 0xe0d2b4 },
+  amethyst: { name: 'Amethyst', primary: 0x8a74cf, secondary: 0x1a1826 },
 });
+/** The metallic paints a look-alike is repainted in. Free for the player, and never dealt to a rival by rivalLoadouts. */
+export const METALLIC_IDS = Object.freeze(['solar_gold', 'rose_gold', 'glacier_blue', 'petrol_teal', 'magenta_flare', 'volt_lime', 'bronze', 'amethyst']);
 /** Every livery is the same metallic paint (the Stage 3 brief): only the two colours differ. */
 export const PAINT = Object.freeze({ metalness: 0.85, roughness: 0.22 });
 /** Glow palettes: the colour of the accent strips, the rim rings, the exhaust and the trails. */
@@ -100,7 +111,7 @@ export const GLOW_IDS = Object.freeze(Object.keys(GLOWS));
  * Its ids are never locked: Stage 5 must answer isUnlocked(...) = true for them.
  */
 export const DEFAULT_LOADOUT = Object.freeze({ parts: DEFAULT_PARTS, liveryId: 'ceramic_white', glowId: 'ice', look: Object.freeze({ ...DEFAULT_LOOK, finish: 'gloss', accent: 'teal' }), kit: Object.freeze(sanitizeKit(null, DEFAULT_PARTS.chassis)) });
-export const STARTER = Object.freeze({ part: Object.freeze(Object.values(DEFAULT_PARTS)), livery: Object.freeze([DEFAULT_LOADOUT.liveryId, 'arctic_silver', 'emerald_green']),      // Arctic Silver was the starter paint before Ceramic White and stays free; Emerald is the green prototype's paint
+export const STARTER = Object.freeze({ part: Object.freeze(Object.values(DEFAULT_PARTS)), livery: Object.freeze([DEFAULT_LOADOUT.liveryId, 'arctic_silver', 'emerald_green', ...METALLIC_IDS]),      // Arctic Silver was the starter paint before Ceramic White and stays free; Emerald is the green prototype's paint
   glow: Object.freeze([DEFAULT_LOADOUT.glowId]) });
 export const STORED_VERSION = 1;
 
@@ -182,8 +193,11 @@ export const RIVAL_LOOK_SALT = 0x4c4f4f4b; // 'LOOK'
 export const rivalBasis = (playerLoadout, daily) => (daily ? DAILY_BASIS : playerLoadout);
 /** Fixed for good: changing it would change every daily's grid. (It is the starter build of the game's first release.) */
 export const DAILY_BASIS = Object.freeze({ parts: DEFAULT_PARTS, liveryId: 'arctic_silver', glowId: 'ice' });
-/** The paints rivals wear. The modelled cars' own paints are the player's alone, so the player's white or green car is never mistaken for a rival's. */
-export const RIVAL_LIVERY_IDS = Object.freeze(LIVERY_IDS.filter((id) => id !== 'ceramic_white' && id !== 'emerald_green'));
+/**
+ * The paints rivalLoadouts deals. The modelled cars' own paints are the player's alone, so the player's white or green car
+ * is never mistaken for a rival's; the metallics are kept for repainting a look-alike. Changing this list changes every grid.
+ */
+export const RIVAL_LIVERY_IDS = Object.freeze(LIVERY_IDS.filter((id) => id !== 'ceramic_white' && id !== 'emerald_green' && !METALLIC_IDS.includes(id)));
 
 export function rivalLoadouts({ seed, raceSeed = 0, count = 7, player = DAILY_BASIS, allow = () => true }) {
   const rng = mulberry32(hash32(seed >>> 0, raceSeed >>> 0, RIVAL_SALT));
