@@ -88,17 +88,17 @@ test('terrain: a car that falls from a jump or an open bridge never meets the la
   let worst = Infinity, checked = 0;
   for (let i = 0; i < FRAME_COUNT; i++) {
     let zone = falls[i];
-    for (let q = 1; q * per <= 60 && !zone; q++) zone = falls[(i - q + FRAME_COUNT) % FRAME_COUNT];      // carried on along the road while it falls
+    for (let q = 1; q * per <= 28 && !zone; q++) zone = falls[(i - q + FRAME_COUNT) % FRAME_COUNT];      // carried on along the road while it falls
     if (!zone || !level(F[i])) continue;
     const f = F[i], B = f.binormal, bh = Math.hypot(B.x, B.z), half = 0.5 * f.width;
-    for (const u of [-20, -15, -half, 0, half, 15, 20]) {
+    for (const u of [-36.5, -25, -15, -half, 0, half, 15, 25, 36.5]) {
       const on = Math.max(-half, Math.min(half, u)), deck = f.position.y + on * B.y / bh;
       worst = Math.min(worst, deck - plan.heightAt(f.position.x + u * B.x / bh, f.position.z + u * B.z / bh));
       checked++;
     }
   }
   assert.ok(checked > 200);
-  assert.ok(worst >= TUNING.car.FALL_DEPTH, `the land is deeper than the fall within 20 m of the centre line (closest ${worst.toFixed(2)} m, fall ${TUNING.car.FALL_DEPTH} m)`);
+  assert.ok(worst >= TUNING.car.FALL_DEPTH, `the land is deeper than the fall within 36.5 m of the centre line (closest ${worst.toFixed(2)} m, fall ${TUNING.car.FALL_DEPTH} m)`);
 });
 
 test('terrain: the plan is pure and cached; a jet race gets a verge as wide as its corridor', () => {

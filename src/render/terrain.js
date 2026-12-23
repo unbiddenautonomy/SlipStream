@@ -46,8 +46,8 @@ export const TERRAIN = Object.freeze({
   // the ravine under a jump and under an open bridge: a car that leaves the road there falls TUNING.car.FALL_DEPTH
   // before it is wrecked, drifting outward and carried on along the road, and must not meet the land on the way
   fallClear: 1.5,                                      // metres more than that depth
-  fallOut: 22,                                         // metres from the road's centre line it can reach
-  fallAhead: 100, fallBack: 12,                        // metres of road after and before the stretch that it can fall beside
+  fallOut: 38,                                         // metres from the road's centre line it can reach (measured: 36.5 at most over 238 falls)
+  fallAhead: 30, fallBack: 12,                         // metres of road after and before the stretch that it can fall beside (measured: 27.5 past it)
   reach: 52,                                           // metres beyond the road edge that a sample can still shape
   hashCell: 64,
   datumCell: 64, datumSoft: 70, datumStep: 4,          // the datum grid, its softening radius and the frames it reads
