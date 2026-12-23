@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   createVehicleSpec, validateVehicleSpec, createPartLoadoutHooks, DEFAULT_CAR_SPEC, VEHICLE_SPEC_RANGES, VEHICLE_SPEC_OPTIONAL_RANGES,
 } from '../../src/contracts.js';
-import { SLOTS, PARTS, PART_IDS, AERO_BALANCE, DEFAULT_PARTS, sanitizeKit, partsOf, resolveSpec, allBuilds, fastestTopSpeed } from '../../src/garage/carParts.js';
+import { SLOTS, PARTS, PART_IDS, AERO_BALANCE, DEFAULT_PARTS, sanitizeKit, partsOf, resolveSpec, allBuilds, fastestTopSpeed, fits, partsFor, ownPart, fallbackPart, fitParts } from '../../src/garage/carParts.js';
 import {
   LIVERIES, LIVERY_IDS, METALLIC_IDS, GLOWS, GLOW_IDS, PAINT, DEFAULT_LOADOUT, STARTER, liveryOf, glowOf, sanitizeLoadout, sameLoadout,
   toStored, fromStored, rivalLoadouts, DEFAULT_LOOK,
@@ -159,6 +159,53 @@ test('rivalLoadouts: a shorter grid, and a restricted part pool still gives dist
   const oneCar = rivalLoadouts({ seed: 9, raceSeed: 2, allow: (kind, id) => kind !== 'part' || PARTS[id].slot !== 'chassis' || id === 'basilisk_xp' });
   assert.ok(oneCar.every((l) => l.parts.chassis === 'basilisk_xp'));
   assert.equal(new Set(oneCar.map((l) => keyOf(l.parts))).size, 7, 'seven of the eight builds of one chassis');
+});
+
+// ------------------------------------------------------------------------------------------------ what fits what
+/** The catalog with a third car that takes only its own reactor and wing, and whose wing goes on no other car. */
+const FIN = { ...PARTS, fin_car: { slot: 'chassis', name: 'Fin Car', ownOnly: ['reactor', 'wing'], mul: { mass: 0.9 } }, fin_wheel: { slot: 'wheels', of: 'fin_car', mul: {} },
+  fin_reactor: { slot: 'reactor', of: 'fin_car', mul: {} }, fin_wing: { slot: 'wing', of: 'fin_car', ownOnly: true, mul: {} } };
+
+test('fit: today every part goes on both cars; the table names the car each part was made for', () => {
+  const chassis = partsOf('chassis');
+  for (const id of PART_IDS) { const p = PARTS[id]; if (p.slot === 'chassis') { assert.deepEqual(p.ownOnly || [], [], id); continue; } assert.ok(chassis.includes(p.of), `${id} was made for a chassis`); assert.notEqual(p.ownOnly, true, id); for (const c of chassis) assert.ok(fits(c, id), `${id} on ${c}`); }
+  for (const c of chassis) for (const slot of SLOTS) { assert.ok(partsFor(c, slot).length > 0, `${c} has a ${slot} that fits`); if (slot !== 'chassis') { assert.deepEqual(partsFor(c, slot), partsOf(slot)); assert.equal(PARTS[ownPart(c, slot)].of, c); } }
+  assert.deepEqual(partsFor('basilisk_xp', 'chassis'), chassis);
+  assert.equal(fits('interceptor_v8', 'basilisk_xp'), false); assert.equal(fits('interceptor_v8', 'interceptor_v8'), true); assert.equal(fits('nope', 'hybrid_tread'), false); assert.equal(fits('hybrid_tread', 'hybrid_tread'), false);
+  for (const b of allBuilds()) assert.deepEqual(fitParts(b), b);
+});
+
+test('fit: a car that takes only its own part in a slot, and a part that goes only on its own car', () => {
+  assert.equal(fits('fin_car', 'active_canards', FIN), false, 'the car takes only its own wing');
+  assert.equal(fits('fin_car', 'capacitor_bank', FIN), false); assert.equal(fits('fin_car', 'fin_reactor', FIN), true); assert.equal(fits('fin_car', 'hybrid_tread', FIN), true, 'its wheel mounts are open');
+  assert.equal(fits('interceptor_v8', 'fin_wing', FIN), false, 'the wing goes only on its own car'); assert.equal(fits('interceptor_v8', 'fin_reactor', FIN), true, 'its reactor may go elsewhere');
+  assert.deepEqual(partsFor('fin_car', 'wing', FIN), ['fin_wing']); assert.deepEqual(partsFor('interceptor_v8', 'wing', FIN), ['active_canards', 'swan_neck_wing']);
+  assert.deepEqual(partsFor('fin_car', 'wheels', FIN), ['hybrid_tread', 'vortex_blades', 'fin_wheel']); assert.equal(ownPart('fin_car', 'wing', FIN), 'fin_wing'); assert.equal(ownPart('nope', 'wing', FIN), null);
+  assert.equal(fallbackPart('fin_car', 'wing', FIN), 'fin_wing'); assert.equal(fallbackPart('fin_car', 'wheels', FIN), 'hybrid_tread', 'the default part where it fits'); assert.equal(fallbackPart('fin_car', 'chassis', FIN), 'interceptor_v8');
+  const builds = allBuilds(FIN);
+  assert.equal(builds.length, 2 * 3 * 3 * 2 + 3, 'two open cars with three wheels, three reactors and two wings; the fin car with three wheels');
+  for (const b of builds) for (const slot of SLOTS) assert.ok(fits(b.chassis, b[slot], FIN));
+  // another chassis keeps what fits it and swaps the rest
+  assert.deepEqual(fitParts({ chassis: 'fin_car', wheels: 'vortex_blades', reactor: 'hex_drive', wing: 'active_canards' }, FIN), { chassis: 'fin_car', wheels: 'vortex_blades', reactor: 'fin_reactor', wing: 'fin_wing' });
+  assert.deepEqual(fitParts({ chassis: 'interceptor_v8', wheels: 'fin_wheel', reactor: 'fin_reactor', wing: 'fin_wing' }, FIN), { chassis: 'interceptor_v8', wheels: 'fin_wheel', reactor: 'fin_reactor', wing: 'active_canards' });
+  assert.deepEqual(fitParts({ chassis: 'nope', wing: 'fin_wing' }, FIN), { chassis: 'nope', wing: 'fin_wing' }, 'an unknown chassis changes nothing');
+  // a stored build: a part that does not fit gives way; where a car takes only its own part, that part comes with the car
+  const stored = { parts: { chassis: 'fin_car', wheels: 'vortex_blades', reactor: 'hex_drive', wing: 'swan_neck_wing' }, liveryId: 'graphite', glowId: 'ice' };
+  assert.deepEqual(sanitizeLoadout(stored, () => true, FIN).parts, { chassis: 'fin_car', wheels: 'vortex_blades', reactor: 'fin_reactor', wing: 'fin_wing' });
+  assert.deepEqual(sanitizeLoadout(stored, (kind, id) => id === 'fin_car', FIN).parts, { chassis: 'fin_car', wheels: 'hybrid_tread', reactor: 'fin_reactor', wing: 'fin_wing' });
+  assert.deepEqual(sanitizeLoadout({ ...stored, parts: { ...stored.parts, chassis: 'basilisk_xp', wing: 'fin_wing' } }, () => true, FIN).parts, { chassis: 'basilisk_xp', wheels: 'vortex_blades', reactor: 'hex_drive', wing: 'active_canards' });
+  // the bars of a card: fitting the fin car swaps reactor and wing with it
+  assert.ok(partEffects(DEFAULT_PARTS, 'fin_car', base, statRanges(base, FIN), 9, FIN).some((e) => e.label === 'Air control'), 'the default wing goes, and its air control with it');
+});
+
+test('fit: rivals drive only builds that fit, still seven different ones, and today\'s grids are untouched', () => {
+  for (let n = 0; n < 400; n++) {
+    const args = { seed: 77 + n * 7919, raceSeed: n % 17, table: FIN }, g = rivalLoadouts(args), keys = g.map((l) => keyOf(l.parts));
+    for (const l of g) for (const slot of SLOTS) assert.ok(fits(l.parts.chassis, l.parts[slot], FIN), `race ${n}: ${keyOf(l.parts)}`);
+    assert.equal(new Set(keys).size, 7, `race ${n}: distinct builds`); assert.ok(!keys.includes(keyOf(DEFAULT_PARTS)), `race ${n}: no copy of the player's build`);
+    assert.deepEqual(rivalLoadouts(args), g);
+  }
+  assert.ok([0, 1, 2, 3, 4].some((n) => rivalLoadouts({ seed: 77 + n * 7919, raceSeed: n, table: FIN }).some((l) => l.parts.chassis === 'fin_car')), 'the restricted car is on the grids');
 });
 
 // ------------------------------------------------------------------------------------------------ garageStats.js

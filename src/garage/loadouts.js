@@ -2,7 +2,7 @@
 // Pure data and pure functions: no three.js, no DOM, no storage.
 import { mulberry32, hash32, randInt } from '../engine/prng.js';
 import { CAR_LOOK_SLOTS } from '../contracts.js';
-import { SLOTS, PARTS, DEFAULT_PARTS, partsOf, sanitizeKit } from './carParts.js';
+import { SLOTS, PARTS, DEFAULT_PARTS, partsFor, ownPart, fits, fallbackPart, sanitizeKit } from './carParts.js';
 
 /** Two-tone metallic liveries: `primary` on the body, `secondary` on wings, reactor housing, mirrors and callipers. */
 export const LIVERIES = Object.freeze({
@@ -145,10 +145,11 @@ export function trailOf(loadout) {
  * unknown, belongs to another slot or is locked is replaced by the starter id of its slot. Never throws.
  * isUnlocked(kind, id) is ProgressionHooks.isUnlocked with the kinds 'part', 'livery' and 'glow'.
  */
-export function sanitizeLoadout(raw, isUnlocked = () => true) {
+export function sanitizeLoadout(raw, isUnlocked = () => true, table = PARTS) {
   const src = raw && typeof raw === 'object' ? raw : {}, p = src.parts && typeof src.parts === 'object' ? src.parts : {}, parts = {};
   const ok = (kind, id) => STARTER[kind].includes(id) || isUnlocked(kind, id) === true;
-  for (const slot of SLOTS) { const id = p[slot]; parts[slot] = typeof id === 'string' && Object.hasOwn(PARTS, id) && PARTS[id].slot === slot && ok('part', id) ? id : DEFAULT_PARTS[slot]; }
+  // the chassis first (SLOTS order): a part that is unknown, locked or does not fit the chassis gives way to one that fits
+  for (const slot of SLOTS) { const id = p[slot]; parts[slot] = typeof id === 'string' && Object.hasOwn(table, id) && table[id].slot === slot && ok('part', id) && (slot === 'chassis' || fits(parts.chassis, id, table)) ? id : fallbackPart(parts.chassis, slot, table); }
   const liv = src.liveryId, glow = src.glowId;
   return {
     parts,
@@ -199,14 +200,22 @@ export const DAILY_BASIS = Object.freeze({ parts: DEFAULT_PARTS, liveryId: 'arct
  */
 export const RIVAL_LIVERY_IDS = Object.freeze(LIVERY_IDS.filter((id) => id !== 'ceramic_white' && id !== 'emerald_green' && !METALLIC_IDS.includes(id)));
 
-export function rivalLoadouts({ seed, raceSeed = 0, count = 7, player = DAILY_BASIS, allow = () => true }) {
+export function rivalLoadouts({ seed, raceSeed = 0, count = 7, player = DAILY_BASIS, allow = () => true, table = PARTS }) {
   const rng = mulberry32(hash32(seed >>> 0, raceSeed >>> 0, RIVAL_SALT));
   const shuffle = (list) => { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = randInt(rng, i + 1), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
   const pool = (list, fallback) => (list.length ? list : [fallback]);
   const liveries = shuffle(pool(RIVAL_LIVERY_IDS.filter((id) => id !== player.liveryId && allow('livery', id)), RIVAL_LIVERY_IDS[0]));
   const glows = shuffle(GLOW_IDS);
   const col = {};
-  for (const slot of SLOTS) { const ids = pool(partsOf(slot).filter((id) => allow('part', id)), DEFAULT_PARTS[slot]), c = []; while (c.length < count) c.push(...shuffle(ids)); c.length = count; col[slot] = c; }
+  for (const slot of SLOTS) { const ids = pool(Object.keys(table).filter((id) => table[id].slot === slot && allow('part', id)), DEFAULT_PARTS[slot]), c = []; while (c.length < count) c.push(...shuffle(ids)); c.length = count; col[slot] = c; }
+  // A part that does not go on the chassis it was dealt to gives way to one that does, the chassis' own first. While
+  // every part fits every chassis this changes nothing, so the grids are what they were.
+  const fitsAll = (i) => SLOTS.every((s) => s === 'chassis' || fits(col.chassis[i], col[s][i], table));
+  for (let i = 0; i < count; i++) for (const slot of SLOTS) {
+    if (slot === 'chassis' || fits(col.chassis[i], col[slot][i], table)) continue;
+    const ids = partsFor(col.chassis[i], slot, table).filter((id) => allow('part', id)), own = ownPart(col.chassis[i], slot, table);
+    col[slot][i] = ids.includes(own) ? own : ids[0] || fallbackPart(col.chassis[i], slot, table);
+  }
   const key = (i) => SLOTS.map((s) => col[s][i]).join('|'), mine = SLOTS.map((s) => player.parts[s]).join('|');
   const taken = (i) => { const k = key(i); if (k === mine) return true; for (let j = 0; j < count; j++) if (j !== i && key(j) === k) return true; return false; };
   for (let i = 0; i < count; i++) {
@@ -214,9 +223,11 @@ export function rivalLoadouts({ seed, raceSeed = 0, count = 7, player = DAILY_BA
     repair: for (const slot of SLOTS) for (let d = 1; d < count; d++) {
       const j = (i + d) % count, c = col[slot]; if (c[i] === c[j]) continue;
       let t = c[i]; c[i] = c[j]; c[j] = t;
-      if (!taken(i) && !taken(j)) break repair;
+      if (!taken(i) && !taken(j) && fitsAll(i) && fitsAll(j)) break repair;
       t = c[i]; c[i] = c[j]; c[j] = t;
     }
+    // no swap helped (a chassis that takes few parts leaves few): give this rival any other part that fits and makes its build its own
+    if (taken(i)) other: for (const slot of SLOTS) { if (slot === 'chassis') continue; const was = col[slot][i]; for (const id of partsFor(col.chassis[i], slot, table)) { if (id === was || !allow('part', id)) continue; col[slot][i] = id; if (!taken(i)) break other; } col[slot][i] = was; }
   }
   // Looks come from a generator of their own, so the draws above (and with them every rival's parts, paint and glow)
   // are what they were before the look slots existed. Rivals keep the default trail: in a race the rig colours their

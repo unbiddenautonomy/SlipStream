@@ -3,7 +3,7 @@
 // and constants, so the screen can never promise something the physics does not do.
 import { DEFAULT_CAR_SPEC } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
-import { PARTS, SLOTS, resolveSpec, allBuilds } from './carParts.js';
+import { PARTS, SLOTS, resolveSpec, allBuilds, fitParts } from './carParts.js';
 
 const T = TUNING.car, BASE_SPEC = DEFAULT_CAR_SPEC;
 const lerp = (a, b, k) => a + (b - a) * k, G = 9.81, KMH = 3.6;
@@ -99,7 +99,7 @@ export function traits(spec, base = BASE_SPEC) {
  */
 export function partEffects(parts, partId, base = BASE_SPEC, ranges = statRanges(base), limit = 4, table = PARTS) {
   const p = table[partId]; if (!p || parts[p.slot] === partId) return [];
-  const a = resolveSpec(parts, base, table), b = resolveSpec({ ...parts, [p.slot]: partId }, base, table), list = [];
+  const a = resolveSpec(parts, base, table), b = resolveSpec(fitParts({ ...parts, [p.slot]: partId }, table), base, table), list = [];      // another chassis swaps the parts that do not fit it
   for (const r of compareStats(a, b, ranges)) if (r.verdict !== 0) list.push({ label: r.label, text: r.deltaText + (r.unit === '%' ? '%' : ' ' + r.unit), verdict: r.verdict, weight: Math.abs(r.to - r.from) });
   for (const t of TRAITS) { const k = b[t.id] / a[t.id]; if (Math.abs(k - 1) > 0.005) list.push({ label: t.label, text: pct(k), verdict: t.better * Math.sign(k - 1) || 0, weight: Math.min(1, Math.abs(k - 1)) * 0.9 }); }
   const ga = gripCharacter(a), gb = gripCharacter(b); if (ga.id !== gb.id) list.push({ label: gb.label, text: '', verdict: 0, weight: 0.3 });

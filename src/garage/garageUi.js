@@ -24,7 +24,7 @@
 // garage keeps the focus inside it. While the focus is outside the root the caller handles the same actions through
 // the input module (main.js, prompt section 6.15).
 import { createVehicleSpec, CAR_KIT_SLOTS } from '../contracts.js';
-import { PARTS, SLOTS, partsOf, resolveSpec, kitOptions, sanitizeKit, KIT_LABEL, KIT_PIECES } from './carParts.js';
+import { PARTS, SLOTS, partsFor, fitParts, resolveSpec, kitOptions, sanitizeKit, KIT_LABEL, KIT_PIECES } from './carParts.js';
 import { statRanges, compareStats, traits, partEffects, PART_TEXT, SLOT_LABEL } from './garageStats.js';
 import { LIVERIES, GLOWS, LIVERY_IDS, GLOW_IDS, LOOKS, LOOK_SLOTS, LOOK_LABEL, looksOf, sanitizeLook } from './loadouts.js';
 import { creditsText } from '../ui/awardView.js';
@@ -45,12 +45,12 @@ const isLook = (slot) => LOOK_SLOTS.includes(slot), isKit = (slot) => CAR_KIT_SL
 const KIND = { chassis: 'part', wheels: 'part', reactor: 'part', wing: 'part', livery: 'livery', glow: 'glow' };      // looks and body kit pieces are free
 const css = (n) => '#' + n.toString(16).padStart(6, '0');
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-const itemsOf = (loadout, slot) => (slot === 'livery' ? LIVERY_IDS : slot === 'glow' ? GLOW_IDS : isLook(slot) ? looksOf(slot) : isKit(slot) ? kitOptions(loadout.parts.chassis, slot) : partsOf(slot));
+const itemsOf = (loadout, slot) => (slot === 'livery' ? LIVERY_IDS : slot === 'glow' ? GLOW_IDS : isLook(slot) ? looksOf(slot) : isKit(slot) ? kitOptions(loadout.parts.chassis, slot) : partsFor(loadout.parts.chassis, slot));      // only what fits the fitted chassis
 const current = (loadout, slot) => (slot === 'livery' ? loadout.liveryId : slot === 'glow' ? loadout.glowId : isLook(slot) ? sanitizeLook(loadout.look)[slot]
   : isKit(slot) ? sanitizeKit(loadout.kit, loadout.parts.chassis)[slot] : loadout.parts[slot]);
-/** The loadout with one item changed: a part, a paint, a glow, a look or a body kit piece. */
+/** The loadout with one item changed: a part, a paint, a glow, a look or a body kit piece. Another chassis takes along the parts that fit it and swaps the rest for ones that do. */
 export const withItem = (loadout, slot, id) => (slot === 'livery' ? { ...loadout, liveryId: id } : slot === 'glow' ? { ...loadout, glowId: id }
-  : isLook(slot) ? { ...loadout, look: { ...loadout.look, [slot]: id } } : isKit(slot) ? { ...loadout, kit: { ...loadout.kit, [slot]: id } } : { ...loadout, parts: { ...loadout.parts, [slot]: id } });
+  : isLook(slot) ? { ...loadout, look: { ...loadout.look, [slot]: id } } : isKit(slot) ? { ...loadout, kit: { ...loadout.kit, [slot]: id } } : { ...loadout, parts: fitParts({ ...loadout.parts, [slot]: id }) });
 const nameOf = (slot, id) => (slot === 'livery' ? LIVERIES[id].name : slot === 'glow' ? GLOWS[id].name : isLook(slot) ? LOOKS[slot][id].name : isKit(slot) ? KIT_PIECES[id] || id : PARTS[id].name);
 /** The background of a card's colour dot: what the look does to this build, not to a neutral car. */
 function swatchOf(loadout, slot, id) {

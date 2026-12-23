@@ -11,19 +11,21 @@
 //   adoptPartFar(slot, id, object) -> { ok, issues }   a reduced copy of an adopted part: its record is the part's `far`
 //   adoptedPart(slot, id), dropPart(slot, id), partKind(object) -> 'chassis' | 'wheels' | 'reactor' | 'wing' | null
 //
-// The record: { pieces, panes, mounts, seats }
+// The record: { pieces, panes, mounts, seats, ownOnly }
 //   pieces   { body: geometry, <kit slot>: geometry }   car space, tagged for the shared car material
 //   panes    [{ piece, geo, opacity }]                  see-through glass: drawn apart from the solid car, at its saved opacity
 //   mounts   { <mount id>: [x, y, z] }                  from the markers
 //   seats    { <mount id>: { radius, width, ... } }     the contract's seat, overridden by the marker's custom properties
+//   ownOnly  ['wheels' | 'reactor' | 'wing', ...]        the slots where this chassis takes only the part made for it (contracts CAR_OWN_ONLY)
 //   far      { pieces, panes } | null                   the reduced copy (adoptChassisFar): the same pieces with fewer triangles
-// The part records, each in its own space (the origin of its node); `far` is the same record read from the reduced copy, or null:
+// The part records, each in its own space (the origin of its node); `far` is the same record read from the reduced copy, or null;
+// `ownOnly` is true for a part that goes only on the chassis it was made for:
 //   wheels   { R, W, spin, fixed }                 right-hand wheel; fixed is null without a wheel_fixed node
 //   reactor  { geo, width, height, depth, exit, flames: [{ pos, r, sx, sy }] }     exit: how far it reaches behind its origin
 //   wing     { rear, width, length, flap: { geo, pos } | null, box: { min, max } } box: its extent, the flap included
 import { Box3, BufferGeometry, Float32BufferAttribute, Matrix3, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CAR_MOUNTS, CAR_KIT_SLOTS, CAR_BODY_NODE, kitNodeName, carMaterialRole, CAR_PART_NODES, CAR_WHEEL_FIXED_NODE, CAR_WING_FLAP_NODE, CAR_NOZZLE_PREFIX, CAR_NOZZLE_MAX } from '../contracts.js';
+import { CAR_MOUNTS, CAR_KIT_SLOTS, CAR_BODY_NODE, kitNodeName, carMaterialRole, CAR_PART_NODES, CAR_WHEEL_FIXED_NODE, CAR_WING_FLAP_NODE, CAR_NOZZLE_PREFIX, CAR_NOZZLE_MAX, CAR_OWN_ONLY, CAR_MOUNT_SLOT } from '../contracts.js';
 import { MATERIAL_SURFACE, SURF, tag } from './carMaterial.js';
 
 const PIECE = Object.freeze({ [CAR_BODY_NODE]: 'body', ...Object.fromEntries(CAR_KIT_SLOTS.map((s) => [kitNodeName(s), s])) });
@@ -72,14 +74,18 @@ function gather(object, names, where, errors, warnings, { panes = false, origins
   return { solid, glass, roles };
 }
 
+/** The value of an `own_only` property: true, false, or null for a value that is neither. */
+const ownFlag = (x) => (x === undefined || x === false || x === 0 ? false : x === true || x === 1 ? true : null);
+
 export function readChassis(object) {
-  const errors = [], warnings = [], mounts = {}, seats = {};
+  const errors = [], warnings = [], mounts = {}, seats = {}, own = {};
   object.updateWorldMatrix(true, true);
   const known = new Set(Object.values(CAR_MOUNTS).map((m) => m.node));
   for (const [id, m] of Object.entries(CAR_MOUNTS)) {
     const node = object.getObjectByName(m.node);
     if (!node) { if (m.required) errors.push(`marker ${m.node} is missing`); continue; }
     mounts[id] = new Vector3().setFromMatrixPosition(node.matrixWorld).toArray();
+    if (CAR_MOUNT_SLOT[id]) { const f = ownFlag(node.userData[CAR_OWN_ONLY]); if (f === null) errors.push(`${m.node}: ${CAR_OWN_ONLY} must be 1 or true, not ${JSON.stringify(node.userData[CAR_OWN_ONLY])}`); else (own[CAR_MOUNT_SLOT[id]] ??= []).push(f); }
     if (!m.seat) continue;
     const seat = seats[id] = { ...m.seat };
     for (const k of Object.keys(seat)) {
@@ -92,6 +98,8 @@ export function readChassis(object) {
     else if (Math.abs(mounts[l][0] + mounts[r][0]) > 0.005 || Math.abs(mounts[l][2] - mounts[r][2]) > 0.005) errors.push(`${CAR_MOUNTS[l].node} and ${CAR_MOUNTS[r].node} are not mirror images`);
   }
   if (mounts.wheel_fr && mounts.wheel_rr && mounts.wheel_fr[2] >= mounts.wheel_rr[2]) errors.push('the front axle is behind the rear axle: the nose must point toward -Z');
+  if (own.wheels && new Set(own.wheels).size > 1) errors.push(`${CAR_OWN_ONLY} is on some wheel mounts and not on others: set it on all four or on none`);
+  const ownOnly = Object.keys(CAR_PART_NODES).filter((slot) => own[slot] && own[slot].every(Boolean));      // the slots where this chassis takes only its own part
   object.traverse((o) => {
     if (/^mount_/.test(o.name) && !known.has(o.name)) warnings.push(`marker ${o.name} is not in the standard and is ignored`);
     if (/^kit_/.test(o.name) && !Object.hasOwn(PIECE, o.name)) errors.push(`piece ${o.name} is not in the standard`);
@@ -104,7 +112,7 @@ export function readChassis(object) {
   const panes = [...glass.values()].map((p) => ({ piece: p.piece, opacity: p.opacity, geo: join(p.list) }));
   // optional markers a car can do without: the light trails then start at the rear hubs, behind the wheels
   for (const s of ['l', 'r']) mounts['trail_' + s] ??= [mounts['wheel_r' + s][0], mounts['wheel_r' + s][1], mounts.reactor[2]];
-  return { chassis: { pieces, panes, mounts, seats, far: null }, issues: { errors, warnings } };
+  return { chassis: { pieces, panes, mounts, seats, ownOnly, far: null }, issues: { errors, warnings } };
 }
 
 const adopted = new Map();
@@ -207,7 +215,13 @@ function readWing(object) {
 
 const READERS = Object.freeze({ wheels: readWheel, reactor: readReactor, wing: readWing });
 const geosOf = (p) => [p.spin, p.fixed, p.geo, p.rear, p.flap && p.flap.geo, ...(p.far ? geosOf(p.far) : [])].filter(Boolean);
-export function readPart(slot, object) { if (!READERS[slot]) throw new Error(`no part files for slot ${slot}`); return READERS[slot](object); }
+export function readPart(slot, object) {
+  if (!READERS[slot]) throw new Error(`no part files for slot ${slot}`);
+  const r = READERS[slot](object), node = object.getObjectByName(CAR_PART_NODES[slot]), f = node ? ownFlag(node.userData[CAR_OWN_ONLY]) : false;
+  if (f === null) { r.issues.errors.push(`${node.name}: ${CAR_OWN_ONLY} must be 1 or true, not ${JSON.stringify(node.userData[CAR_OWN_ONLY])}`); if (r.part) for (const g of geosOf(r.part)) g.dispose(); r.part = null; }
+  if (r.part) r.part.ownOnly = f;      // true: this part goes only on the chassis it was made for
+  return r;
+}
 /** What a file is, by the node it carries. */
 export function partKind(object) { if (object.getObjectByName(CAR_BODY_NODE)) return 'chassis'; for (const slot of Object.keys(CAR_PART_NODES)) if (object.getObjectByName(CAR_PART_NODES[slot])) return slot; return null; }
 const parts = new Map(), pk = (slot, id) => slot + ':' + id;

@@ -20,14 +20,14 @@ export const PARTS = Object.freeze({
   interceptor_v8: { slot: 'chassis', name: 'Vesper GT', mul: {} },
   basilisk_xp: { slot: 'chassis', name: 'Basilisk XP', mul: { mass: 0.82, lateralGrip: 1.03, capacitorMax: 0.80, limpDuration: 1.10 } },
   // ---- mag-wheels
-  hybrid_tread: { slot: 'wheels', name: 'Halo Spokes', set: { surfaceGripFactor: 0.50 }, mul: { lateralGrip: 1.01, driftChargeRate: 1.10, landingStability: 1.15 } },
-  vortex_blades: { slot: 'wheels', name: 'Vortex Blades', set: { surfaceGripFactor: 0.30 }, mul: { lateralGrip: 1.16, bankedGrip: 1.28, driftChargeRate: 0.85 } },
+  hybrid_tread: { slot: 'wheels', of: 'interceptor_v8', name: 'Halo Spokes', set: { surfaceGripFactor: 0.50 }, mul: { lateralGrip: 1.01, driftChargeRate: 1.10, landingStability: 1.15 } },
+  vortex_blades: { slot: 'wheels', of: 'basilisk_xp', name: 'Vortex Blades', set: { surfaceGripFactor: 0.30 }, mul: { lateralGrip: 1.16, bankedGrip: 1.28, driftChargeRate: 0.85 } },
   // ---- reactor core
-  capacitor_bank: { slot: 'reactor', name: 'Gemini Core', mul: { passiveRecharge: 1.35, limpDuration: 0.65, topSpeed: 1.005 } },
-  hex_drive: { slot: 'reactor', name: 'Hex Drive', mul: { topSpeed: 1.015, overdriveSpeedBonus: 1.18, overdriveDrain: 1.15 } },
+  capacitor_bank: { slot: 'reactor', of: 'interceptor_v8', name: 'Gemini Core', mul: { passiveRecharge: 1.35, limpDuration: 0.65, topSpeed: 1.005 } },
+  hex_drive: { slot: 'reactor', of: 'basilisk_xp', name: 'Hex Drive', mul: { topSpeed: 1.015, overdriveSpeedBonus: 1.18, overdriveDrain: 1.15 } },
   // ---- aero wings
-  active_canards: { slot: 'wing', name: 'Active Wing', mul: { airBrakeTurnRate: 1.35, airPitchAuthority: 1.40, flowComboGain: 1.15 } },
-  swan_neck_wing: { slot: 'wing', name: 'Swan-Neck Wing', mul: { magDownforce: 1.14, landingBoost: 1.40, topSpeed: 0.97 } },
+  active_canards: { slot: 'wing', of: 'interceptor_v8', name: 'Active Wing', mul: { airBrakeTurnRate: 1.35, airPitchAuthority: 1.40, flowComboGain: 1.15 } },
+  swan_neck_wing: { slot: 'wing', of: 'basilisk_xp', name: 'Swan-Neck Wing', mul: { magDownforce: 1.14, landingBoost: 1.40, topSpeed: 0.97 } },
 });
 export const PART_IDS = Object.freeze(Object.keys(PARTS));
 /** The code-drawn parts of the first catalog that are no longer offered. Stage 5 pays back what a save spent on one (progression.js). */
@@ -65,6 +65,38 @@ export function sanitizeKit(raw, chassisId, table = KITS) {
 export const partsOf = (slot) => PART_IDS.filter((id) => PARTS[id].slot === slot);
 export const DEFAULT_PARTS = Object.freeze({ chassis: 'interceptor_v8', wheels: 'hybrid_tread', reactor: 'capacitor_bank', wing: 'active_canards' });
 
+/**
+ * What fits what (contracts CAR_OWN_ONLY). A wheel set, a reactor or a wing names the chassis it was made for (`of`).
+ * It goes on every chassis, unless
+ *   the chassis lists its slot in `ownOnly: [slot, ...]` (the car takes only its own part there), or
+ *   the part has `ownOnly: true` (the part goes only on its own car);
+ * on its own chassis a part always fits. The two flags repeat the `own_only` properties of the model files; a test
+ * compares them. A part without `of` belongs to no car and fits wherever a slot is open. Every chassis must have a part
+ * that fits in every slot (a test checks the table).
+ */
+export function fits(chassisId, partId, table = PARTS) {
+  const c = table[chassisId], p = table[partId];
+  if (!c || c.slot !== 'chassis' || !p) return false;
+  if (p.slot === 'chassis') return partId === chassisId;
+  return p.of === chassisId || (!(c.ownOnly || []).includes(p.slot) && p.ownOnly !== true);
+}
+/** The parts of a slot that go on a chassis, in table order: what the garage offers. For 'chassis': every chassis. */
+export const partsFor = (chassisId, slot, table = PARTS) => Object.keys(table).filter((id) => table[id].slot === slot && (slot === 'chassis' || fits(chassisId, id, table)));
+/** The part of a slot that was made for a chassis, or null. */
+export const ownPart = (chassisId, slot, table = PARTS) => Object.keys(table).find((id) => table[id].slot === slot && table[id].of === chassisId) || null;
+/** The part a chassis falls back to in a slot: the default part where it fits, else the chassis' own, else the first that fits. */
+export function fallbackPart(chassisId, slot, table = PARTS) {
+  if (slot === 'chassis') return DEFAULT_PARTS.chassis;
+  return fits(chassisId, DEFAULT_PARTS[slot], table) ? DEFAULT_PARTS[slot] : ownPart(chassisId, slot, table) || partsFor(chassisId, slot, table)[0] || DEFAULT_PARTS[slot];
+}
+/** A parts map whose every part fits its chassis: one that does not gives way to fallbackPart. An unknown chassis changes nothing. */
+export function fitParts(parts, table = PARTS) {
+  const out = { ...parts }, c = table[parts.chassis];
+  if (!c || c.slot !== 'chassis') return out;
+  for (const slot of SLOTS) if (slot !== 'chassis' && table[out[slot]] && !fits(out.chassis, out[slot], table)) out[slot] = fallbackPart(out.chassis, slot, table);
+  return out;
+}
+
 const RANGES = Object.freeze({ ...VEHICLE_SPEC_RANGES, ...VEHICLE_SPEC_OPTIONAL_RANGES });
 
 /**
@@ -79,10 +111,10 @@ export function resolveSpec(parts, base, table = PARTS) {
   for (const k of Object.keys(RANGES)) if (typeof out[k] === 'number') out[k] = Math.min(RANGES[k][1], Math.max(RANGES[k][0], out[k]));
   return out;
 }
-/** Every build (one part per slot; 2 x 2 x 2 x 2 = 16 today) in a fixed order. */
+/** Every build whose parts fit its chassis (one part per slot; 2 x 2 x 2 x 2 = 16 today, when everything fits) in a fixed order. */
 export function allBuilds(table = PARTS) {
   const ids = (slot) => Object.keys(table).filter((id) => table[id].slot === slot); const out = [];
-  for (const chassis of ids('chassis')) for (const wheels of ids('wheels')) for (const reactor of ids('reactor')) for (const wing of ids('wing')) out.push({ chassis, wheels, reactor, wing });
+  for (const chassis of ids('chassis')) for (const wheels of ids('wheels')) for (const reactor of ids('reactor')) for (const wing of ids('wing')) if ([wheels, reactor, wing].every((id) => fits(chassis, id, table))) out.push({ chassis, wheels, reactor, wing });
   return out;
 }
 /**

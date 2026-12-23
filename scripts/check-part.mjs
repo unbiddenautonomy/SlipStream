@@ -24,6 +24,8 @@ if (part && kind === 'chassis') {
   for (const [k, g] of Object.entries(part.pieces)) piece(k, g);
   for (const p of part.panes) console.log(`glass    on ${p.piece}: opacity ${p.opacity.toFixed(2)}, ${p.geo.index.count / 3} triangles`);
   for (const [k, p] of Object.entries(part.mounts)) console.log(`mount    ${k}: (${at(p)})${part.seats[k] ? ' seat ' + JSON.stringify(part.seats[k]) : ''}`);
+  console.log(part.ownOnly.length ? `fit      takes only its own ${part.ownOnly.join(', ')} (own_only on the mount): no other car's are offered on it` : 'fit      takes every wheel set, reactor and wing (no own_only on a mount)');
+  console.log(`kit      ${Object.keys(part.pieces).filter((k) => k !== 'body').join(', ') || 'no pieces'}: the Body tab shows these slots and no others`);
 } else if (part && kind === 'wheels') {
   piece('wheel (spins)', part.spin); if (part.fixed) piece('wheel_fixed', part.fixed);
   console.log(`size     radius ${part.R}, width ${part.W}. Standard seats: front ${JSON.stringify(CAR_MOUNTS.wheel_fr.seat)}, rear ${JSON.stringify(CAR_MOUNTS.wheel_rr.seat)}`);
@@ -38,5 +40,6 @@ if (part && kind === 'chassis') {
   console.log(`extent   from (${at(part.box.min)}) to (${at(part.box.max)}) around the mount: on a car it must stay below y = 0.75, ahead of z = 2.09 and within x = 0.9`);
 }
 const what = { chassis: 'chassis', wheels: 'wheel', reactor: 'reactor', wing: 'wing' }[kind];
+if (part && kind !== 'chassis') console.log(part.ownOnly ? 'fit      goes only on the car it was made for (own_only on its node)' : 'fit      goes on every car whose mount allows it (no own_only on its node)');
 console.log(part ? `OK: the game accepts this ${what}.` : 'REJECTED: fix the errors above.');
 process.exit(part ? 0 : 1);

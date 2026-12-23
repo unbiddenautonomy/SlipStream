@@ -1276,6 +1276,21 @@ export const CAR_NOZZLE_PREFIX = 'nozzle';
 export const CAR_NOZZLE_MAX = 4;
 
 /**
+ * What fits what. Every wheel set, reactor and wing goes on every chassis unless a file says otherwise with the custom
+ * property CAR_OWN_ONLY (`own_only`, 1 or true):
+ *   on a mount marker of a chassis file (`mount_wheel_*`, `mount_reactor`, `mount_wing`): this chassis takes only the
+ *     part that was made for it in that slot. On the wheel mounts it is set on all four or on none.
+ *   on the node of a part file (`wheel`, `reactor`, `wing`): this part goes only on the chassis it was made for.
+ * A body kit slot needs no property: a chassis has exactly the kit pieces its file has `kit_<slot>` nodes for.
+ * The game's part table (carParts.PARTS: `of`, `ownOnly`) repeats what the files say, because builds are checked before
+ * a file has loaded; a test compares the table with the shipped files. The garage offers only what fits the chosen
+ * chassis, a stored build is repaired, and rivals drive only builds that fit.
+ */
+export const CAR_OWN_ONLY = 'own_only';
+/** The part slot a mount carries. */
+export const CAR_MOUNT_SLOT = Object.freeze({ wheel_fl: 'wheels', wheel_fr: 'wheels', wheel_rl: 'wheels', wheel_rr: 'wheels', reactor: 'reactor', wing: 'wing' });
+
+/**
  * The material names of a part file and what the game does with each. A material whose name STARTS with one of these
  * (so `.001` or `ss_glass_quarter` is fine) is driven by the build; any other material keeps its saved look. A mesh's
  * vertex colour (COLOR_0) multiplies the colour either way: it holds baked shading. Glass keeps its saved opacity.
