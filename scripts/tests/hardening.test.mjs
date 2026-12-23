@@ -218,6 +218,12 @@ test('the open bridge: a car that falls is not caught by the rails further on', 
   assert.ok(q.worst < 0.5, `a falling car moved ${q.worst} m sideways in one step`);    // 0.31 measured (its own speed); 15.8 before the pass
 });
 
+test('a fall ends at the far side: a car that leaves the bridge near its end does not drive on under the road', () => {
+  const q = bridgeFall(buildTrack(getRecipe('astral_vortex-pro-02')), 120);
+  assert.equal(q.falls, 2);
+  assert.ok(q.under < 3, `${q.under.toFixed(0)} m under a whole road`);                  // 1.6 measured on both falls; 131 before the rule
+});
+
 test('the launch ramp: cleared at 40 m/s, one fall per gap at 20 m/s and the car goes on', () => {
   const recipe = buildCatalog().find((r) => buildTrack(r).frames.some((f) => f.isGap)), tr = buildTrack(recipe), gaps = seamsOf(tr).gaps.length;
   assert.ok(gaps >= 1);
