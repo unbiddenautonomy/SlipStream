@@ -29,8 +29,16 @@ export default Object.freeze({
   // the land the road is laid on (src/render/terrain.js): hardpan, stepped canyons and mesas in the kit's own strata
   terrain: Object.freeze({ kind: 'desert', seed: 7, slope: Object.freeze([0.58, 0.8]), bump: 1.0, tint: 0xffffff, verge: 0x8a6a50,
     floor: Object.freeze({ kind: 'sand', tile: 14, style: Object.freeze({ color: 0xc98a5c, dark: 0x8a5234, seed: 21 }) }),
-    wall: Object.freeze({ kind: 'strata', tile: 90, style: Object.freeze({ color: 0x9a4a2a, band: 0xc08458, seed: 14 }) }),
+    wall: Object.freeze({ kind: 'strata', tile: 90, style: Object.freeze({ color: 0x9a4a2a, band: 0xc08458, seed: 14, varnish: 0.25, joint: 0.35 }) }),
     detail: Object.freeze({ kind: 'rock', tile: 26, style: Object.freeze({ color: 0x8c8c8c, dust: 0xb0b0b0, seed: 22 }) }) }),
+  // what lies on that land beside the road (src/render/groundCover.js): dry grass, scrub, loose sandstone, a few small trees
+  cover: Object.freeze({ seed: 11, groups: Object.freeze([
+    Object.freeze({ ids: Object.freeze(['grass_a', 'grass_b', 'grass_c']), fill: 0.3, full: 8, reach: 30, patch: 34, sMin: 0.8, sMax: 1.6, slope: 0.6, thin: true }),
+    Object.freeze({ ids: Object.freeze(['scrub_a', 'scrub_b', 'scrub_b', 'scrub_c']), fill: 0.1, full: 12, reach: 52, patch: 56, sMin: 0.7, sMax: 1.7, slope: 0.55 }),
+    Object.freeze({ ids: Object.freeze(['rock_rubble_a', 'rock_rubble_b', 'rock_rubble_a', 'rock_chunk_b', 'rock_chunk_a', 'rock_chunk_c']), fill: 0.07, full: 14, reach: 60, patch: 50, sMin: 0.6, sMax: 2.0, slope: 1.1, lean: 0.8 }),
+    Object.freeze({ ids: Object.freeze(['rock_slab_a', 'rock_slab_b']), fill: 0.02, full: 18, reach: 64, patch: 70, sMin: 0.8, sMax: 2.6, slope: 0.9, lean: 1 }),
+    Object.freeze({ ids: Object.freeze(['tree_juniper_a', 'tree_juniper_a', 'tree_dead_a']), fill: 0.008, full: 30, reach: 110, patch: 100, sMin: 0.9, sMax: 1.7, slope: 0.45 }),
+  ]) }),
   // macro scenery: planScenery's kit. Modelled pieces (modelKit.js) are placed at their real size (scale ~1) on the
   // ground ('ground') or the sea ('sea'); a built-in shape's radius covers propBound(PROP_SHAPES[id]()) by at most 0.02
   scenery: Object.freeze({ seed: 303, fill: 0.75, cell: 200, drop: DROP, body: Object.freeze({ color: 0x6b5238, metalness: 0.0, roughness: 0.9 }),

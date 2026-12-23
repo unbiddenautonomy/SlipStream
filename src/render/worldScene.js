@@ -139,7 +139,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
   /** Who casts and who receives. The cars keep their blob shadows: in the shade of a cliff they are all that grounds a car. */
   function markShadows() {
     sunShadow.mark(road && road.group, furniture && furniture.group, signs && signs.group, obstacles && obstacles.group, landmarks && landmarks.group,
-      ships && ships.group, scene.getObjectByName('scenery'), ...overrides);
+      ships && ships.group, scene.getObjectByName('scenery'), scene.getObjectByName('groundCover'), ...overrides);
   }
 
   /** Hide the scenery, landmarks and signs that reach inside the jet corridor (again after a look change rebuilt them). */

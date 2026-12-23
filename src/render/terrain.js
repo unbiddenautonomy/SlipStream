@@ -21,6 +21,7 @@ import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshStandar
 import { FRAME_COUNT, createTrackFrame } from '../contracts.js';
 import { BLOOM_GUARD_CAP, GUARD_FROM, GUARD_TO } from './glow.js';
 import { sceneryMaps } from './sceneryTextures.js';
+import { SUN_SHADOW } from './sunShadow.js';
 
 export const TERRAIN = Object.freeze({
   tile: 256,                                           // metres: one terrain tile
@@ -48,6 +49,7 @@ export const TERRAIN = Object.freeze({
   shadeCell: 16, shadeSteps: 44, shadeSoft: 0.14,      // baked sun visibility: march the coarse grid toward the sun
   aoRadius: 56, aoDepth: 34,
   skirt: 1.5,                                          // skirt depth in cells: hides the seam between two levels of detail
+  shadowLift: 0.45,                                    // metres toward the sun that the land's own shadow lookups are taken
 });
 
 // ---- deterministic lattice noise (unitless coordinates; callers divide metres by a feature size) ----
@@ -90,8 +92,8 @@ export const LANDSCAPE = Object.freeze({
     const wash = Math.abs(fbm(wx / 260, wz / 260, 3, seed + 13) - 0.5) * 2;
     h -= 2.4 * (1 - sstep(0.0, 0.16, wash));
     // what breaks a straight rim into alcoves and prows, and cuts gullies back into a cliff
-    const gully = 1 - Math.abs(2 * vnoise(wx / 30, wz / 30, seed + 8) - 1);
-    const rag = 0.06 * (fbm(x / 130, z / 130, 3, seed + 7) - 0.5) - 0.045 * gully * gully;
+    const gully = 1 - Math.abs(2 * vnoise(wx / 44, wz / 44, seed + 8) - 1);
+    const rag = 0.06 * (fbm(x / 130, z / 130, 3, seed + 7) - 0.5) - 0.022 * gully * gully;
     // how far whatever stands on the plain keeps back from the road: open ground, then at most the talus, then the cliffs
     const back = d - (8 + 62 * fbm(x / 300, z / 300, 3, seed + 9)) + 26 * (fbm(x / 70, z / 70, 2, seed + 10) - 0.5), cap = back <= 0 ? 0 : back < 24 ? 0.3 * back / 24 : 0.3 + (back - 24) / 190;
     // mesas: plateaus of a broad noise
@@ -289,8 +291,12 @@ function terrainMaterial(spec, sunDir) {
       uVerge: { value: new Color(spec.verge ?? 0x8c8378) }, uTint: { value: new Color(spec.tint ?? 0xffffff) }, uBloomGuard: { value: BLOOM_GUARD_CAP },
       uSunDir: { value: sunDir },
     });
-    shader.vertexShader = 'attribute vec3 aShade;\nvarying vec3 vTPos; varying vec3 vTNor; varying vec3 vShade;\n' + shader.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvTPos = position; vTNor = normal; vShade = aShade;');
+    // the land is a coarse smooth-shaded mesh, so where the sun grazes it one facet shades the next: its own shadow
+    // lookups are taken TERRAIN.shadowLift metres nearer the sun (what stands on it still shadows it from that far up)
+    shader.uniforms.uShadowLift = { value: TERRAIN.shadowLift / SUN_SHADOW.depth };
+    shader.vertexShader = 'attribute vec3 aShade;\nuniform float uShadowLift;\nvarying vec3 vTPos; varying vec3 vTNor; varying vec3 vShade;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvTPos = position; vTNor = normal; vShade = aShade;')
+      .replace('#include <shadowmap_vertex>', '#include <shadowmap_vertex>\n#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0\n\tvDirectionalShadowCoord[ 0 ].z -= uShadowLift;\n#endif');
     shader.fragmentShader = /* glsl */`
       uniform sampler2D tFloor; uniform sampler2D tFloorN; uniform sampler2D tWall; uniform sampler2D tWallN; uniform sampler2D tDetail; uniform sampler2D tDetailN;
       uniform vec3 uTile; uniform vec3 uSlope; uniform vec3 uVerge; uniform vec3 uTint; uniform vec3 uSunDir; uniform float uBloomGuard;

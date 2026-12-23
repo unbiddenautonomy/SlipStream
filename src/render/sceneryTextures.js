@@ -193,7 +193,8 @@ export function steelLayers(size, style) {
   });
 }
 
-/** Canyon sandstone: horizontal strata of red and buff rock, eroded ledges, desert varnish streaks. style = { color, band, seed }. */
+/** Canyon sandstone: horizontal strata of red and buff rock, eroded ledges, desert varnish streaks. style = { color, band, seed, varnish?, joint? }
+ *  (varnish and joint scale the streaks and the dark line under each bed: 1 by default, less on a wall seen whole). */
 export function strataLayers(size, style) {
   const L = makeLayers(size), base = lin(style.color), band = lin(style.band), seed = style.seed | 0;
   return paint(L, (u, v, p) => {
@@ -201,28 +202,26 @@ export function strataLayers(size, style) {
     const layer = Math.floor(y * 14), lt = y * 14 - layer, pick = hash(layer, 0, seed + 7);
     const c = pick < 0.35 ? band : base, k = 0.7 + 0.45 * hash(layer, 1, seed + 9) + 0.25 * (n - 0.5);
     set(p, c, k);
-    const varnish = Math.max(0, fbm(u * 3, v * 0.3, 16, seed + 5, 3) - 0.6) * 1.5;           // dark streaks running down
+    const varnish = Math.max(0, fbm(u * 3, v * 0.3, 16, seed + 5, 3) - 0.6) * 1.5 * (style.varnish ?? 1);   // dark streaks running down
     p.r *= 1 - varnish; p.g *= 1 - varnish * 1.1; p.b *= 1 - varnish * 1.1;
     p.rough = 0.9; p.metal = 0;
     p.h = 0.5 + 0.25 * Math.sin(lt * Math.PI) * (0.5 + pick) + 0.1 * (n - 0.5) + 0.04 * fine;   // ledges stand out
-    if (lt < 0.05) { p.r *= 0.7; p.g *= 0.7; p.b *= 0.7; p.h -= 0.2; }
+    if (lt < 0.05) { const j = 1 - 0.3 * (style.joint ?? 1); p.r *= j; p.g *= j; p.b *= j; p.h -= 0.2; }
   });
 }
 
-/** Desert hardpan seen from above: packed sand in wind-laid drifts, gravel, scattered stones, dry cracks. style = { color, dark, seed }. */
+/** Desert hardpan seen from above: packed sand in wind-laid drifts, gravel and scattered stones. style = { color, dark, seed }. */
 export function sandLayers(size, style) {
   const L = makeLayers(size), base = lin(style.color), dark = lin(style.dark), seed = style.seed | 0;
   return paint(L, (u, v, p) => {
-    const n = fbm(u, v, 4, seed, 5), drift = fbm(u, v, 9, seed + 2, 3), fine = valueNoise(u, v, 160, seed + 3), grit = valueNoise(u, v, 96, seed + 4);
+    const n = fbm(u, v, 4, seed, 5), drift = fbm(u, v, 9, seed + 2, 3), fine = valueNoise(u, v, 160, seed + 3), grit = valueNoise(u, v, 144, seed + 4);
     const ripple = 0.5 + 0.5 * Math.sin((u * 22 + v * 9 + 2.5 * drift) * Math.PI * 2);       // wind ripples on the drifts
     const loose = Math.min(1, Math.max(0, (drift - 0.45) * 5));                              // loose sand over hardpan
     const k = 0.82 + 0.3 * (n - 0.5) + 0.1 * (fine - 0.5);
     p.r = (dark[0] + (base[0] - dark[0]) * (0.35 + 0.65 * loose)) * k; p.g = (dark[1] + (base[1] - dark[1]) * (0.35 + 0.65 * loose)) * k; p.b = (dark[2] + (base[2] - dark[2]) * (0.35 + 0.65 * loose)) * k;
     p.rough = 0.95; p.metal = 0; p.h = 0.45 + 0.12 * (n - 0.5) + 0.05 * loose * ripple + 0.04 * fine;
-    const crack = !loose && Math.abs(fbm(u, v, 14, seed + 6, 2) - 0.5) < 0.012;              // dry cracks in the hardpan
-    if (crack) { p.r *= 0.6; p.g *= 0.58; p.b *= 0.55; p.h -= 0.2; }
-    const stone = grit > 0.8 && fine > 0.45;                                                 // gravel and small stones
-    if (stone) { const s = 0.55 + 0.5 * hash(Math.floor(u * 96), Math.floor(v * 96), seed + 8); p.r = dark[0] * s * 1.2; p.g = dark[1] * s * 1.15; p.b = dark[2] * s * 1.2; p.h += 0.25 * (grit - 0.8) * 5; }
+    const stone = grit > 0.86 && fine > 0.5;                                                 // gravel and small stones
+    if (stone) { const s = 0.7 + 0.4 * hash(Math.floor(u * 96), Math.floor(v * 96), seed + 8); p.r = dark[0] * s * 1.2; p.g = dark[1] * s * 1.15; p.b = dark[2] * s * 1.2; p.h += 0.1 * (grit - 0.86) * 7; }
   });
 }
 
