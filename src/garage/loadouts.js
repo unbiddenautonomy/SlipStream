@@ -15,6 +15,7 @@ export const LIVERIES = Object.freeze({
   pearl_white: { name: 'Pearl White', primary: 0xe9e6df, secondary: 0x1f4fa3 },
   midnight_violet: { name: 'Midnight Violet', primary: 0x2b1e58, secondary: 0xbfc3ca },
   ceramic_white: { name: 'Ceramic White', primary: 0xe9ebee, secondary: 0x15171a },      // the white hypercar's own: white over carbon
+  emerald_green: { name: 'Emerald', primary: 0x0f6b40, secondary: 0x15171a },            // the green prototype's own: deep emerald over carbon
 });
 /** Every livery is the same metallic paint (the Stage 3 brief): only the two colours differ. */
 export const PAINT = Object.freeze({ metalness: 0.85, roughness: 0.22 });
@@ -99,7 +100,7 @@ export const GLOW_IDS = Object.freeze(Object.keys(GLOWS));
  * Its ids are never locked: Stage 5 must answer isUnlocked(...) = true for them.
  */
 export const DEFAULT_LOADOUT = Object.freeze({ parts: DEFAULT_PARTS, liveryId: 'ceramic_white', glowId: 'ice', look: Object.freeze({ ...DEFAULT_LOOK, finish: 'gloss', accent: 'teal' }), kit: Object.freeze(sanitizeKit(null, DEFAULT_PARTS.chassis)) });
-export const STARTER = Object.freeze({ part: Object.freeze(Object.values(DEFAULT_PARTS)), livery: Object.freeze([DEFAULT_LOADOUT.liveryId, 'arctic_silver']),      // Arctic Silver was the starter paint before Ceramic White and stays free
+export const STARTER = Object.freeze({ part: Object.freeze(Object.values(DEFAULT_PARTS)), livery: Object.freeze([DEFAULT_LOADOUT.liveryId, 'arctic_silver', 'emerald_green']),      // Arctic Silver was the starter paint before Ceramic White and stays free; Emerald is the green prototype's paint
   glow: Object.freeze([DEFAULT_LOADOUT.glowId]) });
 export const STORED_VERSION = 1;
 
@@ -181,8 +182,8 @@ export const RIVAL_LOOK_SALT = 0x4c4f4f4b; // 'LOOK'
 export const rivalBasis = (playerLoadout, daily) => (daily ? DAILY_BASIS : playerLoadout);
 /** Fixed for good: changing it would change every daily's grid. (It is the starter build of the game's first release.) */
 export const DAILY_BASIS = Object.freeze({ parts: DEFAULT_PARTS, liveryId: 'arctic_silver', glowId: 'ice' });
-/** The paints rivals wear. Ceramic White is the player's alone; leaving it out also keeps every grid drawn before it existed. */
-export const RIVAL_LIVERY_IDS = Object.freeze(LIVERY_IDS.filter((id) => id !== 'ceramic_white'));
+/** The paints rivals wear. The modelled cars' own paints are the player's alone; leaving them out also keeps every grid drawn before they existed. */
+export const RIVAL_LIVERY_IDS = Object.freeze(LIVERY_IDS.filter((id) => id !== 'ceramic_white' && id !== 'emerald_green'));
 
 export function rivalLoadouts({ seed, raceSeed = 0, count = 7, player = DAILY_BASIS, allow = () => true }) {
   const rng = mulberry32(hash32(seed >>> 0, raceSeed >>> 0, RIVAL_SALT));

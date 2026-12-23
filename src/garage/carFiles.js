@@ -15,10 +15,19 @@
 import { adoptChassis, adoptChassisFar, adoptedChassis, adoptPart, adoptPartFar, adoptedPart } from './partStandard.js';
 
 export const CAR_DIR = 'cars/';
-export const CHASSIS_FILES = Object.freeze({ interceptor_v8: 'white_hypercar.glb' });
-export const CHASSIS_FAR_FILES = Object.freeze({ interceptor_v8: 'white_hypercar_far.glb' });
-export const PART_FILES = Object.freeze({ wheels: Object.freeze({ hybrid_tread: 'white_wheel.glb' }), reactor: Object.freeze({ capacitor_bank: 'white_reactor.glb' }), wing: Object.freeze({ active_canards: 'white_wing.glb' }) });
-export const PART_FAR_FILES = Object.freeze({ wheels: Object.freeze({ hybrid_tread: 'white_wheel_far.glb' }), reactor: Object.freeze({ capacitor_bank: 'white_reactor_far.glb' }), wing: Object.freeze({ active_canards: 'white_wing_far.glb' }) });
+export const CHASSIS_FILES = Object.freeze({ interceptor_v8: 'white_hypercar.glb', dart_mk1: 'green_prototype.glb' });
+export const CHASSIS_FAR_FILES = Object.freeze({ interceptor_v8: 'white_hypercar_far.glb', dart_mk1: 'green_prototype_far.glb' });
+export const PART_FILES = Object.freeze({
+  wheels: Object.freeze({ hybrid_tread: 'white_wheel.glb', drift_slicks: 'green_wheel.glb' }),
+  reactor: Object.freeze({ capacitor_bank: 'white_reactor.glb', overdrive_turbine: 'green_reactor.glb' }),
+  wing: Object.freeze({ active_canards: 'white_wing.glb', tri_wing_downforce: 'green_wing.glb' }),
+});
+// a part of a few thousand triangles has no copy: it is drawn in full on every car
+export const PART_FAR_FILES = Object.freeze({
+  wheels: Object.freeze({ hybrid_tread: 'white_wheel_far.glb', drift_slicks: 'green_wheel_far.glb' }),
+  reactor: Object.freeze({ capacitor_bank: 'white_reactor_far.glb' }),
+  wing: Object.freeze({ active_canards: 'white_wing_far.glb' }),
+});
 /** Every file, with what it is: [{ slot, id, file, far }], the chassis first. `far`: its reduced copy, or null. */
 export const carFiles = () => [...Object.entries(CHASSIS_FILES).map(([id, file]) => ({ slot: 'chassis', id, file, far: CHASSIS_FAR_FILES[id] || null })), ...Object.entries(PART_FILES).flatMap(([slot, t]) => Object.entries(t).map(([id, file]) => ({ slot, id, file, far: PART_FAR_FILES[slot][id] || null })))];
 

@@ -241,9 +241,12 @@ test('every shipped chassis file passes the standard, and KITS lists exactly its
     assert.deepEqual(issues.errors, [], file);
     assert.deepEqual(Object.keys(c.pieces).filter((k) => k !== 'body').sort(), Object.keys(KITS[id]).sort(), `${id}: KITS and the file's kit_ nodes`);
     assert.deepEqual(Object.keys(c.mounts).sort(), [...CAR_MOUNT_IDS].sort(), `${id}: every marker`);
-    let tris = 0; for (const g of [...Object.values(c.pieces), ...c.panes.map((p) => p.geo)]) { tris += g.index.count / 3; g.dispose(); }
+    let tris = 0; for (const g of [...Object.values(c.pieces), ...c.panes.map((p) => p.geo)]) tris += g.index.count / 3;
     assert.ok(tris < 300000, `${id}: ${tris} triangles`);
-    for (const m of ['wheel_fr', 'wheel_rr']) { assert.ok(c.seats[m].radius <= CAR_MOUNTS[m].seat.radius && c.seats[m].width <= CAR_MOUNTS[m].seat.width, `${id}: ${m} is no larger than the standard seat`); assert.ok(c.mounts[m][0] + c.seats[m].width / 2 < 1.0); }
+    for (const m of ['wheel_fr', 'wheel_rr']) { assert.ok(c.seats[m].radius <= 0.40 && c.seats[m].width <= CAR_MOUNTS[m].seat.width, `${id}: ${m} is a wheel the game can fill`); assert.ok(c.mounts[m][0] + c.seats[m].width / 2 < 1.0); assert.ok(c.mounts[m][1] - c.seats[m].radius > CAR_FOOTPRINT.road - 0.05, `${id}: the wheel in ${m} reaches the road without lifting the body off it`); }
+    // the body may overhang the 4.2 m footprint a little; the physics does not see it
+    const b = new Box3(); for (const g of Object.values(c.pieces)) { g.computeBoundingBox(); b.union(g.boundingBox); } assert.ok(b.min.z > CAR_FOOTPRINT.nose - 0.15 && b.max.z < CAR_FOOTPRINT.tail + 0.15 && Math.max(b.max.x, -b.min.x) < 1.0, `${id}: ${b.min.toArray()} to ${b.max.toArray()}`);
+    for (const g of [...Object.values(c.pieces), ...c.panes.map((p) => p.geo)]) g.dispose();
   }
 });
 
@@ -312,3 +315,34 @@ test('the white car with its own wheels, reactor and wing: full for the player, 
   }
   for (const m of [full, far, farLow, ghost, gen, bare]) m.dispose(); kit.dispose(); low.dispose(); dropWhiteCar();
 });
+
+test('the green prototype: the Dart Mk1 from its file with its own wheel, reactor and wing, and every part swaps with the white car\'s', async () => {
+  for (const f of carFiles()) {
+    if (f.slot === 'chassis') { assert.ok(adoptChassis(f.id, await shipped(f.file)).chassis, f.file); if (f.far) assert.deepEqual(adoptChassisFar(f.id, await shipped(f.far)).issues.errors, [], f.far); }
+    else { assert.ok(adoptPart(f.slot, f.id, await shipped(f.file)).part, f.file); if (f.far) assert.deepEqual(adoptPartFar(f.slot, f.id, await shipped(f.far)).issues.errors, [], f.far); }
+  }
+  const G = { chassis: 'dart_mk1', wheels: 'drift_slicks', reactor: 'overdrive_turbine', wing: 'tri_wing_downforce' }, W = DEFAULT_PARTS;
+  for (const slot of Object.keys(G)) assert.ok(slot === 'chassis' ? CHASSIS_FILES[G[slot]] : PART_FILES[slot][G[slot]], `${slot} ${G[slot]} has a file`);
+  assert.deepEqual(KITS.dart_mk1, KITS.interceptor_v8); assert.equal(LIVERIES.emerald_green.primary, 0x0f6b40); assert.ok(!rivalLoadouts({ seed: 7, count: 7 }).some((l) => l.liveryId === 'emerald_green' || l.liveryId === 'ceramic_white'));
+  const kit = createCarKit({ quality: 'high' }), req = (parts, more) => ({ parts, livery: paintOf({ ...DEFAULT_LOADOUT, liveryId: 'emerald_green' }), glow: 0x9fe8ff, ...more });
+  const full = buildCarModel(kit, req(G)), far = buildCarModel(kit, req(G, { detail: 'far', role: 'rival' })), gen = buildCarModel(kit, req(G, { partFiles: false })), bare = buildCarModel(kit, req(G, { pieces: { splitter: 'none', skirts: 'none', diffuser: 'none', scoop: 'none' } }));
+  assert.ok(full.info.triangles > 250000 && full.info.triangles < 290000, `${full.info.triangles} triangles in full`); assert.ok(far.info.triangles < 75000, `${far.info.triangles} in the copy`); assert.ok(gen.info.triangles < 42000);
+  assert.ok(full.info.triangles - bare.info.triangles > 13000, 'its four kit pieces come off'); assert.equal(full.corners[0].arm, null, 'a closed body'); assert.ok(full.info.meshes <= 12);
+  const c = adoptedChassis('dart_mk1');
+  for (const m of [full, far]) {
+    m.wheels.forEach((w, i) => { const seat = c.seats[i < 2 ? 'wheel_fr' : 'wheel_rr'], k = m.corners[i]; near(k.R, seat.radius, 1e-9); near(k.W, seat.width, 1e-9); near(w.position.y - k.R, CAR_FOOTPRINT.road, 1e-6); near(w.position.z, c.mounts[i < 2 ? 'wheel_fr' : 'wheel_rr'][2], 1e-9); });
+    assert.equal(m.flames.length, 2);
+  }
+  // every mix of the two cars' parts builds, stands on the road and stays as wide as a car
+  for (const chassis of [G.chassis, W.chassis, 'titan_rig']) for (const wheels of [G.wheels, W.wheels]) for (const reactor of [G.reactor, W.reactor]) for (const wing of [G.wing, W.wing]) for (const detail of ['full', 'far']) {
+    const m = buildCarModel(kit, req({ chassis, wheels, reactor, wing }, { detail }));
+    m.root.updateMatrixWorld(true); const b = new Box3().setFromObject(m.root), what = `${chassis} ${wheels} ${reactor} ${wing} ${detail}`;      // at rest: a box around a turned wheel is larger than the wheel
+    m.update({ speed: 60, steer: 1, throttle: 1, suspension: 0.05, isAirborne: false, boost: 1, driftDir: 1, driftTier: 1, isLimpMode: false, time: 1 }, 1 / 60);
+    m.root.updateMatrixWorld(true); m.root.traverse((o) => { for (const v of o.matrixWorld.elements) assert.ok(Number.isFinite(v), what); });
+    assert.ok(Math.max(b.max.x, -b.min.x) <= 1.0 && b.max.z <= CAR_FOOTPRINT.tail + 0.15 && b.min.y >= CAR_FOOTPRINT.road - 0.06, `${what}: ${b.min.toArray().map((v) => v.toFixed(2))} to ${b.max.toArray().map((v) => v.toFixed(2))}`);
+    m.dispose();
+  }
+  for (const m of [full, far, gen, bare]) m.dispose(); kit.dispose();
+  for (const f of carFiles()) { if (f.slot === 'chassis') dropChassis(f.id); else dropPart(f.slot, f.id); }
+});
+

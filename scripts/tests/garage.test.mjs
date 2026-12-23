@@ -79,13 +79,13 @@ test('fastestTopSpeed: the turbine with the low-drag fin, 104.0375 m/s on the de
   assert.equal(fastestTopSpeed(base), resolveSpec(FAST, base).topSpeed);
 });
 
-test('liveries and glow palettes: nine two-tone paints, six palettes', () => {
-  assert.equal(LIVERY_IDS.length, 9); assert.equal(GLOW_IDS.length, 6);
+test('liveries and glow palettes: ten two-tone paints, six palettes', () => {
+  assert.equal(LIVERY_IDS.length, 10); assert.equal(GLOW_IDS.length, 6);
   assert.deepEqual(PAINT, { metalness: 0.85, roughness: 0.22 });
   for (const id of LIVERY_IDS) { const l = liveryOf(id); assert.ok(Number.isInteger(l.primary) && Number.isInteger(l.secondary) && l.primary !== l.secondary, id); assert.equal(l.metalness, 0.85); assert.equal(l.roughness, 0.22); }
   assert.deepEqual(liveryOf('stock'), { ...LIVERIES.ceramic_white, ...PAINT });
   assert.equal(glowOf('stock'), GLOWS.ice.color); assert.equal(glowOf('ember'), 0xff5a3c);
-  assert.deepEqual(STARTER, { part: Object.values(DEFAULT_PARTS), livery: ['ceramic_white', 'arctic_silver'], glow: ['ice'] });
+  assert.deepEqual(STARTER, { part: Object.values(DEFAULT_PARTS), livery: ['ceramic_white', 'arctic_silver', 'emerald_green'], glow: ['ice'] });
 });
 
 /** A build as sanitizeLoadout returns it: with the default looks and body kit where the test names none. */

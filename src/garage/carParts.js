@@ -37,11 +37,11 @@ export const AERO_BALANCE = Object.freeze({ low_drag_fin: 0.47, tri_wing_downfor
  * as a model file lists one entry per `kit_<slot>` node it has, with 'none' where CAR_KIT_REMOVABLE allows it (a test
  * checks the list against the file).
  */
-const BOTH = Object.freeze([KIT_STOCK, KIT_NONE]), FIXED = Object.freeze([KIT_STOCK]), GENERATED_KIT = Object.freeze({ diffuser: BOTH });
+const BOTH = Object.freeze([KIT_STOCK, KIT_NONE]), FIXED = Object.freeze([KIT_STOCK]), GENERATED_KIT = Object.freeze({ diffuser: BOTH }), MODELLED_KIT = Object.freeze({ splitter: BOTH, skirts: BOTH, diffuser: BOTH, scoop: BOTH, vents: FIXED, cover: FIXED });
 export const KITS = Object.freeze({
-  dart_mk1: GENERATED_KIT,
-  // the white hypercar (carFiles.js). Its generated stand-in has the diffuser alone and ignores the other slots.
-  interceptor_v8: Object.freeze({ splitter: BOTH, skirts: BOTH, diffuser: BOTH, scoop: BOTH, vents: FIXED, cover: FIXED }),
+  // the modelled cars (carFiles.js): the green prototype and the white hypercar. A generated stand-in has the diffuser alone and ignores the other slots.
+  dart_mk1: MODELLED_KIT,
+  interceptor_v8: MODELLED_KIT,
   titan_rig: GENERATED_KIT,
 });
 /** The kit list of a chassis read from a file that KITS does not know (tests, a car being tried out): what CAR_KIT_REMOVABLE allows. */
