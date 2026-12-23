@@ -202,23 +202,28 @@ export function railLap(track) {
 }
 
 /** Drive off the open bridge to each side: the largest sideways move of one step while the car falls, and the wrecks. */
-export function bridgeFall(track) {
-  let worst = 0, wrecks = 0, falls = 0;
+export function bridgeFall(track, within = Infinity) {
+  // `within`: steer off only in the last metres of the open stretch, so that the fall reaches the road behind it.
+  // `under`: metres of whole road the falling car passed more than a metre below
+  let worst = 0, wrecks = 0, falls = 0, under = 0;
+  const N = track.frames.length, ds = track.length / N;
+  const openAhead = (t) => { const i = Math.floor(t * N); let k = 0; while (k < N && !track.frames[(i + k) % N].hasRails) k++; return k * ds; };
   for (const side of [-1, 1]) {
     let px = 0, was = false, done = false;
     drive(track, (i, me) => {
       const fr = track.getFrameAt(me.t);
       i.throttle = 1; centre(i, me);
-      if (!done && fr.chunkId === 'narrow_abyss_bridge' && !fr.hasRails) i.steer = side;
+      if (!done && fr.chunkId === 'narrow_abyss_bridge' && !fr.hasRails && openAhead(me.t) <= within) i.steer = side;
     }, { laps: 1, maxTime: 200, onStep: (me, race, ev) => {
       const falling = me.isAirborne && me.respawnTimer === 0 && track.getFrameAt(me.t).chunkId === 'narrow_abyss_bridge';
       if (falling && was) worst = Math.max(worst, Math.abs(me.x - px));
       for (const e of ev) if (e.type === 'wreck') { wrecks++; if (e.detail === 'abyss') { falls++; done = true; } }
+      if (race.aux[0].falling && me.y < -1) { const f = track.getFrameAt(me.t); if (f.hasRails && !f.isGap) under += me.speed / 120; }
       was = falling; px = me.x;
       return !(done && me.respawnTimer === 0 && !me.isAirborne);
     } });
   }
-  return { worst, wrecks, falls };
+  return { worst, wrecks, falls, under };
 }
 
 export function feelCheck({ tracks, limits: R, metric, flags = {} }) {

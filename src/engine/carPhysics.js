@@ -174,7 +174,10 @@ function step(state, input, env, dt) {
       if (offRoad || aux.falling) {
         if (!aux.falling) { aux.falling = true; aux.fallCause = fr.isGap ? 'gap' : 'abyss'; }
         aux.hop = false;
-        if (state.y < -C.FALL_DEPTH) out.wrecked = true;   // race.js then calls wreck(racer, aux.fallCause)
+        // a fall ends at its depth, or against the far side: where the road is whole again a car under it would drive
+        // through the deck and the land. race.js then calls wreck(racer, aux.fallCause)
+        const open = fr.isGap || !fr.hasRails;
+        if (state.y < -C.FALL_DEPTH || (!open && state.y < -C.FALL_LIP)) out.wrecked = true;
       } else if (aux.hop) {
         // end of a crest hop: no boost, no penalty
         const impact = -state.vy;
