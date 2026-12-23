@@ -7,7 +7,7 @@ import {
 } from '../../src/contracts.js';
 import { SLOTS, PARTS, PART_IDS, AERO_BALANCE, DEFAULT_PARTS, sanitizeKit, partsOf, resolveSpec, allBuilds, fastestTopSpeed } from '../../src/garage/carParts.js';
 import {
-  LIVERIES, LIVERY_IDS, GLOWS, GLOW_IDS, PAINT, DEFAULT_LOADOUT, STARTER, liveryOf, glowOf, sanitizeLoadout, sameLoadout,
+  LIVERIES, LIVERY_IDS, METALLIC_IDS, GLOWS, GLOW_IDS, PAINT, DEFAULT_LOADOUT, STARTER, liveryOf, glowOf, sanitizeLoadout, sameLoadout,
   toStored, fromStored, rivalLoadouts, DEFAULT_LOOK,
 } from '../../src/garage/loadouts.js';
 import {
@@ -84,13 +84,13 @@ test('fastestTopSpeed: the design speed stays the 104.0375 m/s the tracks were l
   near(fastestTopSpeed(base, table), 120, 1e-9, 'another table has no floor: its own fastest build');
 });
 
-test('liveries and glow palettes: ten two-tone paints, six palettes', () => {
-  assert.equal(LIVERY_IDS.length, 10); assert.equal(GLOW_IDS.length, 6);
+test('liveries and glow palettes: eighteen two-tone paints, six palettes', () => {
+  assert.equal(LIVERY_IDS.length, 18); assert.equal(GLOW_IDS.length, 6);
   assert.deepEqual(PAINT, { metalness: 0.85, roughness: 0.22 });
   for (const id of LIVERY_IDS) { const l = liveryOf(id); assert.ok(Number.isInteger(l.primary) && Number.isInteger(l.secondary) && l.primary !== l.secondary, id); assert.equal(l.metalness, 0.85); assert.equal(l.roughness, 0.22); }
   assert.deepEqual(liveryOf('stock'), { ...LIVERIES.ceramic_white, ...PAINT });
   assert.equal(glowOf('stock'), GLOWS.ice.color); assert.equal(glowOf('ember'), 0xff5a3c);
-  assert.deepEqual(STARTER, { part: Object.values(DEFAULT_PARTS), livery: ['ceramic_white', 'arctic_silver', 'emerald_green'], glow: ['ice'] });
+  assert.deepEqual(STARTER, { part: Object.values(DEFAULT_PARTS), livery: ['ceramic_white', 'arctic_silver', 'emerald_green', ...METALLIC_IDS], glow: ['ice'] });
 });
 
 /** A build as sanitizeLoadout returns it: with the default looks and body kit where the test names none. */

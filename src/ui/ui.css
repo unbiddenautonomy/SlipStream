@@ -261,3 +261,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #05070d; col
 .share-qr-canvas { image-rendering: pixelated; flex: none; max-width: none; display: block; }
 .studio .st-coderow { gap: 6px; }
 .studio .st-coderow .st-code { flex: 1 1 auto; min-width: 0; }
+/* The colour card before a race with a look-alike (src/ui/paintCard.js): over a dimmed screen, on a phone too. */
+.paint-veil { position: fixed; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 8px calc(12px + var(--sr, 0px)) 8px calc(12px + var(--sl, 0px)); background: rgba(3, 5, 12, 0.6); pointer-events: auto; }
+.paint-card { box-sizing: border-box; width: 640px; max-width: 100%; max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 18px; background: rgba(8, 12, 24, 0.95); border: 1px solid rgba(127, 216, 255, 0.4); border-radius: 8px; color: #e8f0ff; font-size: 13px; }
+.paint-card .menu-title { font-size: 18px; margin: 0; }
+.paint-note { line-height: 1.4; opacity: 0.8; }
+.paint-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; }
+.paint-pick { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; font: inherit; color: inherit; text-align: left; background: rgba(127, 216, 255, 0.06); border: 1px solid rgba(127, 216, 255, 0.25); border-radius: 6px; cursor: pointer; }
+.paint-pick:hover, .paint-pick:focus-visible, .paint-pick:focus { border-color: #7fd8ff; background: rgba(127, 216, 255, 0.16); outline: none; }
+.paint-dot { width: 28px; height: 28px; flex: none; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.25); }
+.paint-keep { justify-content: center; }

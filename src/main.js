@@ -42,7 +42,8 @@ import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
 import { createAudio } from './engine/audio.js';
 import { createGarageHooks } from './garage/garageHooks.js';
 import { loadCarFiles } from './garage/carFiles.js';
-import { rivalBasis } from './garage/loadouts.js';
+import { LIVERIES, rivalBasis } from './garage/loadouts.js';
+import { twinsOf, settleGrid, paintChoices, repaint } from './garage/lookAlikes.js';
 import { createAeroLabScene } from './garage/aeroLabScene.js';
 import { createGarageUi } from './garage/garageUi.js';
 import { createDebugScene } from './render/debugScene.js';
@@ -62,6 +63,7 @@ import { createHaptics, hapticFor, HAPTIC } from './ui/haptics.js';
 import { createTouchControls } from './ui/touchControls.js';
 import { createTilt } from './ui/tilt.js';
 import { createControlsCard } from './ui/controlsCard.js';
+import { createPaintCard } from './ui/paintCard.js';
 import { createHud, pauseItems, resultItems, formatTime } from './ui/hud.js';
 import { needsHold, holdCount, holdStep } from './ui/resumeHold.js';
 import { createCupsScreen, createDailyCard, createChallengeBanner } from './ui/metaScreens.js';
@@ -161,7 +163,7 @@ function setControls(change) {
   Object.assign(settings, change); saveSettings(settings);
   if (settings.controlMode === 'tilt') { controlNote = ''; tilt.start(); } else tilt.stop();
 }
-const controlsCard = createControlsCard(ui);
+const controlsCard = createControlsCard(ui), paintCard = createPaintCard(ui);
 const hud = createHud(ui, { onMenu: (menu, item) => menuPick(menu, item), isTouch: () => input.lastDevice === 'touch' });
 const audio = createAudio();
 // Stage 5 (prompt 7.2): Photo Mode, a freeze-frame of the race with a camera of its own. The simulation is not stepped
@@ -601,6 +603,38 @@ function interpolate(alpha) {
 const playerInput = createInputState();
 const loop = { acc: 0, alpha: 0, stepMs: 0, fps: 60, lastPad: null, menuIndex: 0, dtHold: 0 };
 
+// a cup passes rivalSeed, the same for its four races, so each rival keeps its car and colour through the cup (Stage 5)
+const cupSeedOf = (raceOpts) => (typeof raceOpts.rivalSeed === 'number' ? raceOpts.rivalSeed : null);
+/** The builds of a car race as dealt, index = racer id: the player's, then the rivals'. Look-alikes are not repainted yet. */
+function gridOf(track, hooks, raceOpts, raceSeed) {
+  const loadout = hooks.parts.getDefaultLoadout(), cupSeed = cupSeedOf(raceOpts);
+  return [loadout, ...(raceOpts.aiCount
+    ? hooks.parts.rivalLoadouts({ seed: cupSeed ?? (track.recipe ? track.recipe.seed : 0), raceSeed: cupSeed ?? raceSeed, count: raceOpts.aiCount, player: rivalBasis(loadout, !!raceOpts.dayKey) })
+    : [])];
+}
+const nextRaceSeed = (raceOpts) => raceOpts.raceSeed ?? ((settings.raceCounter + 1) >>> 0);
+/**
+ * Before a race: when a rival looks like the player's car (lookAlikes.js), offer other colours. True while the card is
+ * open; its answer starts the race. The colour picked becomes the fitted paint, so the next race does not ask; a colour
+ * kept is remembered and not asked about again, and settleGrid repaints the rivals that look like it.
+ */
+function askPaint(kind, raceOpts) {
+  if (raceOpts.vehicle === 'jet' || raceOpts.autopilot || !raceOpts.aiCount) return false;
+  const grid = gridOf(state.track, state.hooks, raceOpts, nextRaceSeed(raceOpts)), mine = grid[0], twins = twinsOf(grid, 0);
+  if (!twins.length || settings.keptPaint === mine.liveryId) return false;
+  const item = (id) => ({ id, ...LIVERIES[id] });
+  paintCard.open({
+    rivals: twins.length, current: item(mine.liveryId), choices: paintChoices(grid, isUnlocked).map(item),
+    onPick: (id) => {
+      if (id) garage.setLoadout(repaint(mine, id));
+      else { settings.keptPaint = mine.liveryId; saveSettings(settings); }
+      startRace(kind, true);
+    },
+  });
+  input.clearEdges();
+  return true;
+}
+
 /** The RaceConfig of a race on `track`: the fitted build, the rivals' builds for this track and race seed, one design speed. */
 function raceConfigFor(track, hooks, raceOpts, raceSeed) {
   if (raceOpts.vehicle === 'jet') {
@@ -612,35 +646,33 @@ function raceConfigFor(track, hooks, raceOpts, raceSeed) {
     });
   }
   const base = createVehicleSpec();
-  const loadout = hooks.parts.getDefaultLoadout();
+  const loadouts = settleGrid(gridOf(track, hooks, raceOpts, raceSeed), cupSeedOf(raceOpts) ?? raceSeed);
+  const [loadout, ...rivals] = loadouts;
   const playerSpec = hooks.parts.resolveVehicleSpec(loadout, base);
   const problems = validateVehicleSpec(playerSpec);
   if (problems.length) throw new Error(`player spec: ${problems.join('; ')}`);
-  // a cup passes rivalSeed, the same for its four races, so each rival keeps its car through the cup (Stage 5)
-  const cupSeed = typeof raceOpts.rivalSeed === 'number' ? raceOpts.rivalSeed : null;
-  const rivals = raceOpts.aiCount
-    ? hooks.parts.rivalLoadouts({ seed: cupSeed ?? (track.recipe ? track.recipe.seed : 0), raceSeed: cupSeed ?? raceSeed, count: raceOpts.aiCount, player: rivalBasis(loadout, !!raceOpts.dayKey) })
-    : [];
   return createRaceConfig({
     mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
     raceSeed, speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec,
     ghostEnabled: raceOpts.ghost, breakables: raceOpts.breakables === true,
     rivalSpecs: rivals.map((l) => hooks.parts.resolveVehicleSpec(l, base)),
-    loadouts: [loadout, ...rivals],
+    loadouts,
     designTopSpeed: hooks.parts.fastestTopSpeed(base),
   });
 }
 
-function startRace(kind = state.raceKind) {
+function startRace(kind = state.raceKind, painted = false) {
   const { track, hooks } = state;
   if (!track) return;
   state.raceKind = kind;
   const raceOpts = raceOptions(kind);
+  if (!painted && askPaint(kind, raceOpts)) return;
   // raceCounter increments each time a race starts and is the raceSeed unless the URL names one (04 section 4.3)
+  const raceSeed = nextRaceSeed(raceOpts);
   settings.raceCounter = (settings.raceCounter + 1) >>> 0;
   if (state.recipe && getRecipe(state.recipe.id)) settings.lastRecipeId = state.recipe.id;
   saveSettings(settings);
-  const config = raceConfigFor(track, hooks, raceOpts, raceOpts.raceSeed ?? settings.raceCounter);
+  const config = raceConfigFor(track, hooks, raceOpts, raceSeed);
   // best laps and ghosts are kept per trackKey, and only for the standard rules (05 section 5.9, "Race end")
   state.trackKey = recordKey(state.recipe, raceOpts.vehicle);       // a jet's laps and ghosts never replace a car's
   state.standard = config.speedScale === 1 && config.crestHops && !config.breakables;
@@ -872,6 +904,7 @@ function setRoadSkin(skin) {
 /** UI actions, polled once per rendered frame. Menus own their presses: no camera or ghost toggles while one is open. */
 function uiActions() {
   const a = (name) => input.consumeAction(name);
+  if (paintCard.isOpen()) { paintCard.menu(a); input.clearEdges(); return; }      // the colour card owns every key and button
   const inGarage = state.app === 'garage';
   if (a('debugOverlay')) {
     const on = !hud.isShown('debug');
