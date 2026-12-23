@@ -7,11 +7,12 @@ import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { activeObstacles } from '../../src/engine/obstacles.js';
 import { createRace } from '../../src/engine/race.js';
 import { getRecipe } from '../../src/tracks/catalog.js';
+import { recipeV1 } from '../lib/synthTracks.mjs';
 
 test('the Studio preview draws the rows a default race races (activeObstacles), not every planned row', () => {
   let dropped = 0;
   for (const id of ['cyber_grid-novice-01', 'cyber_grid-pro-06', 'cyber_grid-hyper-07', 'solar_ruins-pro-02']) {
-    const track = buildTrack(getRecipe(id));
+    const track = buildTrack(recipeV1(id));
     const race = createRace(track, createRaceConfig({ laps: 1, aiCount: 0, raceSeed: 1 }));
     const preview = activeObstacles(track);
     assert.deepEqual(preview.map((o) => o.id), race.obstacles.map((o) => o.id), id);

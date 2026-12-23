@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { CURATED_OVERRIDES } from '../src/tracks/catalog.js';
 import { curate, curateSummary } from '../src/tracks/curation.js';
 
-export const FIXTURE = fileURLToPath(new URL('./golden/catalog.v1.json', import.meta.url));
+export const FIXTURE = fileURLToPath(new URL('./golden/catalog.v2.json', import.meta.url));
 
 /** Run the curate pass on a fixture file. Returns the curate result with `summary` and `wrote`. */
 export function runCurate({ fixturePath = FIXTURE, overrides = CURATED_OVERRIDES, write = false, log = console.log } = {}) {

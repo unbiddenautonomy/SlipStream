@@ -1,7 +1,7 @@
 // The static deck paint of a track (Stage 2 prompt 6.4 and 8.2): items in the order of 6.4 and their triangle counts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCatalog, CATALOG_MASTER_SEED } from '../../src/tracks/catalog.js';
+import { catalogV1 } from '../lib/synthTracks.mjs';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { prepFrames, buildRings, buildGapCaps, buildPaint } from '../../src/render/roadProfile.js';
 import { staticPaintItems } from '../../src/render/roadBuilder.js';
@@ -11,7 +11,7 @@ const TOUR = {
   'arctic_overdrive-hyper-01': { pads: 9, bands: 1, items: 19, tris: 1284, byKind: [3, 5, 1, 0, 1, 1, 8] },
   'cyber_grid-pro-03': { pads: 9, bands: 1, items: 19, tris: 1076, byKind: [4, 4, 1, 0, 1, 1, 8] },
 };
-const cat = buildCatalog(CATALOG_MASTER_SEED, {});
+const cat = catalogV1();
 
 for (const [id, want] of Object.entries(TOUR)) {
   test(`roadPaint: ${id}`, () => {

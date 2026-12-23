@@ -1,6 +1,6 @@
 // src/tracks/catalog.js — the 120 deterministic catalog recipes (plan 04 section 4.2).
 // GENERATOR FILE, ported from the Stage 1 reference: names and seeds are checked by the golden fixture.
-import { GRAMMAR_VERSION, THEME_IDS } from '../contracts.js';
+import { GRAMMAR_VERSION, THEME_IDS, layoutVersion } from '../contracts.js';
 import { mulberry32, hash32, fnv1a } from '../engine/prng.js';
 
 export const CATALOG_MASTER_SEED = 0x51175EED;
@@ -57,7 +57,7 @@ function build(masterSeed, overrides) {
       let name = ov && ov.name ? ov.name : null;
       if (name === null) name = trackName(themeId, seed, used);
       else used.add(name);
-      out.push({ v: 1, id, name, themeId, tier, seed, chunkSequence: ov && ov.chunkSequence ? ov.chunkSequence.slice() : null, source: 'catalog' });
+      out.push({ v: GRAMMAR_VERSION, id, name, themeId, tier, seed, chunkSequence: ov && ov.chunkSequence ? ov.chunkSequence.slice() : null, source: 'catalog' });
     }
   }
   return out;
@@ -94,7 +94,7 @@ export const hex8 = (n) => (n >>> 0).toString(16).padStart(8, '0');
 /** A random (non-catalog) recipe. */
 export function makeRandomRecipe(themeId, tier, seed) {
   seed = seed >>> 0;
-  return { v: 1, id: 'custom-' + hex8(seed), name: trackName(themeId, seed, new Set()), themeId, tier, seed, chunkSequence: null, source: 'random' };
+  return { v: GRAMMAR_VERSION, id: 'custom-' + hex8(seed), name: trackName(themeId, seed, new Set()), themeId, tier, seed, chunkSequence: null, source: 'random' };
 }
 
 /** The Studio's Reject: a reproducible chain of seeds. */
@@ -111,7 +111,7 @@ export function seedFromText(text) {
 /** Key for best laps and ghosts. */
 export function trackKey(recipe) {
   const seqHash = recipe.chunkSequence ? hex8(fnv1a(recipe.chunkSequence.join(','))) : '0';
-  return `g${GRAMMAR_VERSION}-${recipe.themeId}-${recipe.tier}-${hex8(recipe.seed)}-${seqHash}`;
+  return `g${layoutVersion(recipe)}-${recipe.themeId}-${recipe.tier}-${hex8(recipe.seed)}-${seqHash}`;
 }
 
 /**

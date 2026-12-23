@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createRaceConfig, createVehicleSpec, createInputState, FIXED_DT, wrap01 } from '../../src/contracts.js';
 import { buildFrames } from '../../src/engine/spline.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
-import { getRecipe } from '../../src/tracks/catalog.js';
+import { recipeV1 as getRecipe } from '../lib/synthTracks.mjs';
 import { carSolver, prepTrack } from '../../src/engine/carPhysics.js';
 import { blockedIntervals, prepRows } from '../../src/engine/obstacles.js';
 import { pre } from '../../src/engine/flowEnergy.js';

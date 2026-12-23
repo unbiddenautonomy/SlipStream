@@ -10,7 +10,7 @@ import { HEAVY, applyHeavyHit, rowBlocker } from '../../src/engine/combat.js';
 import { createAux, createRace } from '../../src/engine/race.js';
 import { createVehicleSpec, createJetSpec } from '../../src/contracts.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
-import { getRecipe } from '../../src/tracks/catalog.js';
+import { recipeV1 } from '../lib/synthTracks.mjs';
 import { toastFor } from '../../src/ui/hud.js';
 import { OBSTACLE_KINDS, RIG_SITE, rigBase, rigRace, xForSquare, crash, lostSeconds, ramRun } from '../lib/impactChecks.mjs';
 
@@ -21,7 +21,7 @@ const of = (r, type) => r.events.filter((e) => e.type === type);
 const run = (race, secs, input = null, onStep = null) => { const ev = []; for (let k = 0; k < Math.round(secs / DT); k++) { race.step(input); race.drainEvents((e) => ev.push(e)); if (onStep) onStep(k); } return ev; };
 
 test('contract set 7: version 6, two appended events, the damage field, the breaking switch off', () => {
-  assert.equal(CONTRACT_VERSION, 7);
+  assert.equal(CONTRACT_VERSION, 8);
   assert.deepEqual(Object.values(RACE_EVENTS).slice(35), ['impact', 'obstacle_break']);
   assert.equal(createRacerState(0).damage, 0);
   assert.equal(createRaceConfig().breakables, false);
@@ -271,7 +271,7 @@ test('the fishtail spring: nothing when never kicked, bounded when kicked hard',
 });
 
 test('a driver who aims at every obstacle of a circuit finishes, with no wreck from an impact', () => {
-  const track = buildTrack(getRecipe('solar_ruins-hyper-02'));        // 18 obstacles of all five kinds
+  const track = buildTrack(recipeV1('solar_ruins-hyper-02'));        // 18 obstacles of all five kinds
   for (const breakables of [false, true]) {
     const r = ramRun(track, 7, { breakables });
     assert.ok(r.finished && r.impacts >= 8 && Object.keys(r.byKind).length === 5, JSON.stringify(r.byKind));

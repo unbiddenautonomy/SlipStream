@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
-import { buildCatalog, CATALOG_MASTER_SEED } from '../../src/tracks/catalog.js';
+import { catalogV1 } from '../lib/synthTracks.mjs';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { mulberry32 } from '../../src/engine/prng.js';
 import * as RP from '../../src/render/roadProfile.js';
@@ -15,7 +15,7 @@ const TOUR = {
 };
 const N = RP.FRAME_COUNT, S = RP.RING_SLOTS, DV = 2 * RP.DECK_SLOTS;
 
-const cat = buildCatalog(CATALOG_MASTER_SEED, {});
+const cat = catalogV1();
 const built = new Map();
 function tour(id) {
   if (!built.has(id)) {

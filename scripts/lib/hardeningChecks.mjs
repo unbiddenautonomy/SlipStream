@@ -14,6 +14,8 @@ import { CLEAR_BEFORE, TIMED_KINDS, TIMED_BANK_SIN, rowRule, prepRows } from '..
 import { createRace } from '../../src/engine/race.js';
 import { mulberry32 } from '../../src/engine/prng.js';
 import { buildJetCatalog, buildCourse } from '../../src/tracks/jetCourses.js';
+import { buildTrack } from '../../src/engine/trackGrammar.js';
+import { recipeV1 } from './synthTracks.mjs';             // the rail test needs 330 m of straight road, which version 2 seldom has
 import { runTimeTrial } from './raceHarness.mjs';
 
 const DT = 1 / 120;
@@ -232,7 +234,7 @@ export function feelCheck({ tracks, limits: R, metric, flags = {} }) {
   buildJetCatalog().forEach((recipe, k) => { if (k % R.courseEvery !== 0) return; const q = fuzzRun(buildCourse(recipe), 4, { jet: true }); sum(jet, q); jetRuns++; if (q.finished) jetDone++; });
   const bad = (o) => o.nonFinite + o.back + o.jumpX + o.jumpY + o.fast + o.bounds;
   // the rail
-  const first = tracks[0].track, tap = wallTap(first, 0.5), hit = wallTap(first, 1.0);
+  const first = buildTrack(recipeV1(tracks[0].recipe.id)), tap = wallTap(first, 0.5), hit = wallTap(first, 1.0);
   const rail = tracks.filter((_, k) => k % R.railEvery === 0).map(({ track }) => railLap(track)), railLo = Math.min(...rail);
   // the open bridge
   const bridges = tracks.filter(({ track }) => track.chunks.some((c) => c.chunkId === 'narrow_abyss_bridge')).filter((_, k) => k % R.bridgeEvery === 0);

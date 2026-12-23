@@ -71,7 +71,9 @@ test('seeds and keys', () => {
   const r = makeRandomRecipe('arctic_overdrive', 2, 0xabc);
   assert.equal(r.id, 'custom-00000abc');
   assert.equal(r.source, 'random');
-  assert.equal(trackKey(r), 'g1-arctic_overdrive-2-00000abc-0');
+  assert.equal(trackKey(r), 'g2-arctic_overdrive-2-00000abc-0');
+  assert.equal(trackKey({ ...r, v: 1 }), 'g1-arctic_overdrive-2-00000abc-0');           // an older recipe keeps its layout and its key
   const k = trackKey({ ...r, chunkSequence: ['straight_sprint'] });
+  // a hand-built sequence is laid out as before, so its key does not move
   assert.match(k, /^g1-arctic_overdrive-2-00000abc-[0-9a-f]{8}$/);
 });

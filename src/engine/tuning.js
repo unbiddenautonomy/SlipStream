@@ -252,14 +252,14 @@ const ai = {
   // game layer
   // skill sets two things: the share of the grip a rival plans its corners with (PACE), and the share of the top speed it
   // reaches on a straight (EFFORT). At skill 1 both are what the Ace medal times were fitted to
-  PACE_MIN: 0.50, PACE_MAX: 0.90, EFFORT_MIN: 0.70, SKILL_SPREAD: 0.20, LINE_BIAS_STEP: 0.9, DRIFT_SKILL_MIN: 0.5,
+  PACE_MIN: 0.32, PACE_MAX: 0.90, EFFORT_MIN: 0.70, SKILL_SPREAD: 0.20, LINE_BIAS_STEP: 0.9, DRIFT_SKILL_MIN: 0.5,
   // mistakes: the chance at skill 0, falling to none at skill 1, times PRESSURE while the player's car is within
   // PRESSURE_DIST metres behind. ROW: an obstacle row not seen, per row. CORNER: a corner taken at OVER times the speed
   // the grip allows, per corner. EDGE: a wheel over the side of a road without rails, per bridge
-  MISTAKE: { ROW: 0.20, CORNER: 0.22, OVER: [1.03, 1.20], EDGE: 0.12, EDGE_OUT: 2.5, PRESSURE: 2, PRESSURE_DIST: 60, CORNER_V: 0.90 },
+  MISTAKE: { ROW: 0.18, CORNER: 0.17, OVER: [1.03, 1.20], EDGE: 0.12, EDGE_OUT: 2.5, PRESSURE: 2, PRESSURE_DIST: 60, CORNER_V: 0.90 },
   // the pack waits for a player who fell behind and keeps up with one who got away: the most it slows and speeds up, at
   // skill 0 and at skill 1
-  RUBBER: { ENABLED: true, NEAR: 60, FAR: 350, SLOW: [0.16, 0.06], FAST: [0.02, 0.04], LAMBDA: 0.5 },
+  RUBBER: { ENABLED: true, NEAR: 60, FAR: 300, SLOW: [0.18, 0.10], FAST: [0.02, 0.04], LAMBDA: 0.5 },
   OVERDRIVE: { START: 60, STOP: 35, STRAIGHT: 250, STRAIGHT_STOP: 60, SKILL_MIN: 0.3 },
   PAD_BOOST: { LOOK: 120, DX: 4, SKILL_MIN: 0.4 },
   RECHARGE_BELOW: 50,
