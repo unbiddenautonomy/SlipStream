@@ -367,6 +367,9 @@ function terrainMaterial(spec, sunDir, sea = null) {
         // uSlope.x < uSlope.y: rock below, floor above; uPatch breaks the line between them up (snow lying in patches on a face)
         float steep = 1.0 - smoothstep(uSlope.x, uSlope.y, tn.y + uPatch * (macro - 0.5) + (uPatch - 0.08) * (det.g + tNoise(vTPos.xz / 13.0) - 1.0));
         vec3 tcol = mix(fl, rk, steep) * (0.8 + 0.4 * macro);
+        // the ice foot: for a couple of metres above the water a shore is sea ice, however gently it rises
+        float foot = uSea.y > 0.0 ? 1.0 - smoothstep(uSea.x + 0.5, uSea.x + 2.4, vTPos.y + 1.8 * (tNoise(vTPos.xz / 9.0) - 0.5)) : 0.0;
+        tcol = mix(tcol, uIce * (0.45 + 0.55 * fl.g), 0.8 * foot);
         tcol = mix(tcol, uVerge * (0.75 + 0.5 * fl.g), vShade.z * (1.0 - steep) * 0.6);
         diffuseColor.rgb = tcol * uTint;`)
       .replace('#include <normal_fragment_maps>', /* glsl */`
