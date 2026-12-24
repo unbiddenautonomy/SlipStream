@@ -155,7 +155,8 @@ export function slipstream(racers, auxList, env, dt) {
     }
     if (was === 0 && c.slipstream > 0) env.emit(EV.SLIPSTREAM, c.id, 1, '', leader);
     if (was > 0 && c.slipstream === 0) { env.emit(EV.SLIPSTREAM, c.id, 0, '', -1); ca.slingshotArmed = false; }
-    if (c.slipstream >= S.SLINGSHOT_MIN) ca.slingshotArmed = true;
+    // earned in the tow, and one at a time: what is left of the tow after pulling out, or a step in and out at its edge, earns no other
+    if (drafting && c.slipstream >= S.SLINGSHOT_MIN && !(c.boostTimer > 0 && c.boostPower === B.SLINGSHOT.power)) ca.slingshotArmed = true;
     if (ca.slingshotArmed && !drafting && c.slipstream >= S.SLINGSHOT_RELEASE) {   // pulled out of the tow
       giveBoost(c, env, B.SLINGSHOT.power, B.SLINGSHOT.time, 'slingshot'); ca.slingshotArmed = false;
     }

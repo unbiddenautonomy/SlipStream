@@ -101,6 +101,14 @@ export function stepSpin(aux, dt) {
   return aux.spinVis;
 }
 
+/** Something turns the body by `d` against its fishtail or its spin (a wall it cannot swing through): both go on from there. */
+export function turnBody(racer, aux, d) {
+  racer.yawSlip += d;
+  if (racer.spinTimer <= 0) { aux.spinVis += d; aux.spinVel = 0; return; }
+  const turn = 2 * Math.PI, a = aux.spinDir * (racer.yawSlip - aux.beta - aux.driftVis - aux.spinVis);
+  racer.spinTimer = I.SPIN_TIME * Math.pow(1 - (a - turn * Math.floor(a / turn)) / turn, 1 / I.SPIN_EASE);      // stepSpinOut, solved for the time
+}
+
 const SAME = 0.04;                               // s: contacts this close together are one knock, the hardest of them
 /** Notes a contact in a racer's record (race.contact[id]) for whoever draws or plays it; no engine rule reads it. */
 export function markContact(r, time, kind, s, x, ns, nx, strength) {

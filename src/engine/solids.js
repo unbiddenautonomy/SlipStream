@@ -21,13 +21,14 @@ import { clamp, lerp } from './prng.js';
 import { nextRowAfter, rowAfter, blockedIntervals, standingIntervals, panelCount } from './obstacles.js';
 import { addFlow } from './flowEnergy.js';
 import { HEAVY, applyHeavyHit } from './combat.js';
-import { impactGeometry, impactKeep, applyCarImpact, turnPath, markContact } from './impact.js';
+import { impactGeometry, impactKeep, applyCarImpact, turnPath, turnBody, markContact } from './impact.js';
 import { createBody, createTouch, touch, poseBody } from './contact.js';
 import { TUNING } from './tuning.js';
 
 const S = TUNING.solid, I = TUNING.impact, HT = TUNING.hit, C = TUNING.car, FL = TUNING.flow, B = TUNING.bump;
 const EV = RACE_EVENTS;
 const HALF_L = B.LEN / 2, HALF_W = B.WID / 2;
+const HOLD_TURNS = 4;                            // a car held between two solids is turned straight in this many tries
 
 /** Writes the footprint of `kind` over the blocked interval [lo, hi] of the row at `rowS` into a body of contact.js. */
 export function footprint(kind, rowS, lo, hi, out) {
@@ -217,8 +218,8 @@ export function createSolids(race, { wreck }) {
 
   const passes = (c, def, W) => c.isAirborne && c.y > heightOf(def, W);                 // it flies over it
   const breaksUp = (def) => race.config.breakables && I.BY_KIND[def.kind].breaks;
-  /** Solids close together: out of one is into the other. Backs the car out of all of them. */
-  function settle(id, row, rowS) {
+  /** Backs the car out of every solid of the row; false when out of one is into the other. */
+  function apart(id, row, rowS) {
     const b = cars[id].body;
     for (let round = 0; round < 6; round++) {
       let moved = false;
@@ -228,8 +229,16 @@ export function createSolids(race, { wreck }) {
         const m = standingIntervals(def, row.W, env.time, brokenUntil, panelsDown, iw);
         for (let k = 0; k < m; k++) if (touch(b, footprint(def.kind, rowS, iw[2 * k], iw[2 * k + 1], box), rest)) { aux[id].s += rest.ns * rest.depth; racers[id].x += rest.nx * rest.depth; pose(id); moved = true; }
       }
-      if (!moved) return;
+      if (!moved) return true;
     }
+    return false;
+  }
+  /** Solids close together: a car that swings between them has no room to. They hold it, turned no further than fits. */
+  function settle(id, row, rowS) {
+    const c = racers[id], a = aux[id];
+    if (apart(id, row, rowS)) return;
+    const h = a.psiV + c.yawSlip, d = (Math.round(h / Math.PI) * Math.PI - h) / HOLD_TURNS;      // toward lying along the road
+    for (let k = 0; k < HOLD_TURNS; k++) { turnBody(c, a, d); pose(id); if (apart(id, row, rowS)) return; }
   }
 
   /** One car against one solid: true when it was put back in front of or beside it. */

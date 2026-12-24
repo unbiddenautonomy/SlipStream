@@ -81,6 +81,7 @@ export const LIMITS = Object.freeze({
     stuck: 0,                   // soft, wrecks 'manual'
     hardLandingPct: 3,          // soft, % of landings
     wallPerCarLap: 0.30,        // soft, s
+    slingshotsPerCarLap: 8,     // soft: one for each pull out of a tow (about 40 when what was left of the tow fired it again)
     bumpsPerCarLap: 2.5,        // soft
     obstacleHitPct: 3,          // soft, % of row crossings
     vMax: 150,                  // soft, m/s
@@ -238,10 +239,13 @@ export const LIMITS = Object.freeze({
     // speed, combat and fast re-pinned when cars began to hit each other by shape and mass (engine/carContact.js; rivals that
     // notice a row late, not never): before it speed 0xdb6c8237, combat 0x75c6c16a, fast 0x1f486b6b. laps and jets did not move
     // once more when a spin began to need a harder hit (SPIN_W 1.7 to 2.3): before it speed 0x9076db43, combat 0x7156108c, fast 0x6b280e80
-    22: { laps: 0xac1e7147, speed: 0x488c0f8a, combat: 0x82ae5061, fast: 0x0db5b1e8,
-      jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
-    24: { laps: 0xac1e7147, speed: 0x488c0f8a, combat: 0x82ae5061, fast: 0x0db5b1e8,
-      jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
+    // all but laps (one car, no tow) re-pinned when a slingshot began to fire once for each pull out of a tow (and, combat alone, when a
+    // car between two solids began to be held straight): before it speed 0x488c0f8a, combat 0x82ae5061, fast 0x0db5b1e8,
+    // jets 0x0e98f684, 0x72d383c6, 0x786cc2aa, 0x9839f62a
+    22: { laps: 0xac1e7147, speed: 0xda097365, combat: 0x398d42f6, fast: 0x07c00d82,
+      jetSpeed: 0x423b2ecd, jetCombat: 0x08d33607, jetCourseSpeed: 0x9cbc5e1f, jetCourseCombat: 0x2c33e3b1 },
+    24: { laps: 0xac1e7147, speed: 0xda097365, combat: 0x398d42f6, fast: 0x07c00d82,
+      jetSpeed: 0x423b2ecd, jetCombat: 0x08d33607, jetCourseSpeed: 0x9cbc5e1f, jetCourseCombat: 0x2c33e3b1 },
   },
 });
 
@@ -588,7 +592,7 @@ register('race-speed', () => {
       metric('finish spread, mean (s)', t.spread, true, '', 'report'),
       metric('running-order changes', t.orderChanges, true, '', 'report'),
       metric('near misses per car-lap', t.nearMisses / cl, true, '', 'report'),
-      metric('slingshots per car-lap', (t.counts['boost:slingshot'] || 0) / cl, true, '', 'report'),
+      metric('slingshots per car-lap', (t.counts['boost:slingshot'] || 0) / cl, (t.counts['boost:slingshot'] || 0) / cl <= R.slingshotsPerCarLap, `<= ${R.slingshotsPerCarLap}`, 'soft'),
       metric('milliseconds per step (8 racers)', t.ms / t.steps, true, '', 'report', '< 0.25 on a laptop'),
     ],
     lines,

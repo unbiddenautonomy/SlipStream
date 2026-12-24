@@ -112,7 +112,7 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 2. Collect one `InputState` per racer: keyboard for the player (the AI on autopilot and after its finish), `ai.drive` for rivals.
 3. On the grid nothing moves; during the countdown only the launch rev meter updates. Both skip to step 10.
 4. Per racer in id order, if in play: `flowEnergy.pre` (timers, Overdrive, modifiers), then the vehicle solver for its `vehicleType`, then `flowEnergy.post` (pads, Capacitor, Flow, Limp Mode transitions); then a wreck if the solver reported a fall or the player asked for a respawn.
-5. Slipstream pairs.
+5. Slipstream pairs. A slingshot is earned in the tow and fires once on the pull out; the next is earned only after the last has run out.
 6. Car-to-car contacts (`carContact.js`; jets: `jetBumps`).
 7. Obstacle contacts and near-miss tests against the race's active rows; then `contacts.settle`, so that a car an obstacle moved is not left inside another.
 8. `combat.step` (Combat mode only): projectiles (stopped by obstacle rows), mines, shield, hits.
@@ -466,7 +466,7 @@ Not a stage: cars only, a jet's hit is unchanged. It replaces the first impact p
 | File | What it does |
 |---|---|
 | `src/engine/contact.js` | `createBody`, `createTouch`, `touch(a, b, out)`: the face two boxes met at, how deep, where. |
-| `src/engine/solids.js` | `createSolids(race, { wreck })`, used by `race.js` in every car race (`race.solids`): what a touch with an obstacle does. |
+| `src/engine/solids.js` | `createSolids(race, { wreck })`, used by `race.js` in every car race (`race.solids`): what a touch with an obstacle does. A car that swings between two solids is held straight by them (`turnBody` in `impact.js`). |
 | `src/engine/carContact.js` | `createCarContacts(race)`, used by `race.js` in every car race (`race.contacts`): `step`, `settle`, `overlap`. |
 | `src/engine/impact.js` | `impactGeometry`, `impactKeep`, `impactSpeed`, `impactDamage`, `applyCarImpact`, `turnPath`, `stepSpin`, `stepKick`, `startSpin`, `stepSpinOut`. |
 | `src/engine/obstacles.js` | `standingIntervals`: `blockedIntervals` without the barricades that are down. Rivals, projectiles and near misses ask this one. |
