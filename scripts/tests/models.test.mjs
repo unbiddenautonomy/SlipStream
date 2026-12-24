@@ -63,7 +63,7 @@ test('models: every piece is a valid shape, in metres, anchored as the table say
 test('models: the verge pieces are light enough to scatter by the thousand', () => {
   const list = files.filter((m) => VERGE.test(m.id)), count = (re) => list.filter((m) => re.test(m.id)).length;
   assert.equal(count(DRY), 15, 'dry country: three bushes, three tufts, two trees, seven rocks');
-  assert.equal(count(COLD), 20, 'arctic: five trees, four frosted plants, five pieces of sea ice, three of snow, three rocks under snow');
+  assert.equal(count(COLD), 23, 'arctic: five trees, five frosted plants, seven pieces of sea ice, three of snow, three rocks under snow');
   for (const m of list) {
     const tall = TALL.test(m.id), snowed = m.shape.surfaces.includes('snow');
     assert.ok(m.tris <= (tall ? 800 : 345), `${m.id}: ${m.tris} triangles`);
