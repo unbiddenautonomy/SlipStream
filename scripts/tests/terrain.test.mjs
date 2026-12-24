@@ -1,0 +1,219 @@
+// The land a road is laid on (environment rebuild): terrain.js, groundCover.js, the piers on land and the sun's shadows.
+//  - the land never comes through a road, on any circuit: new layouts with crossings, old ones with forks, loops and gaps
+//  - a level verge beside the road, as wide as the flight corridor in a jet race
+//  - a ravine under every jump and open bridge, deeper than a car falls before it is wrecked
+//  - the plan is pure: the same track gives the same land, and it is cached per track, spec and verge
+//  - plants and rocks stand on the land, off the road and its verge, and thin out by rank
+//  - piers stand on the land under them and never come down through the lower road of a crossing
+//  - who casts and who takes the sun's shadows
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DirectionalLight, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, BufferGeometry, PerspectiveCamera, Scene, Vector3 } from 'three';
+import { recipeV1 } from '../lib/synthTracks.mjs';
+import { getRecipe } from '../../src/tracks/catalog.js';
+import { buildTrack } from '../../src/engine/trackGrammar.js';
+import { createTrackFrame, FRAME_COUNT } from '../../src/contracts.js';
+import { TUNING } from '../../src/engine/tuning.js';
+import { THEME_DEFS } from '../../src/themes/themeManager.js';
+import { LANDSCAPE, TERRAIN, terrainOf } from '../../src/render/terrain.js';
+import { COVER, coverModels, coverRange, planCover } from '../../src/render/groundCover.js';
+import { MODEL_INFO } from '../../src/render/modelKit.js';
+import { buildRings } from '../../src/render/roadProfile.js';
+import { FURNITURE, planPiers } from '../../src/render/roadFurniture.js';
+import { SUN_SHADOW, createSunShadow, shadowable } from '../../src/render/sunShadow.js';
+import { PHONE_LOW, QUALITY_PROFILES } from '../../src/render/quality.js';
+
+const DESERT = THEME_DEFS.solar_ruins, SPEC = DESERT.terrain;
+// two new circuits that cross themselves, one old desert layout, and an old layout with forks and gaps in another world
+const TRACKS = [getRecipe('solar_ruins-novice-02'), getRecipe('solar_ruins-pro-01'), recipeV1('solar_ruins-novice-01'), recipeV1('arctic_overdrive-hyper-01')];
+const built = new Map();
+const trackOf = (rec) => { if (!built.has(rec)) built.set(rec, buildTrack(rec)); return built.get(rec); };
+const level = (f) => f.profileType === 'open' && !f.isGap && f.normal.y >= TERRAIN.levelUp && Math.hypot(f.tangent.x, f.tangent.z) >= TERRAIN.levelRun;
+
+test('terrain: the desert asks for land the code knows, pieces the kit has, and shadows the quality levels can give', () => {
+  assert.equal(typeof LANDSCAPE[SPEC.kind], 'function');
+  assert.equal(DESERT.sunShadow, true);
+  for (const g of DESERT.cover.groups) for (const id of g.ids) assert.ok(MODEL_INFO[id], `${id} is in the kit`);
+  assert.deepEqual([QUALITY_PROFILES.LOW.shadowMap, QUALITY_PROFILES.MEDIUM.shadowMap, QUALITY_PROFILES.HIGH.shadowMap, PHONE_LOW.shadowMap], [0, 2048, 4096, 0]);
+  for (const id of Object.keys(THEME_DEFS)) if (THEME_DEFS[id].cover) assert.ok(THEME_DEFS[id].terrain, `${id}: plants and rocks need land to stand on`);
+});
+
+test('terrain: the landscape is finite, repeatable and of a sane height everywhere', () => {
+  let lo = Infinity, hi = -Infinity;
+  for (let k = 0; k < 4000; k++) {
+    const x = ((k * 7919) % 12000) - 6000, z = ((k * 104729) % 12000) - 6000, d = (k % 7) * 40;
+    const h = LANDSCAPE.desert(x, z, d, 1234);
+    assert.ok(Number.isFinite(h));
+    assert.equal(LANDSCAPE.desert(x, z, d, 1234), h);
+    lo = Math.min(lo, h); hi = Math.max(hi, h);
+  }
+  assert.ok(lo > -110 && hi < 170 && hi - lo > 60, `canyons and mesas: ${lo.toFixed(0)} to ${hi.toFixed(0)} m`);
+});
+
+for (const rec of TRACKS) {
+  test(`terrain: ${rec.id}${rec.v === 1 ? ' (old layout)' : ''}: the land stays under the road and leaves a level verge`, () => {
+    const tr = trackOf(rec), plan = terrainOf(tr, SPEC), f = createTrackFrame();
+    let worst = Infinity, verge = Infinity, carried = 0, levels = 0;
+    for (let i = 0; i < FRAME_COUNT * 2; i++) {
+      tr.getFrameAt((i + 0.25) / (FRAME_COUNT * 2), f);                   // between the samples the plan was fitted to
+      const P = f.position, B = f.binormal, lift = f.profileType === 'split' ? Math.max(0, f.splitLift) : 0;
+      const centre = P.y - lift - plan.heightAt(P.x, P.z);
+      worst = Math.min(worst, centre);
+      if (!level(f) || f.profileType === 'split') continue;
+      levels++;
+      if (centre < TERRAIN.footDrop + 0.2) carried++;
+      const bh = Math.hypot(B.x, B.z), ax = B.x / bh, az = B.z / bh;
+      for (const s of [-1, 1]) {
+        for (const u of [0.45, 0.9]) worst = Math.min(worst, P.y + s * u * 0.5 * f.width * B.y - plan.heightAt(P.x + s * u * 0.5 * f.width * B.x, P.z + s * u * 0.5 * f.width * B.z));
+        const e = 0.5 * f.width + 0.8 * TERRAIN.vergeFlat, lip = P.y + s * 0.5 * f.width * B.y / bh;
+        verge = Math.min(verge, lip - plan.heightAt(P.x + s * e * ax, P.z + s * e * az));
+      }
+    }
+    assert.ok(worst >= TERRAIN.footDrop - 0.2, `the land is at least half a metre under the deck everywhere (closest ${worst.toFixed(2)} m)`);
+    assert.ok(verge >= TERRAIN.vergeDrop - 0.12, `the verge beside the lip is level and just under it (closest ${verge.toFixed(2)} m)`);
+    assert.ok(carried / levels >= 0.25, `the land carries a good part of the lap (${(100 * carried / levels).toFixed(0)}% of the level road)`);
+    const tiles = plan.tiles(), keys = new Set(tiles.map((t) => t.x0 + ',' + t.z0));
+    assert.equal(keys.size, tiles.length, 'no tile twice');
+    for (const fr of tr.frames) {
+      const t = tiles.find((q) => fr.position.x >= q.x0 && fr.position.x < q.x0 + TERRAIN.tile && fr.position.z >= q.z0 && fr.position.z < q.z0 + TERRAIN.tile);
+      assert.ok(t && t.lod === 0, 'the road runs over the finest tiles');
+    }
+  });
+}
+
+test('terrain: a car that falls from a jump or an open bridge never meets the land before it is wrecked', () => {
+  const tr = trackOf(getRecipe('solar_ruins-pro-07')), plan = terrainOf(tr, SPEC), F = tr.frames, per = tr.length / FRAME_COUNT;
+  const falls = F.map((f) => f.isGap || !f.hasRails);
+  assert.ok(F.some((f) => f.isGap) && F.some((f) => !f.isGap && !f.hasRails), 'the circuit has a jump and an open bridge');
+  let worst = Infinity, checked = 0;
+  for (let i = 0; i < FRAME_COUNT; i++) {
+    let zone = falls[i];
+    for (let q = 1; q * per <= 28 && !zone; q++) zone = falls[(i - q + FRAME_COUNT) % FRAME_COUNT];      // carried on along the road while it falls
+    if (!zone || !level(F[i])) continue;
+    const f = F[i], B = f.binormal, bh = Math.hypot(B.x, B.z), half = 0.5 * f.width;
+    for (const u of [-36.5, -25, -15, -half, 0, half, 15, 25, 36.5]) {
+      const on = Math.max(-half, Math.min(half, u)), deck = f.position.y + on * B.y / bh;
+      worst = Math.min(worst, deck - plan.heightAt(f.position.x + u * B.x / bh, f.position.z + u * B.z / bh));
+      checked++;
+    }
+  }
+  assert.ok(checked > 200);
+  assert.ok(worst >= TUNING.car.FALL_DEPTH, `the land is deeper than the fall within 36.5 m of the centre line (closest ${worst.toFixed(2)} m, fall ${TUNING.car.FALL_DEPTH} m)`);
+});
+
+test('terrain: the plan is pure and cached; a jet race gets a verge as wide as its corridor', () => {
+  const rec = TRACKS[0], a = trackOf(rec), b = buildTrack(rec), pa = terrainOf(a, SPEC), pb = terrainOf(b, SPEC);
+  assert.equal(terrainOf(a, SPEC), pa, 'one plan per track, spec and verge');
+  assert.notEqual(pa, pb);
+  const bo = pa.bounds;
+  for (let k = 0; k < 600; k++) {
+    const x = bo.x0 - 300 + ((k * 7919) % 1000) / 1000 * (bo.x1 - bo.x0 + 600), z = bo.z0 - 300 + ((k * 104729) % 1000) / 1000 * (bo.z1 - bo.z0 + 600);
+    const h = pa.heightAt(x, z);
+    assert.ok(Number.isFinite(h));
+    assert.equal(pb.heightAt(x, z), h, 'the same recipe gives the same land');
+  }
+  const jet = terrainOf(a, SPEC, TERRAIN.vergeJet), f = createTrackFrame();
+  assert.notEqual(jet, pa);
+  assert.equal(jet.verge, TERRAIN.vergeJet);
+  let worst = Infinity;
+  for (let i = 0; i < FRAME_COUNT; i++) {
+    a.getFrameAt((i + 0.5) / FRAME_COUNT, f);
+    if (!level(f)) continue;
+    const B = f.binormal, bh = Math.hypot(B.x, B.z);
+    for (const s of [-1, 1]) for (const out of [4, 10, 17]) {
+      const e = 0.5 * f.width + out;
+      worst = Math.min(worst, f.position.y + s * 0.5 * f.width * B.y / bh - jet.heightAt(f.position.x + s * e * B.x / bh, f.position.z + s * e * B.z / bh));
+    }
+  }
+  assert.ok(worst >= TERRAIN.vergeDrop - 0.12, `nothing rises within 17 m of the road's edge in a jet race (closest ${worst.toFixed(2)} m)`);
+});
+
+test('ground cover: plants and rocks stand on the land, off the road, and thin out by rank', () => {
+  const tr = trackOf(TRACKS[0]), plan = terrainOf(tr, SPEC), spec = DESERT.cover;
+  const full = planCover(plan, spec, 1), key = (p) => `${p.id},${p.x},${p.y},${p.z},${p.scale},${p.yaw}`;
+  assert.equal(JSON.stringify(planCover(plan, spec, 1)), JSON.stringify(full), 'two calls give identical output');
+  for (const d of [0.35, 0.7]) assert.equal(planCover(plan, spec, d).map(key).join('|'), full.filter((p) => p.rank < d).map(key).join('|'), `density ${d} = density 1 filtered by rank`);
+  assert.ok(full.length >= 2500 && full.length <= 12000, `a few thousand pieces a lap (${full.length})`);
+  let tris = 0;
+  for (const p of full) {
+    const g = spec.groups[p.group];
+    assert.ok(g.ids.includes(p.id));
+    assert.ok(plan.roadDist(p.x, p.z) >= plan.verge + COVER.clear, 'clear of the road and its level verge');
+    assert.ok(plan.roadDist(p.x, p.z) <= g.reach);
+    assert.equal(p.y, plan.heightAt(p.x, p.z), 'it stands on the land');
+    assert.ok(p.scale >= g.sMin && p.scale <= g.sMax && p.rank >= 0 && p.rank < 1);
+    tris += MODEL_INFO[p.id].tris;
+  }
+  assert.ok(tris <= 3.0e6, `triangles of a whole lap's cover (${tris})`);
+  const jet = planCover(terrainOf(tr, SPEC, TERRAIN.vergeJet), spec, 1);
+  for (const p of jet) assert.ok(terrainOf(tr, SPEC, TERRAIN.vergeJet).roadDist(p.x, p.z) >= TERRAIN.vergeJet + COVER.clear, 'nothing stands in the flight corridor');
+  const ids = coverModels(spec);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(coverModels(undefined), []);
+  const grass = spec.groups.find((g) => g.ids.includes('grass_c')), trees = spec.groups.find((g) => g.ids.includes('tree_juniper_a'));
+  assert.ok(coverRange('tree_juniper_a', trees) > 3 * coverRange('grass_c', grass), 'a tree is drawn from much farther than a tuft of grass');
+});
+
+for (const rec of TRACKS.slice(0, 2)) {
+  test(`piers on land: ${rec.id}: every pier stands on the ground under it, and none comes down through the road below a crossing`, () => {
+    const tr = trackOf(rec), plan = terrainOf(tr, SPEC), piers = planPiers(tr, buildRings(tr), plan.heightAt);
+    assert.ok(piers.length >= 4, `the bridged stretches stand on piers (${piers.length})`);
+    for (const q of piers) {
+      assert.ok(q.height >= FURNITURE.minHeightLand);
+      assert.ok(q.ground <= plan.heightAt(q.p[0], q.p[2]) + 1e-9, 'the footing is on the lowest ground under it');
+      assert.ok(Math.abs(q.p[1] - q.ground - q.height) < 1e-9);
+    }
+    assert.ok(tr.crossings.length >= 1);
+    const f = createTrackFrame();
+    for (const x of tr.crossings) {
+      const tLow = x.over === 1 ? x.tB : x.tA, tHigh = x.over === 1 ? x.tA : x.tB;
+      tr.getFrameAt(tHigh, f); const top = f.position.y;
+      for (let s = -40; s <= 40; s += 4) {
+        tr.getFrameAt((((tLow + s / tr.length) % 1) + 1) % 1, f);
+        assert.ok(top - f.position.y >= 20 || Math.abs(s) > 20, 'the two roads are well apart in height where they cross');
+        for (const q of piers) if (q.p[1] > f.position.y + 8) assert.ok(Math.hypot(q.p[0] - f.position.x, q.p[2] - f.position.z) >= 0.5 * f.width + 1, 'no pier of the upper road stands on the lower one');
+      }
+    }
+  });
+}
+
+test('sun shadows: lit, opaque meshes cast and receive; emitters, glass and the camera\'s own parts do not', () => {
+  const lit = new MeshStandardMaterial(), glass = new MeshStandardMaterial({ transparent: true }), glow = new MeshStandardMaterial(), flat = new MeshBasicMaterial();
+  glow.userData.glow = true;
+  const geo = new BufferGeometry(), mesh = (m, name = '') => { const o = new Mesh(geo, m); o.name = name; return o; };
+  assert.deepEqual([lit, glass, glow, flat, [lit, lit], [lit, glass]].map((m) => shadowable(mesh(m))), [true, false, false, false, true, false]);
+  assert.equal(shadowable(new Group()), false);
+
+  const renderer = { shadowMap: { enabled: false } }, sun = new DirectionalLight(0xffffff, 1), scene = new Scene();
+  const shadow = createSunShadow({ renderer, sun, scene });
+  const group = new Group(), a = mesh(lit), thin = mesh(lit), b = mesh(glass), land = mesh(lit, 'terrain0');
+  thin.userData.thin = true; land.castShadow = true; land.receiveShadow = true;
+  group.add(a, thin, b, land); scene.add(group);
+  shadow.mark(group);
+  assert.deepEqual([a.castShadow, a.receiveShadow], [false, false], 'no shadows until a look asks for them');
+  const dir = DESERT.sunDir;
+  shadow.set({ dir, size: 2048 });
+  assert.ok(shadow.enabled && renderer.shadowMap.enabled && sun.castShadow);
+  assert.equal(sun.shadow.mapSize.x, 2048);
+  shadow.mark(group);
+  assert.deepEqual([a.castShadow, a.receiveShadow, thin.castShadow, thin.receiveShadow, b.castShadow, b.receiveShadow], [true, true, false, true, false, false]);
+  assert.deepEqual([land.castShadow, land.receiveShadow], [true, true], 'the land keeps its own flags');
+  shadow.receive(group);
+  assert.deepEqual([a.castShadow, a.receiveShadow], [false, true], 'receive(): takes the shade, casts none');
+
+  // the shadowed square follows the camera a whole texel at a time, and the light sits up-sun of it
+  const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 1000), texel = 2 * SUN_SHADOW.half / 2048;
+  const right = new Vector3().crossVectors(new Vector3(0, 1, 0), dir).normalize(), up = new Vector3().crossVectors(dir.clone().normalize(), right);
+  for (const [x, y, z] of [[0, 5, 0], [123.4, 40, -987.6], [-2000.123, -30, 55.5]]) {
+    camera.position.set(x, y, z); camera.lookAt(x + 3, y - 1, z + 7); camera.updateMatrixWorld();
+    shadow.update(camera);
+    for (const axis of [right, up]) { const q = sun.target.position.dot(axis) / texel; assert.ok(Math.abs(q - Math.round(q)) < 1e-3, 'snapped to the texel grid'); }
+    assert.ok(sun.target.position.distanceTo(camera.position) < SUN_SHADOW.ahead + 60, 'the square lies ahead of the camera');
+    assert.ok(sun.position.clone().sub(sun.target.position).normalize().distanceTo(dir.clone().normalize()) < 1e-6);
+  }
+  shadow.set({ dir: null, size: 2048 });
+  assert.ok(!shadow.enabled && !renderer.shadowMap.enabled && !sun.castShadow, 'a look without a sun turns them off');
+  shadow.mark(group);
+  assert.deepEqual([a.castShadow, a.receiveShadow], [false, false]);
+  shadow.dispose();
+});

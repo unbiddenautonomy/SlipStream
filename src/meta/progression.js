@@ -15,8 +15,8 @@ import { LIVERY_IDS, GLOW_IDS, STARTER } from '../garage/loadouts.js';
 // ------------------------------------------------------------------------------------------------ medals
 export const MEDAL_IDS = Object.freeze(['bronze', 'silver', 'gold', 'ace']);
 export const MEDAL = Object.freeze({
-  // of the Ace time, in MEDAL_IDS order. Set against laps in full races (hardening pass): Gold is the pace of the
-  // default pack (its median rival is inside Gold on 85 % of the circuits), Silver that of an easy pack, Bronze a lap with mistakes
+  // of the Ace time, in MEDAL_IDS order: Gold is the lap of a good driver, Silver of an average one, Bronze a lap with
+  // mistakes. (Set when the default pack lapped inside Gold; since the rivals pass a Pro pack laps around Silver and Bronze.)
   FACTORS: Object.freeze([1.16, 1.09, 1.04, 1]),
   // reference speed of each speed class (index = TrackFrame.speedClass, 1 tightest ... 4 straight), m/s
   V: Object.freeze({ car: Object.freeze([0, 98, 98, 104, 104]), jet: Object.freeze([0, 82, 98, 123, 138]) }),
@@ -25,6 +25,13 @@ export const MEDAL = Object.freeze({
   // track and vehicle pairs; with these scales the Ace time is on average 0.8 % (car) and 0.5 % (jet) above that lap,
   // and never more than 4.5 % under it
   ACE_K: Object.freeze({ car: 0.970, jet: 0.998 }),
+  // circuits of version 2 have three times the corners, so their Ace time comes from a speed profile along the lap: V the
+  // top speed (m/s), A the grip in a corner, GAIN and BRAKE the pick-up and the braking (m/s²), K the fit's scale. Fitted
+  // to the same laps on the 120 circuits: 0.96 to 1.08 (car) and 0.97 to 1.02 (jet) of them, 1.00 on average
+  PROFILE: Object.freeze({
+    car: Object.freeze({ V: 104, A: 45, GAIN: 20, BRAKE: 45, K: 1.0739 }),
+    jet: Object.freeze({ V: 120, A: 35, GAIN: 12, BRAKE: 45, K: 0.993 }),
+  }),
 });
 
 /** What the medal formula reads of a track: lengths by speed class (m) and the lateral curvature integral (rad). */
@@ -36,9 +43,22 @@ export function trackFeatures(track) {
 }
 const round3 = (t) => Math.round(t * 1000) / 1000;
 
+/** Seconds of a lap at the speed the corners allow, braking ahead of them and picking up after them (p = MEDAL.PROFILE entry). */
+export function profileTime(track, p) {
+  const f = track.frames, N = f.length, ds = track.length / N, v = new Float64Array(N);
+  for (let i = 0; i < N; i++) v[i] = Math.min(p.V, Math.sqrt(p.A / Math.max(1e-6, Math.abs(f[i].curveLat))));
+  // twice around, so the start line sees the corner behind and ahead of it
+  for (let i = 2 * N - 1; i >= 0; i--) { const j = i % N, n = v[(j + 1) % N]; v[j] = Math.min(v[j], Math.sqrt(n * n + 2 * p.BRAKE * ds)); }
+  for (let i = 0; i < 2 * N; i++) { const j = (i + 1) % N, n = v[i % N]; v[j] = Math.min(v[j], Math.sqrt(n * n + 2 * p.GAIN * ds)); }
+  let t = 0; for (let i = 0; i < N; i++) t += ds / v[i];
+  return t;
+}
+
 /** The Ace lap time of a track for a vehicle class, seconds, to the millisecond. */
-export function aceTime(track, vehicleType = 'car', feat = trackFeatures(track)) {
+export function aceTime(track, vehicleType = 'car', feat = null) {
   const veh = vehicleType === 'jet' ? 'jet' : 'car', V = MEDAL.V[veh];
+  if (track.grammarVersion === 2 && !feat) return round3(MEDAL.PROFILE[veh].K * profileTime(track, MEDAL.PROFILE[veh]));
+  if (!feat) feat = trackFeatures(track);
   let t = MEDAL.B[veh] * feat.K;
   for (let c = 1; c <= 4; c++) t += feat.Lc[c] / V[c];
   return round3(MEDAL.ACE_K[veh] * t);

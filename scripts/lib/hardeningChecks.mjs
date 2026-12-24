@@ -14,6 +14,8 @@ import { CLEAR_BEFORE, TIMED_KINDS, TIMED_BANK_SIN, rowRule, prepRows } from '..
 import { createRace } from '../../src/engine/race.js';
 import { mulberry32 } from '../../src/engine/prng.js';
 import { buildJetCatalog, buildCourse } from '../../src/tracks/jetCourses.js';
+import { buildTrack } from '../../src/engine/trackGrammar.js';
+import { recipeV1 } from './synthTracks.mjs';             // the rail test needs 330 m of straight road, which version 2 seldom has
 import { runTimeTrial } from './raceHarness.mjs';
 
 const DT = 1 / 120;
@@ -200,23 +202,28 @@ export function railLap(track) {
 }
 
 /** Drive off the open bridge to each side: the largest sideways move of one step while the car falls, and the wrecks. */
-export function bridgeFall(track) {
-  let worst = 0, wrecks = 0, falls = 0;
+export function bridgeFall(track, within = Infinity) {
+  // `within`: steer off only in the last metres of the open stretch, so that the fall reaches the road behind it.
+  // `under`: metres of whole road the falling car passed more than a metre below
+  let worst = 0, wrecks = 0, falls = 0, under = 0;
+  const N = track.frames.length, ds = track.length / N;
+  const openAhead = (t) => { const i = Math.floor(t * N); let k = 0; while (k < N && !track.frames[(i + k) % N].hasRails) k++; return k * ds; };
   for (const side of [-1, 1]) {
     let px = 0, was = false, done = false;
     drive(track, (i, me) => {
       const fr = track.getFrameAt(me.t);
       i.throttle = 1; centre(i, me);
-      if (!done && fr.chunkId === 'narrow_abyss_bridge' && !fr.hasRails) i.steer = side;
+      if (!done && fr.chunkId === 'narrow_abyss_bridge' && !fr.hasRails && openAhead(me.t) <= within) i.steer = side;
     }, { laps: 1, maxTime: 200, onStep: (me, race, ev) => {
       const falling = me.isAirborne && me.respawnTimer === 0 && track.getFrameAt(me.t).chunkId === 'narrow_abyss_bridge';
       if (falling && was) worst = Math.max(worst, Math.abs(me.x - px));
       for (const e of ev) if (e.type === 'wreck') { wrecks++; if (e.detail === 'abyss') { falls++; done = true; } }
+      if (race.aux[0].falling && me.y < -1) { const f = track.getFrameAt(me.t); if (f.hasRails && !f.isGap) under += me.speed / 120; }
       was = falling; px = me.x;
       return !(done && me.respawnTimer === 0 && !me.isAirborne);
     } });
   }
-  return { worst, wrecks, falls };
+  return { worst, wrecks, falls, under };
 }
 
 export function feelCheck({ tracks, limits: R, metric, flags = {} }) {
@@ -232,7 +239,7 @@ export function feelCheck({ tracks, limits: R, metric, flags = {} }) {
   buildJetCatalog().forEach((recipe, k) => { if (k % R.courseEvery !== 0) return; const q = fuzzRun(buildCourse(recipe), 4, { jet: true }); sum(jet, q); jetRuns++; if (q.finished) jetDone++; });
   const bad = (o) => o.nonFinite + o.back + o.jumpX + o.jumpY + o.fast + o.bounds;
   // the rail
-  const first = tracks[0].track, tap = wallTap(first, 0.5), hit = wallTap(first, 1.0);
+  const first = buildTrack(recipeV1(tracks[0].recipe.id)), tap = wallTap(first, 0.5), hit = wallTap(first, 1.0);
   const rail = tracks.filter((_, k) => k % R.railEvery === 0).map(({ track }) => railLap(track)), railLo = Math.min(...rail);
   // the open bridge
   const bridges = tracks.filter(({ track }) => track.chunks.some((c) => c.chunkId === 'narrow_abyss_bridge')).filter((_, k) => k % R.bridgeEvery === 0);

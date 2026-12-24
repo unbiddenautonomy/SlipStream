@@ -31,6 +31,15 @@ export const O = Object.freeze({
   ],
 });
 export const MIN_SPACING = O.TOP_SPEED_REF * O.REACTION_TIME;
+/** Circuits of GRAMMAR_VERSION 2 have a corner every few hundred metres: rows go closer together, and keep away from turn-ins. */
+export const O2 = Object.freeze({
+  TIER_SPACING: [190, 165, 145, 137], TIER_MAX_ROWS: [10, 16, 21, 26],
+  CLEAR_AFTER: 90,               // metres after a CLEAR_AFTER chunk (130 m in version 1)
+  MAX_K: 1 / 130,                // a row may stand in a corner this wide
+  TURN_K: 1 / 115, TURN_IN: 40, TURN_OUT: 20,   // metres kept free before and after anything tighter
+  PAD_CLEAR: 15,                 // metres beside a pad (40 m in version 1)
+  CROSSING: 60,                  // metres kept free on both sides of a point where the lap crosses itself, on both roads
+});
 
 const frac = (x) => x - Math.floor(x);
 
@@ -93,6 +102,7 @@ export function markZone(clear, ds, sA, sB) {
   for (let i = Math.max(0, Math.floor((sA + O.TIE_EPS) / ds)); i < N && i * ds < sB - O.TIE_EPS; i++) clear[i] = 1;
 }
 
+const NO_DEFS = [];
 /** Per-frame eligibility for general obstacle rows. */
 export function eligibility(track) {
   const N = track.frames.length, L = track.length, ds = L / N;
@@ -102,9 +112,14 @@ export function eligibility(track) {
   // Zone [sA, sB) in metres. Chunk ends and recharge-pad clear zones fall exactly on frame positions, so both tests carry a
   // tolerance: without it the last bit of L decides whether the boundary frame is cleared, and that bit differs between JS engines.
   const mark = (sA, sB) => markZone(clear, ds, sA, sB);
+  const v2 = track.grammarVersion === 2, after = v2 ? O2.CLEAR_AFTER : O.CLEAR_AFTER, maxK = v2 ? O2.MAX_K : O.MAX_K, pad = v2 ? O2.PAD_CLEAR : O.PAD_CLEAR;
   mark(0, O.CLEAR_AFTER); mark(L - O.CLEAR_BEFORE_START, L);
-  for (const c of track.chunks) if (!c.isReturn && CLEAR_AFTER.has(c.chunkId)) mark(c.tEnd * L, c.tEnd * L + O.CLEAR_AFTER);
-  for (const p of track.pads) mark(p.tStart * L - O.PAD_CLEAR, p.tEnd * L + O.PAD_CLEAR);
+  for (const c of track.chunks) if (!c.isReturn && CLEAR_AFTER.has(c.chunkId)) mark(c.tEnd * L, c.tEnd * L + after);
+  if (v2) {
+    for (const x of track.crossings) for (const t of [x.tA, x.tB]) mark(t * L - O2.CROSSING, t * L + O2.CROSSING);
+    for (let i = 0; i < N; i++) if (Math.abs(track.frames[i].curveLat) > O2.TURN_K) mark(Math.max(0, i * ds - O2.TURN_IN), i * ds + O2.TURN_OUT);
+  }
+  for (const p of track.pads) mark(p.tStart * L - pad, p.tEnd * L + pad);
   // crest guard: a frame is unsafe for CREST_GUARD metres after any crest frame (and on it)
   const guardFrames = Math.ceil(O.CREST_GUARD / ds); let sinceCrest = 1e9;
   for (let pass = 0; pass < 2; pass++) for (let i = 0; i < N; i++) {
@@ -113,14 +128,15 @@ export function eligibility(track) {
     if (pass === 0) continue; // first pass only primes `sinceCrest` across the wrap
     const c = track.chunks[f.chunkIndex];
     ok[i] = (!c.hazardFree && c.chunkId !== 'gauntlet_weave' && f.profileType === 'open' && !f.isGap && f.hasRails
-      && f.width >= O.MIN_WIDTH && Math.abs(f.curveLat) <= O.MAX_K && !clear[i] && sinceCrest > guardFrames) ? 1 : 0;
+      && f.width >= O.MIN_WIDTH && Math.abs(f.curveLat) <= maxK && !clear[i] && sinceCrest > guardFrames
+      && (!v2 || rowRule(track, i, NO_DEFS) === '')) ? 1 : 0;
   }
   return ok;
 }
 
 /** Plans layer 2. Returns ObstacleDef[] sorted by t with ascending ids. Deterministic in (recipe.seed, geometry). */
 export function planObstacles(track) {
-  const N = track.frames.length, L = track.length, ds = L / N, tier = track.recipe.tier;
+  const N = track.frames.length, L = track.length, ds = L / N, tier = track.recipe.tier, v2 = track.grammarVersion === 2, spacing = (v2 ? O2 : O).TIER_SPACING[tier];
   const rng = mulberry32(hash32(track.recipe.seed, O.STREAM));
   const ok = eligibility(track);
   const rows = []; // { i, defs, authored }
@@ -136,18 +152,21 @@ export function planObstacles(track) {
   }
   // 2. general rows
   const general = [];
-  let s = O.CLEAR_AFTER + U(rng, 0, O.TIER_SPACING[tier]);
+  let s = O.CLEAR_AFTER + U(rng, 0, spacing);
   while (s < L - O.CLEAR_BEFORE_START) {
     let found = -1;
     for (let i = Math.ceil(s / ds); i < N && i * ds - s <= O.SNAP; i++) if (ok[i] && farFromRows(i * ds) && general.every((r) => cyc(r.i * ds, i * ds) >= MIN_SPACING)) { found = i; break; }
     if (found < 0) { s += O.SNAP; continue; }
-    const w = O.TIER_PATTERN_W[tier]; let tot = 0; for (const x of w) tot += x;
+    let w = O.TIER_PATTERN_W[tier], tot = 0;
+    // gates passed by timing do not race on a bank (rowRule): on one, a row takes another pattern
+    if (v2 && Math.abs(track.frames[found].binormal.y) > TIMED_BANK_SIN) w = w.map((x, k) => (TIMED_PATTERNS.includes(O.PATTERN_KEYS[k]) ? 0 : x));
+    for (const x of w) tot += x;
     let x = rng() * tot, pi = w.length - 1; for (let k = 0; k < w.length; k++) { x -= w[k]; if (x <= 0) { pi = k; break; } }
     general.push({ i: found, authored: false, defs: buildPattern(O.PATTERN_KEYS[pi], rng) });
-    s = found * ds + O.TIER_SPACING[tier] * U(rng, O.JITTER[0], O.JITTER[1]);
+    s = found * ds + spacing * U(rng, O.JITTER[0], O.JITTER[1]);
   }
   // 3. cap general rows by even thinning
-  const max = O.TIER_MAX_ROWS[tier];
+  const max = (v2 ? O2 : O).TIER_MAX_ROWS[tier];
   const kept = general.length <= max ? general : Array.from({ length: max }, (_, k) => general[Math.floor(k * general.length / max)]);
   rows.push(...kept);
   rows.sort((a, b) => a.i - b.i);
@@ -209,6 +228,7 @@ export const CLEAR_BEFORE = Object.freeze({
 });
 const CLEAR_MAX = 110;                      // the longest entry of CLEAR_BEFORE: how far ahead the rule looks
 export const TIMED_KINDS = Object.freeze(['crusher', 'pulse_ring']);
+const TIMED_PATTERNS = ['C1', 'C2', 'R1'];
 export const TIMED_BANK_SIN = 0.2588;      // sin 15 degrees, against |binormal.y| (a literal: generator files use exact arithmetic only)
 /** Why a planned row does not race, or '' when it does: 'entry' (CLEAR_BEFORE) or 'bank' (TIMED_BANK_SIN). */
 export function rowRule(track, i, defs, scale = 1) {

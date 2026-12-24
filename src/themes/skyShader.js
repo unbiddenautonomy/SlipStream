@@ -27,9 +27,11 @@ export const SKY_FRAG = /* glsl */`
     vec3 d = normalize(vDir);
     float up = d.y, hz = max(1.0 - abs(up), 0.0);
     vec3 col = mix(uHorizon, up > 0.0 ? uZenith : uNadir, smoothstep(0.0, 0.55, abs(up)));   // below is darker than above: up and down never look alike
-    col += uHorizon * 0.9 * pow(hz, 8.0);                                   // haze band at the horizon, same hue as the fog
     float fd = dot(d, uFeature);
-  #if MODE != 0
+  #if MODE != 2
+    col += uHorizon * 0.9 * pow(hz, 8.0);                                   // haze band at the horizon, same hue as the fog
+  #endif
+  #if MODE != 0 && MODE != 2
     // a cloud floor far below, seen in perspective: the second cue for which way is down (the cyber grid has its own)
     if (up < -0.015) {
       vec2 g = d.xz / -up;
@@ -53,14 +55,15 @@ export const SKY_FRAG = /* glsl */`
     col += vec3(1.0, 0.9, 1.0) * 1.15 * (1.0 - smoothstep(0.0, 0.055, r));
     col += vec3(0.9, 0.85, 1.0) * stars(d, 0.02) * (1.0 - 0.7 * neb) * smoothstep(-0.02, 0.10, up);   // stars only above: none in the floor
   #elif MODE == 2
-    // solar ruins: a huge banded sun low on the horizon, dust haze, sparse stars
-    float r = acos(clamp(fd, -1.0, 1.0));
-    // a low sun through dust: a soft disc, redder toward the horizon (no retro stripes)
-    float disc = (1.0 - smoothstep(0.27, 0.30, r)) * (0.8 + 0.2 * fbm(d * 18.0));
-    col += mix(uAccent2, uAccent, clamp((d.y - uFeature.y + 0.3) / 0.6, 0.0, 1.0)) * disc * 1.0;
-    col += uAccent * 0.30 * (1.0 - smoothstep(0.28, 0.95, r)) * (0.6 + 0.4 * fbm(d * 5.0));
-    col += uAccent2 * 0.22 * pow(hz, 5.0) * fbm(d * vec3(6.0, 22.0, 6.0));
-    col += vec3(1.0, 0.9, 0.8) * stars(d, 0.006) * smoothstep(0.25, 0.6, up);
+    // solar ruins: a clear desert afternoon (the land is real: src/render/terrain.js). Blue overhead, dust low down that
+    // takes the sun's colour on the sun's side, thin cirrus, and a low sun in its own glare. Only the sun may bloom.
+    float r = acos(clamp(fd, -1.0, 1.0)), toward = 0.5 + 0.5 * fd;
+    col = mix(uHorizon, uZenith, pow(clamp(up, 0.0, 1.0), 0.42));
+    col = mix(col, uAccent * 0.6, (1.0 - smoothstep(0.0, 0.34, up)) * toward * toward * toward * 0.5);
+    float ci = fbm(vec3(d.xz / (max(up, 0.0) + 0.25) * vec2(1.3, 4.0), 2.0));
+    col = mix(col, vec3(0.78, 0.72, 0.68), smoothstep(0.52, 0.80, ci) * smoothstep(0.06, 0.35, up) * 0.4);
+    col += vec3(1.0, 0.86, 0.66) * (2.2 * (1.0 - smoothstep(0.036, 0.042, r)) + 0.45 * exp(-r * 9.0));
+    if (up < 0.0) col = mix(uHorizon, uNadir, smoothstep(0.0, 0.3, -up));        // under the horizon: dust, the fog's colour
   #else
     // arctic overdrive: aurora curtains overhead, stars and a pale moon
     float az = atan(d.z, d.x);

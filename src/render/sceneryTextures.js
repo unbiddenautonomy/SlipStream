@@ -21,6 +21,10 @@ export const SURFACE = Object.freeze({
   rock: Object.freeze({ tile: 30 }),
   steel: Object.freeze({ tile: 8 }),
   strata: Object.freeze({ tile: 90 }),
+  sand: Object.freeze({ tile: 14, relief: 2.2 }),      // open ground, seen from above (terrain.js)
+  snow: Object.freeze({ tile: 18, relief: 1.6 }),
+  sandstone: Object.freeze({ tile: 2.4 }),                         // stones you pass at a few metres: grain, thin beds, pits
+  leaves: Object.freeze({ tile: 1.2, relief: 4 }),                 // the leaf mass of a bush: small leaves over dark gaps
 });
 
 /**
@@ -189,7 +193,8 @@ export function steelLayers(size, style) {
   });
 }
 
-/** Canyon sandstone: horizontal strata of red and buff rock, eroded ledges, desert varnish streaks. style = { color, band, seed }. */
+/** Canyon sandstone: horizontal strata of red and buff rock, eroded ledges, desert varnish streaks. style = { color, band, seed, varnish?, joint? }
+ *  (varnish and joint scale the streaks and the dark line under each bed: 1 by default, less on a wall seen whole). */
 export function strataLayers(size, style) {
   const L = makeLayers(size), base = lin(style.color), band = lin(style.band), seed = style.seed | 0;
   return paint(L, (u, v, p) => {
@@ -197,15 +202,76 @@ export function strataLayers(size, style) {
     const layer = Math.floor(y * 14), lt = y * 14 - layer, pick = hash(layer, 0, seed + 7);
     const c = pick < 0.35 ? band : base, k = 0.7 + 0.45 * hash(layer, 1, seed + 9) + 0.25 * (n - 0.5);
     set(p, c, k);
-    const varnish = Math.max(0, fbm(u * 3, v * 0.3, 16, seed + 5, 3) - 0.6) * 1.5;           // dark streaks running down
+    const varnish = Math.max(0, fbm(u * 3, v * 0.3, 16, seed + 5, 3) - 0.6) * 1.5 * (style.varnish ?? 1);   // dark streaks running down
     p.r *= 1 - varnish; p.g *= 1 - varnish * 1.1; p.b *= 1 - varnish * 1.1;
     p.rough = 0.9; p.metal = 0;
     p.h = 0.5 + 0.25 * Math.sin(lt * Math.PI) * (0.5 + pick) + 0.1 * (n - 0.5) + 0.04 * fine;   // ledges stand out
-    if (lt < 0.05) { p.r *= 0.7; p.g *= 0.7; p.b *= 0.7; p.h -= 0.2; }
+    if (lt < 0.05) { const j = 1 - 0.3 * (style.joint ?? 1); p.r *= j; p.g *= j; p.b *= j; p.h -= 0.2; }
   });
 }
 
-export const SURFACE_LAYERS = Object.freeze({ facade: facadeLayers, curtain: curtainLayers, slit: slitLayers, roof: roofLayers, concrete: concreteLayers, stone: stoneLayers, ice: iceLayers, rock: rockLayers, steel: steelLayers, strata: strataLayers });
+/** Desert hardpan seen from above: packed sand in wind-laid drifts, gravel and scattered stones. style = { color, dark, seed }. */
+export function sandLayers(size, style) {
+  const L = makeLayers(size), base = lin(style.color), dark = lin(style.dark), seed = style.seed | 0;
+  return paint(L, (u, v, p) => {
+    const n = fbm(u, v, 4, seed, 5), drift = fbm(u, v, 9, seed + 2, 3), fine = valueNoise(u, v, 160, seed + 3), grit = valueNoise(u, v, 144, seed + 4);
+    const ripple = 0.5 + 0.5 * Math.sin((u * 22 + v * 9 + 2.5 * drift) * Math.PI * 2);       // wind ripples on the drifts
+    const loose = Math.min(1, Math.max(0, (drift - 0.45) * 5));                              // loose sand over hardpan
+    const k = 0.82 + 0.3 * (n - 0.5) + 0.1 * (fine - 0.5);
+    p.r = (dark[0] + (base[0] - dark[0]) * (0.35 + 0.65 * loose)) * k; p.g = (dark[1] + (base[1] - dark[1]) * (0.35 + 0.65 * loose)) * k; p.b = (dark[2] + (base[2] - dark[2]) * (0.35 + 0.65 * loose)) * k;
+    p.rough = 0.95; p.metal = 0; p.h = 0.45 + 0.12 * (n - 0.5) + 0.05 * loose * ripple + 0.04 * fine;
+    const stone = grit > 0.86 && fine > 0.5;                                                 // gravel and small stones
+    if (stone) { const s = 0.7 + 0.4 * hash(Math.floor(u * 96), Math.floor(v * 96), seed + 8); p.r = dark[0] * s * 1.2; p.g = dark[1] * s * 1.15; p.b = dark[2] * s * 1.2; p.h += 0.1 * (grit - 0.86) * 7; }
+  });
+}
+
+/** Wind-packed snow seen from above: sastrugi ridges, drifts, a blue cast in the hollows. style = { color, shade, seed }. */
+export function snowLayers(size, style) {
+  const L = makeLayers(size), base = lin(style.color), shade = lin(style.shade), seed = style.seed | 0;
+  return paint(L, (u, v, p) => {
+    const n = fbm(u, v, 4, seed, 5), fine = valueNoise(u, v, 128, seed + 3), ridge = 1 - Math.abs(fbm(u * 1.0, v * 2.5, 6, seed + 2, 3) - 0.5) * 2;
+    const k = Math.min(1, Math.max(0, 0.35 + 0.9 * (n - 0.35) + 0.4 * (ridge - 0.6)));
+    p.r = shade[0] + (base[0] - shade[0]) * k; p.g = shade[1] + (base[1] - shade[1]) * k; p.b = shade[2] + (base[2] - shade[2]) * k;
+    p.rough = 0.55 + 0.3 * fine; p.metal = 0; p.h = 0.4 + 0.25 * (n - 0.5) + 0.2 * Math.max(0, ridge - 0.7) + 0.03 * fine;
+  });
+}
+
+/**
+ * Weathered sandstone close up: sand grain, thin beds along u (a side wall's v is its height), pits and hairline cracks.
+ * Near white by default, because a modelled piece multiplies its own colour in. style = { color, stain, seed }.
+ */
+export function sandstoneLayers(size, style) {
+  const L = makeLayers(size), base = lin(style.color), stain = lin(style.stain), seed = style.seed | 0;
+  return paint(L, (u, v, p) => {
+    const n = fbm(u, v, 4, seed, 5), grain = valueNoise(u, v, 128, seed + 3), warp = 0.05 * (fbm(u, v, 3, seed + 7, 3) - 0.5), y = (v + warp) * 22, bed = hash(((Math.floor(y) % 22) + 22) % 22, 0, seed + 11), t = y - Math.floor(y);
+    const pit = Math.max(0, valueNoise(u, v, 26, seed + 13) - 0.74) * 3.2 * (0.4 + bed), crack = Math.abs(fbm(u, v, 3, seed + 17, 4) - 0.5) < 0.004 ? 1 : 0, joint = Math.max(0, 1 - Math.min(t, 1 - t) * 9) * (bed > 0.45 ? 1 : 0.25);
+    const k = (0.74 + 0.36 * n + 0.2 * (grain - 0.5) + 0.16 * (bed - 0.5)) * (1 - 0.45 * pit) * (1 - 0.3 * crack) * (1 - 0.16 * joint), d = Math.max(0, n - 0.52) * 1.6;
+    p.r = (base[0] + (stain[0] - base[0]) * d) * k; p.g = (base[1] + (stain[1] - base[1]) * d) * k; p.b = (base[2] + (stain[2] - base[2]) * d) * k;
+    p.rough = 0.9; p.metal = 0; p.h = 0.5 + 0.3 * (n - 0.5) + 0.1 * (bed - 0.5) + 0.07 * (grain - 0.5) - 0.3 * pit - 0.16 * crack - 0.14 * joint;
+  });
+}
+
+/**
+ * A bush's leaf mass: five layers of small leaves turned every way, the lower ones in the shade of the upper ones, and dark
+ * gaps between them. Grey, because a modelled plant multiplies its own colour in. style = { color, gap, cells, seed }.
+ */
+export function leavesLayers(size, style) {
+  const L = makeLayers(size), base = lin(style.color), gap = lin(style.gap), seed = style.seed | 0, C = style.cells | 0;
+  return paint(L, (u, v, p) => {
+    let k = 0, h = 0.05, vein = 0;
+    for (let q = 4; q >= 0 && k === 0; q--) {                                       // from the top layer down, the first leaf hit
+      const x = u * C + q * 0.37, y = v * C + q * 0.61, ix = Math.floor(x), iy = Math.floor(y);
+      for (let j = -1; j <= 1 && k === 0; j++) for (let i = -1; i <= 1; i++) {
+        const cx = (((ix + i) % C) + C) % C, cy = (((iy + j) % C) + C) % C, a = hash(cx, cy, seed + q * 31) * Math.PI, dx = x - (ix + i + hash(cx, cy, seed + q * 31 + 5)), dy = y - (iy + j + hash(cx, cy, seed + q * 31 + 9));
+        const along = (dx * Math.cos(a) + dy * Math.sin(a)) / 0.62, across = (-dx * Math.sin(a) + dy * Math.cos(a)) / 0.2, e = along * along + Math.abs(across) * (0.65 + 0.35 * Math.abs(across));
+        if (e < 1) { k = (0.34 + 0.13 * q) * (0.72 + 0.5 * hash(cx, cy, seed + q * 31 + 13)) * (0.8 + 0.25 * along); h = 0.12 + 0.17 * q + 0.14 * (1 - e); vein = Math.abs(across) < 0.12 ? 1 : 0; break; }
+      }
+    }
+    const c = k === 0 ? gap : base, m = k === 0 ? 1 : k * (1 + 0.18 * vein); set(p, c, m); p.rough = 0.78; p.metal = 0; p.h = h;
+  });
+}
+
+export const SURFACE_LAYERS = Object.freeze({ facade: facadeLayers, curtain: curtainLayers, slit: slitLayers, roof: roofLayers, concrete: concreteLayers, stone: stoneLayers, ice: iceLayers, rock: rockLayers, steel: steelLayers, strata: strataLayers, sand: sandLayers, snow: snowLayers, sandstone: sandstoneLayers, leaves: leavesLayers });
 
 const cache = new Map();
 /**

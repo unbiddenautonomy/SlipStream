@@ -1,14 +1,14 @@
 // src/render/quality.js — render quality levels (Stage 2 prompt section 6.1). Pure: Node tests every function.
 //
 // A level caps the pixel ratio and the pixel count (the pixel budget is why a 4K monitor does not draw 8 million pixels
-// four times over), picks the MSAA samples of the composer's target, the scenery density, the speed-line count and the
-// texture anisotropy. The level names are QUALITY_LEVELS of src/contracts.js.
+// four times over), picks the MSAA samples of the composer's target, the scenery density, the speed-line count, the
+// texture anisotropy and the size of the sun's shadow map (0: no cast shadows; sunShadow.js). The level names are QUALITY_LEVELS of src/contracts.js.
 import { QUALITY_LEVELS } from '../contracts.js';
 
 export const QUALITY_PROFILES = Object.freeze({
-  LOW: Object.freeze({ id: 'LOW', pixelRatioCap: 1.0, pixelBudget: 2.1e6, msaaSamples: 0, density: 0.35, speedStreaks: 150, anisotropy: 2 }),
-  MEDIUM: Object.freeze({ id: 'MEDIUM', pixelRatioCap: 1.5, pixelBudget: 4.7e6, msaaSamples: 2, density: 0.70, speedStreaks: 400, anisotropy: 8 }),
-  HIGH: Object.freeze({ id: 'HIGH', pixelRatioCap: 2.0, pixelBudget: 8.3e6, msaaSamples: 4, density: 1.00, speedStreaks: 800, anisotropy: 16 }),
+  LOW: Object.freeze({ id: 'LOW', pixelRatioCap: 1.0, pixelBudget: 2.1e6, msaaSamples: 0, density: 0.35, speedStreaks: 150, anisotropy: 2, shadowMap: 0 }),
+  MEDIUM: Object.freeze({ id: 'MEDIUM', pixelRatioCap: 1.5, pixelBudget: 4.7e6, msaaSamples: 2, density: 0.70, speedStreaks: 400, anisotropy: 8, shadowMap: 2048 }),
+  HIGH: Object.freeze({ id: 'HIGH', pixelRatioCap: 2.0, pixelBudget: 8.3e6, msaaSamples: 4, density: 1.00, speedStreaks: 800, anisotropy: 16, shadowMap: 4096 }),
 });
 
 /** Above this many drawn pixels a level uses at most 2 MSAA samples. */

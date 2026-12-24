@@ -1,16 +1,16 @@
 // Turn boards and fork boards (Stage 2 prompt 6.8 and 8.2): the board counts of the tour table, where they stand, which side.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCatalog, CATALOG_MASTER_SEED } from '../../src/tracks/catalog.js';
+import { catalogV1 } from '../lib/synthTracks.mjs';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { planSigns } from '../../src/render/trackSigns.js';
 
 const TOUR = {
-  'cyber_grid-pro-04': { turn: 10, sharp: 7, fork: 0, vertical: 0 },
+  'cyber_grid-pro-04': { turn: 6, sharp: 4, fork: 0, vertical: 0 },
   'arctic_overdrive-hyper-01': { turn: 7, sharp: 0, fork: 4, vertical: 2 },
-  'cyber_grid-pro-03': { turn: 15, sharp: 0, fork: 0, vertical: 0 },
+  'cyber_grid-pro-03': { turn: 11, sharp: 0, fork: 0, vertical: 0 },
 };
-const cat = buildCatalog(CATALOG_MASTER_SEED, {});
+const cat = catalogV1();
 
 for (const [id, want] of Object.entries(TOUR)) {
   test(`trackSigns: ${id}`, () => {

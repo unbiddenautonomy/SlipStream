@@ -8,7 +8,7 @@
 //                                                be chosen at any time, so all of them are fetched)
 // planRails(rings, step) -> [{ p, x, y, z, len }]     pure: one 4 m rail segment per entry, on both outer edges of open,
 //                                                railed, solid road (no halfpipe, tunnel, gap or railless stretch)
-// planPiers(track, rings, groundY, step) -> [{ p, across, top, height, width }]   pure: a pier every `step` metres of
+// planPiers(track, rings, groundY, step) -> [{ p, across, height, ground, width }]   pure: a pier every `step` metres of
 //                                                open, level-enough road, unless another stretch of road passes through
 //                                                its column
 // createRoadFurniture({ track, rings, def, groundY }) -> { group, stats, dispose() }
@@ -30,6 +30,7 @@ export const FURNITURE = Object.freeze({
   pierStep: 64,         // metres of road between piers
   minUp: 0.8,           // a pier only under road whose normal is this close to vertical
   minHeight: 10,        // metres from the deck's keel to the ground
+  minHeightLand: 5.5,   // the same on land (terrain.js): room for the cap and the footing
   pierClear: 12,        // metres kept between a pier column and any other stretch of road
   farArc: 60,           // metres of road either side of a pier that are its own deck, not "another stretch"
 });
@@ -97,13 +98,16 @@ export function planRails(rings, step = FURNITURE.railStep) {
   }
 }
 
+const FOOT_CORNERS = Object.freeze([[3.6, 2.4], [3.6, -2.4], [-3.6, 2.4], [-3.6, -2.4]]);   // the footing's corners: across, along
+
 /**
  * Piers under the deck: one every `step` metres along open, solid, unsplit road whose normal is within reach of
- * vertical, standing on the ground at groundY. top is the keel's lowest point (the cap's origin), across the horizontal
- * direction across the road, height from top to the ground, width the road's width there.
+ * vertical, standing on the ground at groundY (a height, or the land's height function). top is the keel's lowest point (the cap's origin), across the horizontal
+ * direction across the road, height from top to the ground (at `ground`), width the road's width there.
  */
 export function planPiers(track, rings, groundY, step = FURNITURE.pierStep) {
   if (groundY === null || groundY === undefined) return [];
+  const land = typeof groundY === 'function' ? groundY : null;       // the theme's land (terrain.js): each pier stands where it is
   const F = track.frames, L = rings.length, out = [];
   let next = step / 2;
   for (let r = 0; r < rings.count - 1; r++) {
@@ -112,17 +116,21 @@ export function planPiers(track, rings, groundY, step = FURNITURE.pierStep) {
     const o = r * 12, ny = rings.basis[o + 10];
     if (rings.type[r] !== OPEN || !rings.solid[r] || rings.apart[r] || ny < FURNITURE.minUp) continue;
     const a = v3(rings.pos, (r * RING_SLOTS + slotIndex(-1, 11)) * 3), b = v3(rings.pos, (r * RING_SLOTS + slotIndex(1, 11)) * 3);
-    const top = [(a[0] + b[0]) / 2, Math.min(a[1], b[1]), (a[2] + b[2]) / 2], height = top[1] - groundY;
-    if (height < FURNITURE.minHeight) continue;
+    const top = [(a[0] + b[0]) / 2, Math.min(a[1], b[1]), (a[2] + b[2]) / 2];
     let bx = rings.basis[o + 6], bz = rings.basis[o + 8]; const h = Math.hypot(bx, bz) || 1; bx /= h; bz /= h;
+    // on land the footing stands on the lowest ground under its corners, so it never hangs off a slope
+    let ground = groundY;
+    if (land) { ground = land(top[0], top[2]); for (const [u, v] of FOOT_CORNERS) ground = Math.min(ground, land(top[0] + bx * u - bz * v, top[2] + bz * u + bx * v)); }
+    const height = top[1] - ground;
+    if (height < (land ? FURNITURE.minHeightLand : FURNITURE.minHeight)) continue;
     let clear = true;                                                           // no other stretch of road through the column
     for (let j = 0; j < FRAME_COUNT && clear; j++) {
       const f = F[j], sep = Math.abs(j * L / FRAME_COUNT - rings.arc[r]);
       if (Math.min(sep, L - sep) < FURNITURE.farArc) continue;
-      if (f.position.y > top[1] + 2 || f.position.y < groundY) continue;
+      if (f.position.y > top[1] + 2 || f.position.y < ground) continue;
       if (Math.hypot(f.position.x - top[0], f.position.z - top[2]) < 0.5 * f.width + FURNITURE.pierClear) clear = false;
     }
-    if (clear) out.push({ p: top, across: [bx, 0, bz], height, width: rings.width[r] });
+    if (clear) out.push({ p: top, across: [bx, 0, bz], height, ground, width: rings.width[r] });
   }
   return out;
 }
@@ -146,13 +154,14 @@ export function createRoadFurniture({ track, rings, def, groundY }) {
   };
   const stats = { rails: 0, piers: 0, lamps: 0 };
   /** One InstancedMesh of a kit piece with these matrices (nothing when the piece has not loaded or the list is empty). */
-  const place = (id, matrices) => {
+  const place = (id, matrices, thin = false) => {
     const shape = modelShape(id);
     if (!shape || !matrices.length) return;
     const list = shape.surfaces.map(matOf);
     const im = new InstancedMesh(shape.body, list.length === 1 ? list[0] : list, matrices.length);
     matrices.forEach((mm, i) => im.setMatrixAt(i, mm));
     im.frustumCulled = false; im.name = id; group.add(im); meshes.push(im);
+    if (thin) im.userData.thin = true;                 // a rail every 4 m of both edges: too thin and too many to cast a shadow (sunShadow.js)
   };
 
   // guardrails
@@ -161,7 +170,7 @@ export function createRoadFurniture({ track, rings, def, groundY }) {
     s.x[1], s.y[1], s.z[1] * s.len / FURNITURE.railStep, s.p[1],
     s.x[2], s.y[2], s.z[2] * s.len / FURNITURE.railStep, s.p[2],
     0, 0, 0, 1));
-  place(set.rail, rails); stats.rails = rails.length;
+  place(set.rail, rails, true); stats.rails = rails.length;
 
   // street lamps: on the rail line every lampEvery segments, a little outside it, the arm reaching over the road
   if (set.lamp) {
@@ -182,7 +191,7 @@ export function createRoadFurniture({ track, rings, def, groundY }) {
     caps.push(new Matrix4().set(ax * sx, 0, zx, q.p[0], 0, 1, 0, q.p[1], az * sx, 0, zz, q.p[2], 0, 0, 0, 1));
     const len = q.height - capH - footH;
     if (len > 0) shafts.push(new Matrix4().set(ax, 0, zx, q.p[0], 0, len, 0, q.p[1] - capH, az, 0, zz, q.p[2], 0, 0, 0, 1));
-    feet.push(new Matrix4().set(ax, 0, zx, q.p[0], 0, 1, 0, groundY + footH, az, 0, zz, q.p[2], 0, 0, 0, 1));
+    feet.push(new Matrix4().set(ax, 0, zx, q.p[0], 0, 1, 0, q.ground + footH, az, 0, zz, q.p[2], 0, 0, 0, 1));
   }
   place(set.cap, caps); place(set.shaft, shafts); place(set.foot, feet); stats.piers = caps.length;
 

@@ -3,6 +3,14 @@
 import { Vector3 } from 'three';
 import { createTrackFrame, FRAME_COUNT } from '../../src/contracts.js';
 import { attachQueries } from '../../src/engine/spline.js';
+import { buildCatalog } from '../../src/tracks/catalog.js';
+
+/**
+ * The catalog as version 1 of the generator laid it out. Tests with reference numbers (lap times, jumps, hashes) use these:
+ * old recipes and share links still build them, and they never change.
+ */
+export const catalogV1 = () => buildCatalog().map((r) => ({ ...r, v: 1 }));
+export const recipeV1 = (id) => catalogV1().find((r) => r.id === id);
 
 /** A control point with the defaults of 07 section 7.3. */
 export function cp(pos, init = {}) {

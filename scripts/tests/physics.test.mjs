@@ -6,7 +6,7 @@ import {
 } from '../../src/contracts.js';
 import { buildFrames } from '../../src/engine/spline.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
-import { getRecipe } from '../../src/tracks/catalog.js';
+import { recipeV1 as getRecipe } from '../lib/synthTracks.mjs';
 import { carSolver, prepTrack, sample, frameIdx, giveBoost, specGrip } from '../../src/engine/carPhysics.js';
 import { prepRows } from '../../src/engine/obstacles.js';
 import { prepAi, aiDrive } from '../../src/engine/ai.js';

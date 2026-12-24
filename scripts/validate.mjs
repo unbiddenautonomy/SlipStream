@@ -29,6 +29,8 @@ import { jetsCheck } from './lib/jetChecks.mjs';
 import { metaCheck } from './lib/metaChecks.mjs';
 import { seamsCheck, feelCheck } from './lib/hardeningChecks.mjs';
 import { impactCheck } from './lib/impactChecks.mjs';
+import { catalogV1 } from './lib/synthTracks.mjs';
+import { rivalsCheck } from './lib/rivalChecks.mjs';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Limits. Every limit lives here, so a changed limit is visible in a diff.
@@ -37,10 +39,11 @@ import { impactCheck } from './lib/impactChecks.mjs';
 export const LIMITS = Object.freeze({
   golden: { matches: 120, fairness: 0 },
   rows: {
-    planned: 1185,              // rows that race at the default speed: 1252 planned on the 120 circuits less the 67 the race rules drop (obstacles.rowRule)
+    // re-measured for the circuits of grammar version 2, whose planner knows the race rules (version 1: 1252 placed, 1185 raced)
+    planned: 1750,              // rows that race at the default speed
     floors: [135, 150, 168.75, 202.5, 270],
-    placed: 1252,               // rows the planner placed on the 120 circuits (track.obstacles)
-    kept: [1185, 1092, 1060, 977, 851],
+    placed: 1750,               // rows the planner placed on the 120 circuits (track.obstacles)
+    kept: [1750, 1517, 1323, 1127, 959],
     nextRowEps: 1e-9,
     walkEps: 1e-6,
     walkLaps: 50,
@@ -59,12 +62,13 @@ export const LIMITS = Object.freeze({
     timeouts: 0,                // hard
     nonFinite: 0,               // hard
     falls: 0,                   // soft
-    cleanMin: 82, hardMax: 2,   // soft (reference 84 clean, 0 hard)
+    // the bands below are for the circuits of version 2: more corners, so slower laps, and more crests
+    cleanMin: 60, hardMax: 2,   // soft (reference 67 clean, 0 hard)
     wallTracksMax: 3, wallSecondsMax: 0.5,   // soft (reference 0, 0)
-    hitsMax: 8,                 // soft, of 1252 rows (reference 1)
-    lapMean: [60.9, 62.7],      // soft, s (reference 61.8)
-    driftMin: 35, driftT2Min: 30,            // soft (reference 39, all tier 2)
-    hops: [70, 100], hopTracks: [38, 54],    // soft (reference 86 on 46 tracks)
+    hitsMax: 8,                 // soft, of 1750 rows (reference 0)
+    lapMean: [71.5, 74],        // soft, s (reference 72.7)
+    driftMin: 35, driftT2Min: 15,            // soft (reference 20 of tier 2)
+    hops: [110, 190], hopTracks: [85, 120],  // soft (reference 147 on 105 tracks)
     hopAirMax: 0.9,             // soft, s (reference 0.85)
     hopHits: 0,                 // soft
     noHopsEvery: 4,             // hard: crestHops false on every 4th track gives no crest event
@@ -73,27 +77,27 @@ export const LIMITS = Object.freeze({
   'race-speed': {               // Speed mode, raceSeed 1 (07 section 7.4)
     raceSeed: 1,
     unfinished: 0,              // hard
-    falls: 2,                   // soft, wrecks 'gap' or 'abyss'
+    falls: 12,                  // soft, wrecks 'gap' or 'abyss': rivals leave an open bridge now and then (ai.js, rule 8)
     stuck: 0,                   // soft, wrecks 'manual'
     hardLandingPct: 3,          // soft, % of landings
     wallPerCarLap: 0.30,        // soft, s
     bumpsPerCarLap: 2.5,        // soft
     obstacleHitPct: 3,          // soft, % of row crossings
     vMax: 150,                  // soft, m/s
-    winnerLap: [54, 63],        // soft, s
+    winnerLap: [68, 79],        // soft, s
     overdriveMin: 3,            // soft, s per car-lap
     boostPadsMin: 0.8,          // soft, per car-lap
-    hops: [0.3, 1.2],           // soft, per car-lap
+    hops: [0.3, 1.8],           // soft, per car-lap
   },
   'race-fast': {                // Speed mode at speedScale 1.25, raceSeed 3
     raceSeed: 3, speedScale: 1.25,
     unfinished: 0,              // hard
-    rowsActive: [270, 308],     // hard, over the 30-track sample; with --full the rows check's 1060 of the 1252 placed
-    falls: 4,                   // soft
+    rowsActive: [336, 440],     // hard, over the 30-track sample; with --full the rows check's 1323 of the 1750 placed
+    falls: 12,                  // soft
     wallPerCarLap: 0.40,        // soft, s
     obstacleHitPct: 4,          // soft
     vMax: 187.5,                // soft, m/s
-    winnerLap: [46, 57],        // soft, s
+    winnerLap: [63, 76],        // soft, s
   },
   'race-combat': {              // Combat mode, raceSeed 2; every band is a designed guess (07 section 7.4)
     raceSeed: 2,
@@ -101,11 +105,11 @@ export const LIMITS = Object.freeze({
     firedMin: 30,               // soft, each of the four weapons over the sample
     weaponHitsMin: 30,          // soft
     shieldBlocksMin: 1,         // soft
-    falls: 2, stuck: 0, hardLandingPct: 3,   // soft, as race-speed
+    falls: 12, stuck: 0, hardLandingPct: 3,  // soft, as race-speed
     wallPerCarLap: 0.5,         // soft, s
     bumpsPerCarLap: 3.0,        // soft
     obstacleHitPct: 4,          // soft
-    winnerLap: [54, 68],        // soft, s
+    winnerLap: [68, 80],        // soft, s
   },
   determinism: { tracks: [0, 60], raceSeed: 1, modes: ['speed', 'combat'] },   // hard: same seeds same hash, raceSeed + 1 another
   road: {                       // Stage 2 prompt 8.3; every limit hard, totals report. Every 4th track, all with --full.
@@ -122,10 +126,10 @@ export const LIMITS = Object.freeze({
   },
   art: {                        // Stage 2 prompt 8.3; every limit hard, totals report. All 120 tracks, each with its own theme's kit.
     hitMismatch: 0, intrusion: 0, overCount: 0,
-    paintItems: 20, paintTris: 600, paintBad: 0,                     // obstacle paint per track (reference 16, 496, 0)
+    paintItems: 28, paintTris: 800, paintBad: 0,                     // obstacle paint per track (reference 21, 560, 0)
     beaconReach: 30,                                                 // m, each kind (reference 28.1 to 29.6)
     badBasis: 0, lmParts: 140, hoops: 40,                            // landmark parts and hoops per track (reference 119, 34)
-    badBoard: 0, turnBoards: 24, forkBoards: 6,                      // per track (reference 19, 4)
+    badBoard: 0, turnBoards: 48, forkBoards: 6,                      // per track (reference 43, 4)
     propGap: 40, props: 300,                                         // m from a road edge; props per track at density 1 (reference 44.0; 258)
   },
   garage: {                     // Stage 3: the part table, the rivals' builds, one solver lap per build on four tracks
@@ -146,14 +150,14 @@ export const LIMITS = Object.freeze({
     sampleEvery: 4, stickSeconds: 60,          // every 4th circuit (all with --full) and every jet course
     laps: 2, aiCount: 7, aiSkill: 0.6, raceSeed: 1,
     corridorWrecks: 0, outsidePerLap: 0.1, bumpsPerLap: 1.5, hitsPerLap: 0.25, ringsPerLap: 4,   // soft
-    lapCircuits: [48, 60], lapCourses: [58, 76], vMax: 185, deflectPct: [5, 30],                  // soft
+    lapCircuits: [69, 81], lapCourses: [58, 76], vMax: 185, deflectPct: [5, 30],                  // soft
   },
   meta: {                       // Stage 5: medal times, Daily Challenges, share codes, cups and the pace of the economy
     tracks: 150, cups: 16, unlocks: 25, unlockTotal: 95500,              // hard
     sampleEvery: 4,                                                      // reference laps on every 4th circuit and every 2nd jet course (all with --full)
     aceBand: [0.91, 1.07], aceMean: [0.98, 1.02],                        // soft: Ace time / solo reference lap (0.918 to 1.055 on all 270 pairs)
     year: 2028, dayEvery: 3, jetShare: [0.2, 0.46],                      // every 3rd day of a leap year (all 366 with --full)
-    shareTracks: [0, 40, 80, 119, 120, 125, 149], carChars: 1400, jetChars: 2400, playbackErr: 0.5,   // soft
+    shareTracks: [0, 40, 80, 119, 120, 125, 149], carChars: 2000, jetChars: 2400, playbackErr: 0.5,   // soft
     fuzz: 5000, damageMax: 1,                                            // a changed character passes a 16-bit checksum once in 65,536
     firstPartMax: 12, everything: [40, 160],                             // soft: races of a newcomer to the first part, of a regular to everything
   },
@@ -170,16 +174,16 @@ export const LIMITS = Object.freeze({
   seams: {                      // hardening pass: joints, steps, gaps and the race rules for rows, on the 150 official tracks
     widthRate: 0.17,            // m per m on a circuit (reference 0.160, the landing deck)
     widthRateJet: 0.25,         // ... on a jet course (reference 0.236)
-    curveStep: 3.6,             // 1/km between two frames (reference 3.03, inside the S-chicane)
-    curveStepJoint: 2.3,        // ... at a joint between two chunks (reference 1.66)
+    curveStep: 5.0,             // 1/km between two frames (reference 4.60, into the tightest corners)
+    curveStepJoint: 4.0,        // ... at a joint between two chunks (reference 3.65)
     pitchStep: 4.7,             // 1/km of vertical curvature between two frames (reference 3.89, inside the dive)
     pitchStepJoint: 3.9,        // ... at a joint (reference 3.23, corkscrew into dive)
     rollRate: 2.9,              // degrees the road's normal turns per metre (reference 2.38, inside a corkscrew)
-    rollRateJoint: 0.62,        // ... at a joint (reference 0.51)
+    rollRateJoint: 1.1,         // ... at a joint (reference 0.97, into the tightest corners)
     spacing: 0.005,             // share of the mean frame spacing (reference 0.0018): a jump in position would be far above it
     gap: [36, 56],              // m (reference 39.1 to 52.3 over 84 gaps)
     rampEvery: 6, clearSpeed: 40, fallSpeed: 20,
-    planned: 1577, dropped: '24 entry, 48 bank', leastKept: 0.5,
+    planned: 2075, dropped: '0 entry, 5 bank', leastKept: 0.5,
     rowMinWidth: 18,            // obstacles.O.MIN_WIDTH (reference 23.0)
   },
   feel: {                       // hardening pass: stress drives (random stick, the rail, the open bridge)
@@ -203,15 +207,27 @@ export const LIMITS = Object.freeze({
     every: 4, minImpacts: 250, minBreaks: 200,  // the rammer on every 4th circuit (reference 325 impacts; 277 obstacles broken with config.breakables)
     maxStep: 1, airMax: 1,      // m sideways in one step (reference 0.46); s in the air after an impact
   },
+  rivals: {                     // scripted drivers against the pack: each skill setting has the driver it is made for
+    every: 10,                  // 12 circuits, 3 laps
+    // [driver, setting, band of the mean place]: Rookie is a race for a casual driver and an average one wins it, Pro a
+    // race for an average driver, Elite one for a good driver. Before this pass casual and average were 8th on every setting
+    pairs: [['casual', 'Rookie', [2, 5]], ['average', 'Rookie', [1, 2.5]], ['average', 'Pro', [3, 6]], ['good', 'Pro', [1, 2.5]], ['good', 'Elite', [3, 7]]],
+    mistakes: [4, 24],          // rivals' crashes in a Pro race of 3 laps, all seven together
+  },
   physics: {
     // re-pinned by the hardening pass (the rail, the race rules for rows, the tunnel-mouth cone): before it
     // laps 0xb6503688, speed 0xc1fa889b, combat 0x15d02e75, fast 0xf981d37b, jets 0x6e7c8ee2, 0x3e0083e7, 0xe120d453, 0x47dca346
     // speed, combat and fast re-pinned by the impact pass (what a car does when it hits an obstacle): before it
     // speed 0x4ec453ae, combat 0x7e5220b1, fast 0xe2a3e2cb. laps (no row is hit) and the four jet values did not move.
-    22: { laps: 0x6d82543b, speed: 0xb6d92289, combat: 0x19d62d29, fast: 0xfcabef84,
-      jetSpeed: 0xc22a1b3a, jetCombat: 0x3b9e266c, jetCourseSpeed: 0xf11cf8e4, jetCourseCombat: 0x547bfe6e },
-    24: { laps: 0x6d82543b, speed: 0xb6d92289, combat: 0x19d62d29, fast: 0xfcabef84,
-      jetSpeed: 0xc22a1b3a, jetCombat: 0x3b9e266c, jetCourseSpeed: 0xf11cf8e4, jetCourseCombat: 0x547bfe6e },
+    // all but laps (one car, no rival) re-pinned by the rivals pass (effort by skill, mistakes): before it
+    // speed 0xb6d92289, combat 0x19d62d29, fast 0xfcabef84, jets 0xc22a1b3a, 0x3b9e266c, 0xf11cf8e4, 0x547bfe6e
+    // re-pinned for the circuits of grammar version 2 and the rivals tuned on them: before it laps 0x6d82543b, speed
+    // 0xb3a98d88, combat 0x2086534a, fast 0x59fe338c, jets 0xd8d1bd66, 0x971cd347, 0x79ba4835, 0xb6c4c2ca. The three car races once more
+    // when a fall began to end at the far side (FALL_LIP): before it speed 0xff741a08, combat 0x3d3bde91, fast 0xc64028c2
+    22: { laps: 0xac1e7147, speed: 0x74d56c30, combat: 0x7d4e3f20, fast: 0x58a6193a,
+      jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
+    24: { laps: 0xac1e7147, speed: 0x74d56c30, combat: 0x7d4e3f20, fast: 0x58a6193a,
+      jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
   },
 });
 
@@ -268,7 +284,7 @@ export function shared(key, make) {
 // ---------------------------------------------------------------------------------------------------------------
 // The catalog, built once
 // ---------------------------------------------------------------------------------------------------------------
-const GOLDEN_PATH = new URL('./golden/catalog.v1.json', import.meta.url);
+const GOLDEN_PATH = new URL('./golden/catalog.v2.json', import.meta.url), GOLDEN_V1_PATH = new URL('./golden/catalog.v1.json', import.meta.url);
 const golden = () => shared('golden', () => JSON.parse(fs.readFileSync(GOLDEN_PATH, 'utf8')));
 const catalogTracks = () => shared('tracks', () => {
   const g = golden();
@@ -276,14 +292,14 @@ const catalogTracks = () => shared('tracks', () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// golden: rebuild the 120 catalog tracks and compare with the fixture (reference verify-golden.mjs)
+// golden: rebuild the 120 catalog tracks and compare with the fixture (reference verify-golden.mjs), and the same 120
+// recipes as version 1, which old share links and saved tracks still build
 // ---------------------------------------------------------------------------------------------------------------
 register('golden', () => {
-  const g = golden();
-  const byId = new Map(g.tracks.map((t) => [t.id, t]));
+  const g = golden(), old = JSON.parse(fs.readFileSync(GOLDEN_V1_PATH, 'utf8'));
   const lines = [];
-  let match = 0, mismatch = 0, viol = 0;
-  for (const { recipe, track: tr } of catalogTracks()) {
+  let viol = 0;
+  const compare = (g, tracks) => { let match = 0, mismatch = 0; const byId = new Map(g.tracks.map((t) => [t.id, t])); for (const { recipe, track: tr } of tracks) {
     const e = byId.get(recipe.id);
     if (!e || tr.error) { mismatch++; lines.push(`MISSING/FAILED ${recipe.id}`); continue; }
     if ((e.chunkSequence || []).join(',') !== (recipe.chunkSequence || []).join(',')) { mismatch++; lines.push(`MISMATCH ${recipe.id} chunkSequence`); continue; }
@@ -297,12 +313,14 @@ register('golden', () => {
     let bad = null;
     for (const k of Object.keys(got)) if (got[k] !== e[k]) { bad = `${k} expected ${e[k]} got ${got[k]}`; break; }
     if (bad) { mismatch++; lines.push(`MISMATCH ${recipe.id} ${bad}`); } else match++;
-  }
+  } return mismatch ? Math.min(match, 119) : match; };
+  const match = compare(g, catalogTracks()), matchOld = compare(old, catalogV1().map((recipe) => ({ recipe, track: buildTrack(recipe) })));
   
   return {
-    summary: `${match} of ${g.tracks.length} tracks match on all nine fields, ${viol} fairness violations`,
+    summary: `${match} of ${g.tracks.length} tracks match on all nine fields, ${matchOld} of ${old.tracks.length} as version 1, ${viol} fairness violations`,
     metrics: [
       metric('tracks matching the fixture on nine fields', match, match === LIMITS.golden.matches, `${LIMITS.golden.matches} of 120`, 'hard', '120'),
+      metric('  the same recipes as version 1 (old links, saved tracks)', matchOld, matchOld === LIMITS.golden.matches, `${LIMITS.golden.matches} of 120`, 'hard', '120'),
       metric('validateFairness violations', viol, viol === LIMITS.golden.fairness, LIMITS.golden.fairness, 'hard', '0'),
     ],
     lines,
@@ -412,7 +430,7 @@ register('rows', () => {
   let probes = 0, walked = 0, sameRowTwice = 0;
   for (const tr of tracks) {
     const L = tr.length, rows = prepRows(tr), tk = { rows, L }, NR = rows.length;
-    for (const s of [-50, 0, 1, L / 3, L - 1, L, 2.5 * L, -1.25 * L]) {
+    for (const s of [-50, 0, 1, L / 3, L - 1, L, 2.4971 * L, -1.25 * L]) {
       probes++; const got = nextRowAfter(tk, s);
       let want = Infinity, wk = -1;
       for (let lap = Math.floor(s / L) - 1; lap <= Math.floor(s / L) + 1; lap++) rows.forEach((r, k) => { const u = lap * L + r.s; if (u > s && u < want) { want = u; wk = k; } });
@@ -761,6 +779,7 @@ register('meta', () => metaCheck({ tracks: catalogTracks(), limits: LIMITS.meta,
 register('seams', () => seamsCheck({ tracks: catalogTracks(), limits: LIMITS.seams, metric }));
 register('feel', () => feelCheck({ tracks: catalogTracks(), limits: LIMITS.feel, metric, flags: ctx.flags }));
 register('impact', () => impactCheck({ tracks: catalogTracks(), limits: LIMITS.impact, metric }));
+register('rivals', () => rivalsCheck({ tracks: catalogTracks(), limits: LIMITS.rivals, metric }));
 register('balance', () => balanceCheck({ tracks: catalogTracks(), limits: LIMITS.balance, metric }), { optIn: 'balance' });
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -10,6 +10,7 @@ import { CLEAR_BEFORE, TIMED_KINDS, TIMED_BANK_SIN, rowRule, prepRows } from '..
 import { prepJet } from '../../src/engine/jetPhysics.js';
 import { prepTrack } from '../../src/engine/carPhysics.js';
 import { buildCatalog, getRecipe } from '../../src/tracks/catalog.js';
+import { recipeV1 } from '../lib/synthTracks.mjs';
 import { buildJetCatalog, buildCourse, getJetRecipe } from '../../src/tracks/jetCourses.js';
 import { createInput } from '../../src/ui/input.js';
 import { createProgressionState, createRaceTally, migrateProgression } from '../../src/meta/progression.js';
@@ -19,7 +20,7 @@ import { QR, qrEncode, qrCapacity, qrVersionFor, qrPenalty, qrScale, drawQr, utf
 import { qrShare, qrOfShare } from '../../src/meta/shareQr.js';
 import { drive, centre, wallTap, railLap, bridgeFall, fuzzRun, seamsOf, rampRun } from '../lib/hardeningChecks.mjs';
 
-const novice = buildTrack(getRecipe('cyber_grid-novice-01'));
+const novice = buildTrack(recipeV1('cyber_grid-novice-01'));
 
 // ------------------------------------------------------------------------------------------------ the worldwide daily
 test('the day is the UTC date: one key for every time zone at the same moment, and it turns at 00:00 UTC', () => {
@@ -217,6 +218,12 @@ test('the open bridge: a car that falls is not caught by the rails further on', 
   assert.ok(q.worst < 0.5, `a falling car moved ${q.worst} m sideways in one step`);    // 0.31 measured (its own speed); 15.8 before the pass
 });
 
+test('a fall ends at the far side: a car that leaves the bridge near its end does not drive on under the road', () => {
+  const q = bridgeFall(buildTrack(getRecipe('astral_vortex-pro-02')), 120);
+  assert.equal(q.falls, 2);
+  assert.ok(q.under < 3, `${q.under.toFixed(0)} m under a whole road`);                  // 1.6 measured on both falls; 131 before the rule
+});
+
 test('the launch ramp: cleared at 40 m/s, one fall per gap at 20 m/s and the car goes on', () => {
   const recipe = buildCatalog().find((r) => buildTrack(r).frames.some((f) => f.isGap)), tr = buildTrack(recipe), gaps = seamsOf(tr).gaps.length;
   assert.ok(gaps >= 1);
@@ -263,7 +270,7 @@ test('race rules for rows: clear ahead of a demanding chunk, no timed gate on a 
     const rows = prepRows(tr), all = new Set(tr.obstacles);
     assert.ok(rows.every((r) => r.defs.every((d) => all.has(d))));                     // rows are only ever dropped
   }
-  assert.deepEqual([planned, raced, entry, bank], [1577, 1505, 24, 48]);
+  assert.deepEqual([planned, raced, entry, bank], [2075, 2070, 0, 5]);
   assert.ok(least >= 0.5);
   // the rule itself, on a row placed by hand before the bridge: the distance decides, not the chunk it stands in
   const tr = tracks.find((t) => t.chunks.some((c) => c.chunkId === 'narrow_abyss_bridge')), N = tr.frames.length, ds = tr.length / N;
@@ -287,11 +294,11 @@ test('seams: every joint of the 120 circuits is one the grammar allows, and widt
     const q = seamsOf(buildTrack(r));
     joints += q.joints;
     assert.deepEqual(q.badJoints, [], r.id);
-    assert.ok(q.widthRate <= 0.17 && q.curveStep * 1000 <= 3.6 && q.curveStepJoint * 1000 <= 2.3, `${r.id} ${q.widthRate} ${q.curveStep} ${q.curveStepJoint}`);
-    assert.ok(q.pitchStep * 1000 <= 4.7 && q.pitchStepJoint * 1000 <= 3.9 && q.rollRate <= 2.9 && q.rollRateJoint <= 0.62 && q.spacing <= 0.005, `${r.id} ${q.pitchStep} ${q.pitchStepJoint} ${q.rollRate} ${q.rollRateJoint} ${q.spacing}`);
+    assert.ok(q.widthRate <= 0.17 && q.curveStep * 1000 <= 5 && q.curveStepJoint * 1000 <= 4, `${r.id} ${q.widthRate} ${q.curveStep} ${q.curveStepJoint}`);
+    assert.ok(q.pitchStep * 1000 <= 4.7 && q.pitchStepJoint * 1000 <= 3.9 && q.rollRate <= 2.9 && q.rollRateJoint <= 1.1 && q.spacing <= 0.005, `${r.id} ${q.pitchStep} ${q.pitchStepJoint} ${q.rollRate} ${q.rollRateJoint} ${q.spacing}`);
     for (const g of q.gaps) assert.ok(g >= 36 && g <= 56, `${r.id} gap ${g}`);
   }
-  assert.equal(joints, 1737);
+  assert.equal(joints, 2690);
 });
 
 // ------------------------------------------------------------------------------------------------ input

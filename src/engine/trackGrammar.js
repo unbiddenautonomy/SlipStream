@@ -7,14 +7,16 @@
 // Math.sqrt and the exact Math helpers; every transcendental function comes from dmath.js, squares are written x * x,
 // and Vector3 is used only through methods that are exact arithmetic.
 import { Vector3 } from 'three';
-import { FRAME_COUNT, GRAMMAR_VERSION, createTrackFrame } from '../contracts.js';
-import { mulberry32, hash32, hashStep, uniform as U, clamp, smoothstep as smooth, smootherstep as smoother } from './prng.js';
+import { FRAME_COUNT, layoutVersion, createTrackFrame } from '../contracts.js';
+import { mulberry32, hash32, hashStep, uniform as U, clamp, smoothstep as smooth } from './prng.js';
 import { dsin, dcos, datan, datan2, dasin, dexp, dlog, dhypot, dwrapPi, PI, TAU } from './dmath.js';
 import {
   DEG, CHUNK_IDS, SOCK, adjacency, TIER_W, THEME_MUL, CAPS, SIGNATURE, sigFamily, TIER_SIG_MIN, TIER_LEN, TIER_WIDTH, TIER_TIGHT,
   BUILD, NOMINAL_LEN, HAZARD_FREE, ANCHOR_KIND,
 } from './chunkLibrary.js';
+import { TURTLE, dirOf, newState, cloneState, runPrimitive } from './turtle.js';
 import { buildFrames, attachQueries, SPLINE } from './spline.js';
+import { planLayout, runPlan, TL } from './trackLayout.js';
 import { planObstacles, validateFairness } from './obstacles.js';
 
 const V3 = Vector3;
@@ -23,8 +25,7 @@ export const N_FRAMES = FRAME_COUNT;
 
 // ------------------------------------------------------------------ constants (GRAMMAR_VERSION 1)
 export const G = Object.freeze({
-  CP_SPACING: 20,          // metres between control points inside a primitive
-  INT_DS: 2,               // metres per turtle integration sub-step
+  CP_SPACING: TURTLE.CP_SPACING, INT_DS: TURTLE.INT_DS,   // home: turtle.js
   START_STRAIGHT: 220,     // metres of start straight after the line
   OUT_FRACTION: 0.65,      // outbound share of the lap
   TOTAL_OUT: 225 * DEG,    // heading the outbound chain should have wound by its end
@@ -54,44 +55,11 @@ export const G = Object.freeze({
   ANCHOR_DISTS: [45, 70, 100], ANCHOR_RISE: 10, ANCHOR_RADIUS: 30, ANCHOR_RADIUS_TIGHT: 12,
   GRID_FIRST: 14, GRID_ROW: 9, GRID_X: 3.2,
   STREAM_PADS: 0x50414453,
-  PAD: { BOOST_LEN: 24, BOOST_HALF: 2.6, WEAPON_LEN: 18, WEAPON_HALF_RATIO: 0.36, RECHARGE_MARGIN: 40, RECHARGE_HALF_RATIO: 0.16, RAMP_AT: 20, SPIRE_AT: 6, STRAIGHT_BOOST_AT: 0.30, STRAIGHT_WEAPON_AT: 0.70, RETURN_FIRST: 130, RETURN_SPACING: 380, RETURN_END_MARGIN: 40, RETURN_MAX_K: 1 / 250, LEADIN_START: 10, LEADIN_END_CLEAR: 60, LEADIN_MIN_LEN: 20, START_WEAPON_AT: 170 },
+  PAD: { BOOST_LEN: 24, BOOST_HALF: 2.6, WEAPON_LEN: 18, WEAPON_HALF_RATIO: 0.36, RECHARGE_MARGIN: 40, RECHARGE_HALF_RATIO: 0.16, RAMP_AT: 20, SPIRE_AT: 6, STRAIGHT_BOOST_AT: 0.30, STRAIGHT_WEAPON_AT: 0.70, RETURN_FIRST: 130, RETURN_SPACING: 380, RETURN_END_MARGIN: 40, RETURN_MAX_K: 1 / 250, LEADIN_START: 10, LEADIN_END_CLEAR: 60, LEADIN_MIN_LEN: 20, START_WEAPON_AT: 170, SHORT: 230 },
 });
 
-function dirOf(psi, phi, out = new V3()) { return out.set(dsin(psi) * dcos(phi), dsin(phi), -dcos(psi) * dcos(phi)); }
-const newState = () => ({ p: new V3(0, 0, 0), psi: 0, phi: 0, roll: 0, w: 1, split: 0, lift: 0, s: 0 });
-const cloneState = (st) => ({ p: st.p.clone(), psi: st.psi, phi: st.phi, roll: st.roll, w: st.w, split: st.split, lift: st.lift, s: st.s });
-
-// ------------------------------------------------------------------ turtle
-export function runPrimitive(st, prim, emit) {
-  const len = prim.len, turn = prim.turn || 0, dPitch = prim.dPitch || 0, bank = prim.bank || 0, dRoll = prim.dRoll || 0;
-  const w0 = st.w, w1 = prim.w ?? st.w;
-  const sp0 = st.split, sp1 = prim.split ?? st.split;
-  const lf0 = st.lift, lf1 = prim.lift ?? st.lift;
-  const nCp = Math.max(2, Math.round(len / G.CP_SPACING));
-  const psi0 = st.psi, phi0 = st.phi, roll0 = st.roll;
-  const d = new V3();
-  for (let k = 1; k <= nCp; k++) {
-    const uA = (k - 1) / nCp, uB = k / nCp;
-    const nSub = Math.max(1, Math.ceil((len / nCp) / G.INT_DS));
-    for (let j = 0; j < nSub; j++) {
-      const um = uA + (uB - uA) * (j + 0.5) / nSub;
-      dirOf(psi0 + turn * smooth(um), phi0 + dPitch * smooth(um), d);
-      st.p.addScaledVector(d, (len / nCp) / nSub);
-    }
-    const u = uB;
-    st.psi = psi0 + turn * smooth(u); st.phi = phi0 + dPitch * smooth(u);
-    st.roll = roll0 + dRoll * smoother(u);
-    st.w = w0 + (w1 - w0) * smooth(u);
-    st.split = sp0 + (sp1 - sp0) * smooth(u);
-    st.lift = lf0 + (lf1 - lf0) * smooth(u);
-    st.s += len / nCp;
-    const sb = dsin(PI * u);
-    emit({
-      pos: st.p.clone(), roll: st.roll + bank * (sb * sb), width: st.w, profile: prim.profile || 'open',
-      gap: !!prim.gap, rails: prim.rails !== false, split: st.split, lift: st.lift, psi: st.psi, phi: st.phi,
-    });
-  }
-}
+// The turtle (dirOf, runPrimitive, states) lives in turtle.js.
+export { runPrimitive };
 
 // ------------------------------------------------------------------ custom sequence validation
 /**
@@ -329,12 +297,12 @@ export function assemble(chain, retn) {
   return cps;
 }
 
-export function selfClearance(fr, baseW) {
+export function selfClearance(fr, baseW, margin = G.SELF_MARGIN) {
   const N2 = fr.length;
   for (let i = 0; i < N2; i++) for (let j = i + G.SELF_SKIP; j < N2; j++) {
     if (N2 - (j - i) < G.SELF_SKIP) continue;
     const a = fr[i], b = fr[j]; const dx = a.pos.x - b.pos.x, dz = a.pos.z - b.pos.z, dy = Math.abs(a.pos.y - b.pos.y);
-    const need = 0.5 * (a.widthMul + b.widthMul) * baseW + G.SELF_MARGIN;
+    const need = 0.5 * (a.widthMul + b.widthMul) * baseW + margin;
     if (dx * dx + dz * dz < need * need && dy < G.SELF_DY) return { i, j };
   }
   return null;
@@ -412,7 +380,7 @@ export function finalize(recipe, attempt, chain, fb, ext) {
     });
   });
   // --- pads (layer 1). One pad at most at any arc position.
-  const pads = []; const P = G.PAD;
+  const pads = []; const P = G.PAD; let short = 0;
   const prng = mulberry32(hash32(recipe.seed, G.STREAM_PADS));
   const frameAtS = (s) => out[Math.min(N - 1, Math.max(0, Math.floor(s / ds)))];
   const addPad = (type, sA, sB, x, halfWidth) => { pads.push({ id: pads.length, type, tStart: sA / L, tEnd: sB / L, x, halfWidth }); };
@@ -430,8 +398,10 @@ export function finalize(recipe, attempt, chain, fb, ext) {
     else if (c.chunkId === 'straight_sprint') {
       const lane = Math.min(2, Math.floor(prng() * 3)) - 1;
       const sBoost = sA + P.STRAIGHT_BOOST_AT * len, sWeapon = sA + P.STRAIGHT_WEAPON_AT * len;
-      addPad('boost', sBoost, sBoost + P.BOOST_LEN, lane * frameAtS(sBoost + P.BOOST_LEN / 2).width / 3, P.BOOST_HALF);
-      addPad('weapon', sWeapon, sWeapon + P.WEAPON_LEN, 0, P.WEAPON_HALF_RATIO * frameAtS(sWeapon + P.WEAPON_LEN / 2).width);
+      // version 2 has many short straights: one pad each, in turn
+      const one = layoutVersion(recipe) === 2 && len < P.SHORT ? (short++ % 2 === 0 ? 'boost' : 'weapon') : '';
+      if (one !== 'weapon') addPad('boost', sBoost, sBoost + P.BOOST_LEN, lane * frameAtS(sBoost + P.BOOST_LEN / 2).width / 3, P.BOOST_HALF);
+      if (one !== 'boost') addPad('weapon', sWeapon, sWeapon + P.WEAPON_LEN, 0, P.WEAPON_HALF_RATIO * frameAtS(sWeapon + P.WEAPON_LEN / 2).width);
     }
   }
   { // return spine: alternate boost / weapon every RETURN_SPACING metres where the spine is nearly straight
@@ -483,11 +453,14 @@ export function finalize(recipe, attempt, chain, fb, ext) {
     ah = hashStep(ah, ci < 0 && ext ? CHUNK_IDS.length + ext.ids.indexOf(f.chunkId) : ci); ah = hashStep(ah, Math.round(f.splitOffset * 100)); ah = hashStep(ah, Math.round(f.splitLift * 100));
     ah = hashStep(ah, Math.round(f.profileBlend * 1000)); ah = hashStep(ah, f.speedClass);
   }
+  const back = chain.retn ? chain.retn.best : { frac: 0, kMax: 1 / 1e6, exitLen: 0, leadIn: chain.leadIn };   // version 2 has no return arc
   const track = {
-    recipe, grammarVersion: GRAMMAR_VERSION, attempt, length: L, baseWidth: baseW, rollWinding: chain.st.roll, frames: out, chunks, pads, gaps, grid,
+    recipe, grammarVersion: layoutVersion(recipe), attempt, length: L, baseWidth: baseW, rollWinding: chain.st.roll, frames: out, chunks, pads, gaps, grid,
+    crossings: (chain.crossings || []).map((x) => ({ tA: x.sA / chain.st.s, tB: x.sB / chain.st.s, over: x.over })),
     obstacles: [], anchors, geometryHash: gh >>> 0, attrHash: ah >>> 0, exactHash: 0,
-    stats: { ds, kMax: fb.kMax, pitchMax: fb.pitchMax, holonomy: fb.holonomy, maxDrift: fb.maxDrift, wrapGap: fb.wrapGap, maxStep: fb.maxStep, returnFrac: chain.retn.best.frac, returnMinR: 1 / chain.retn.best.kMax, exitLen: chain.retn.best.exitLen, leadIn: chain.retn.best.leadIn },
+    stats: { ds, kMax: fb.kMax, pitchMax: fb.pitchMax, holonomy: fb.holonomy, maxDrift: fb.maxDrift, wrapGap: fb.wrapGap, maxStep: fb.maxStep, returnFrac: back.frac, returnMinR: 1 / back.kMax, exitLen: back.exitLen, leadIn: back.leadIn },
   };
+
   track.exactHash = exactHash(track);
   return track;
 }
@@ -522,6 +495,7 @@ export function exactHash(track) {
  */
 export function buildTrack(recipe, onAttempt) {
   const log = onAttempt;
+  if (layoutVersion(recipe) === 2) return buildLayoutTrack(recipe, onAttempt);
   if (recipe.chunkSequence) { const problems = validateSequence(recipe.chunkSequence); if (problems.length) return { error: 'invalid_sequence', problems }; }
   const reasons = {};
   const note = (attempt, r) => { reasons[r] = (reasons[r] || 0) + 1; log && log(attempt, r); };
@@ -535,6 +509,27 @@ export function buildTrack(recipe, onAttempt) {
     if (fb.pitchMax > G.MAX_PITCH) { note(attempt, 'pitch'); continue; }
     if (selfClearance(fb.frames, TIER_WIDTH[recipe.tier])) { note(attempt, 'self_intersect'); continue; }
     if (fb.L < tl[0] || fb.L > tl[1]) { note(attempt, 'length'); continue; }
+    const track = finalize(recipe, attempt, chain, fb);
+    track.obstacles = planObstacles(track);
+    if (validateFairness(track).length) { note(attempt, 'unfair'); continue; }
+    note(attempt, 'ok');
+    return attachQueries(track);
+  }
+  return { error: 'no_valid_track', reasons };
+}
+
+/** Version 2 (trackLayout.js): plan, walk, frames, the same gates with a wider clearance, the same finalize and planner. */
+function buildLayoutTrack(recipe, onAttempt) {
+  const reasons = {}, W = TIER_WIDTH[recipe.tier];
+  const note = (attempt, r) => { reasons[r] = (reasons[r] || 0) + 1; if (onAttempt) onAttempt(attempt, r); };
+  for (let attempt = 0; attempt < G.MAX_ATTEMPTS; attempt++) {
+    const plan = planLayout(recipe, attempt); if (!plan) { note(attempt, 'no_plan'); continue; }
+    const chain = runPlan(recipe, attempt, plan);
+    const fb = buildFrames(chain.cps, chain.st.roll);
+    if (fb.kMax > G.MAX_CURVATURE) { note(attempt, 'curvature'); continue; }
+    if (fb.pitchMax > G.MAX_PITCH) { note(attempt, 'pitch'); continue; }
+    if (selfClearance(fb.frames, W, TL.GAP)) { note(attempt, 'self_intersect'); continue; }
+    if (fb.L > G.MAX_LENGTH) { note(attempt, 'length'); continue; }
     const track = finalize(recipe, attempt, chain, fb);
     track.obstacles = planObstacles(track);
     if (validateFairness(track).length) { note(attempt, 'unfair'); continue; }

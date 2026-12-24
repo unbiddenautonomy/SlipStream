@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createVehicleSpec, createRacerState, createInputState } from '../../src/contracts.js';
 import { buildFrames } from '../../src/engine/spline.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
-import { getRecipe } from '../../src/tracks/catalog.js';
+import { recipeV1 as getRecipe } from '../lib/synthTracks.mjs';
 import { prepTrack } from '../../src/engine/carPhysics.js';
 import { prepAi, aiDrive, rowSpeed } from '../../src/engine/ai.js';
 import { createAux } from '../../src/engine/race.js';

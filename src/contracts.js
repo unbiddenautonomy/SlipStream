@@ -35,14 +35,18 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 7;
+export const CONTRACT_VERSION = 8;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
  * Any change that makes an existing seed produce different geometry MUST bump this.
  * Recipes, ghosts and Stage 5 share codes carry it.
+ *   1  a walked chain closed by one return arc (trackGrammar.js)
+ *   2  folded plans with hairpins, esses and crossings (trackLayout.js)
  */
-export const GRAMMAR_VERSION = 1;
+export const GRAMMAR_VERSION = 2;
+/** The generator a recipe asks for: 1 for recipes of version 1 and for every chunk sequence (a hand-built circuit, a jet course), else 2. */
+export function layoutVersion(recipe) { return recipe.v === 1 || recipe.chunkSequence ? 1 : 2; }
 
 // ---------------------------------------------------------------------------
 // Fixed numeric contracts
@@ -806,7 +810,7 @@ export function createInputState() {
  * localStorage and, in Stage 5, in a share URL.
  *
  * @typedef {Object} TrackRecipe
- * @property {number} v                 GRAMMAR_VERSION the recipe was made with.
+ * @property {number} v                 GRAMMAR_VERSION the recipe was made with. Version 1 recipes keep their old layout.
  * @property {string} id                Stable id, e.g. 'cyber_grid-pro-03' or 'custom-<seed hex>'.
  * @property {string} name              Display name.
  * @property {ThemeId} themeId
@@ -936,7 +940,9 @@ export function validateTrackRecipe(recipe) {
  *
  * @typedef {Object} TrackDef
  * @property {TrackRecipe} recipe
- * @property {number} grammarVersion
+ * @property {number} grammarVersion         The generator that built it (layoutVersion of the recipe): 1 or 2.
+ * @property {{tA: number, tB: number, over: 1|-1}[]} crossings  Contract set 9. Where the lap crosses itself in plan: the two
+ *                                           arc positions, and which branch is on top (1: the one at tA). Empty for version 1.
  * @property {number} attempt                Generator attempt index that produced this track.
  * @property {number} length                 Total centreline length in metres.
  * @property {number} baseWidth              Tier base width in metres.
@@ -1125,6 +1131,8 @@ export function createRaceEvent(type, racerId, time, value = 0, detail = '', oth
  * @property {{hemi: Object, sun: Object}} [lights]  The scene's HemisphereLight and DirectionalLight. Restyle them;
  *                                never add or remove a light.
  * @property {{group: Object, deck: Object, trim: Object}} [road]  The road's group and its two lit materials.
+ * @property {boolean} [jet]     True in a jet race: a theme with land (src/render/terrain.js) keeps it, and what stands
+ *                                on it, out of the flight corridor.
  */
 
 /** Debug palettes per theme, used until Stage 2 themes replace them. */

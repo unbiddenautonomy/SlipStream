@@ -28,7 +28,7 @@ const car = {
   // longitudinal
   C_ROLL: 1.5, BRAKE: 38, AIRBRAKE_DECEL: 18, BOOST_ACCEL_BONUS: 0.6, OVERDRIVE_ACCEL_BONUS: 0.25, VEFF_MULT_CAP: 1.45,
   // walls and edges
-  CAR_HALF: 0.9, WALL_IMPACT_LOSS: 0.6, WALL_DECEL: 22, WALL_GRAZE: 0.5, WALL_TOUCH: 0.06, WALL_PRESS_REF: 0.15, WALL_REBOUND: 0.12, WALL_REBOUND_MAX: 2.5, EDGE_FALL: 0.3, FALL_DEPTH: 12, SPLIT_EASE: 1.5,
+  CAR_HALF: 0.9, WALL_IMPACT_LOSS: 0.6, WALL_DECEL: 22, WALL_GRAZE: 0.5, WALL_TOUCH: 0.06, WALL_PRESS_REF: 0.15, WALL_REBOUND: 0.12, WALL_REBOUND_MAX: 2.5, EDGE_FALL: 0.3, FALL_DEPTH: 12, FALL_LIP: 1, SPLIT_EASE: 1.5,
   SPLIT_ACTIVE: 0.05,           // m of divider offset or lift above which a split frame separates the branches
   // drift
   DRIFT_STEER_MIN: 0.3, DRIFT_V_MIN: 30, DRIFT_V_EXIT: 22,
@@ -250,8 +250,16 @@ const ai = {
   SIDE_LEN: 5.5, SIDE_GAP: 3.0, LINE_BIAS_MIN_W: 18,
   AG_DEFAULT: 30,               // aG before the first solver step
   // game layer
-  PACE_MIN: 0.62, PACE_MAX: 0.90, SKILL_SPREAD: 0.12, LINE_BIAS_STEP: 0.9, DRIFT_SKILL_MIN: 0.5, ROW_MISS: 0.12,
-  RUBBER: { ENABLED: true, NEAR: 150, FAR: 600, MAX: 0.03, LAMBDA: 0.5 },
+  // skill sets two things: the share of the grip a rival plans its corners with (PACE), and the share of the top speed it
+  // reaches on a straight (EFFORT). At skill 1 both are what the Ace medal times were fitted to
+  PACE_MIN: 0.32, PACE_MAX: 0.90, EFFORT_MIN: 0.70, SKILL_SPREAD: 0.20, LINE_BIAS_STEP: 0.9, DRIFT_SKILL_MIN: 0.5,
+  // mistakes: the chance at skill 0, falling to none at skill 1, times PRESSURE while the player's car is within
+  // PRESSURE_DIST metres behind. ROW: an obstacle row not seen, per row. CORNER: a corner taken at OVER times the speed
+  // the grip allows, per corner. EDGE: a wheel over the side of a road without rails, per bridge
+  MISTAKE: { ROW: 0.18, CORNER: 0.17, OVER: [1.03, 1.20], EDGE: 0.12, EDGE_OUT: 2.5, PRESSURE: 2, PRESSURE_DIST: 60, CORNER_V: 0.90 },
+  // the pack waits for a player who fell behind and keeps up with one who got away: the most it slows and speeds up, at
+  // skill 0 and at skill 1
+  RUBBER: { ENABLED: true, NEAR: 60, FAR: 300, SLOW: [0.18, 0.10], FAST: [0.02, 0.04], LAMBDA: 0.5 },
   OVERDRIVE: { START: 60, STOP: 35, STRAIGHT: 250, STRAIGHT_STOP: 60, SKILL_MIN: 0.3 },
   PAD_BOOST: { LOOK: 120, DX: 4, SKILL_MIN: 0.4 },
   RECHARGE_BELOW: 50,
