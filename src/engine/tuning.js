@@ -107,7 +107,7 @@ const contact = {
   KICK_MAX: 14,                 // m/s sideways a knock has at most
   EDGE_SOFT: 0.3, EDGE_HARD: 8, // on a road without rails a contact under EDGE_HARD m/s pushes a car outward by this share only
   // turning: from SPIN_W rad/s a car hit behind its middle spins (hit at the nose it takes 1 / NOSE as much); less swings the tail
-  SPIN_W: 1.7, NOSE: 0.55, SPIN_V_MIN: 18, SWING: 1, SWING_MAX: 5,
+  SPIN_W: 2.3, NOSE: 0.55, SPIN_V_MIN: 18, SWING: 1, SWING_MAX: 5,
   LEAN: 0.02, LEAN_MAX: 0.12, DIP: 0.16, DIP_MAX: 2.2,       // rad of lean per m/s sideways; m/s into the suspension per m/s lost
   DAMAGE_MIN: 6, DAMAGE: 0.01,  // racer.damage per m/s of closing speed above the minimum
   ROUNDS: 6,                    // passes in which cars that stand three abreast are moved out of each other
@@ -336,6 +336,9 @@ const camera = {
   ROLLRATE_REF: 1.5, ROLLRATE_LAMBDA: 5, FOV_MAX_ROLLING: 84, FP_FOV_MAX_ROLLING: 88, SHAKE_ROLL_CUT: 0.6,
   TRAUMA_DECAY: 1.6, SHAKE_MAX_ANGLE: 1.2 * DEG, SHAKE_MAX_OFFSET: 0.25, SHAKE_FREQS: [17, 23, 29],
   THUMP_OMEGA: 14, THUMP_ZETA: 0.55, THUMP_KICK: 0.35, THUMP_MAX: 0.45,
+  // a contact (engine/hitFeel.js): the view is thrown on toward what was hit, V m/s at full force, on a spring; REDUCED: share of it
+  // with reduced motion, which also has no shake; FP: share in first person; TILT: rad of roll per metre sideways; TRAUMA: shake
+  KICK: { V: 21, OMEGA: 13, ZETA: 0.5, MAX: 1.1, LOOK: 0.35, FP: 0.2, REDUCED: 0.3, TILT: 0.05, DROP: 5, TRAUMA: 0.75 },
   // trauma added by player events (06 section 6.3, "Shake and thump")
   TRAUMA: { SCRAPE_K: 0.06, SCRAPE_MAX: 0.35, HIT: 0.6, SHIELD: 0.3, BUMP: 0.15, BOOST: 0.15, LAND_DIV: 40, LAND_MIN: 0.1, LAND_MAX: 0.4, WRECK: 0.8 },
   // Stage 4 (prompt 8.4): the jet's cameras, placed in track coordinates and clamped inside the corridor's solids

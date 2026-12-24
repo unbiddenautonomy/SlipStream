@@ -134,7 +134,7 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 | `engine/obstacles.js` | `planObstacles`, `validateFairness`, `blockedIntervals`, `prepRows`, `activeObstacles`, `nextRowAfter`, `rowAfter`, `obstacleHash`, `padHash` |
 | `engine/ghost.js` | `createGhost(record)`, `ghostStep(race)`, `loadGhost(storage, key)`, `storeGhostLap(storage, key, lap)`, `touchGhostIndex`, `encodeSamples`, `decodeSamples` |
 | `engine/storage.js` | `storage`, `createStorage(backend)`, `loadSettings`, `saveSettings`, `DEFAULT_SETTINGS`, `loadCustomTracks`, `addCustomTrack(recipe, keyOf)`, `loadBest`, `recordBest` |
-| `engine/audio.js` | `createAudio({ AudioContext? }) → { unlock, setMuted, setVolume, setMusic, setMusicVolume, startRace(track, config), endRace, update(player, track, dt, { phase, finalLap, paused }), onEvent(e), dispose }` |
+| `engine/audio.js` | `createAudio({ AudioContext? }) → { unlock, setMuted, setVolume, setMusic, setMusicVolume, startRace(track, config), endRace, update(player, track, dt, { phase, finalLap, paused, rubbing }), onEvent(e), onContact(feel), dispose }` |
 | `engine/musicPattern.js`, `engine/music.js` | `buildSong(seed, themeId)`, `songHash`; `createMusic(ctx, out, noiseBuffer)`, `musicIntensity`, `layerGain`, `midiHz`, `stepSeconds`, `MUSIC`, `MIX` |
 | `tracks/catalog.js` | `buildCatalog(masterSeed, overrides)`, `getRecipe(id)`, `recipesFor(themeId, tier)`, `makeRandomRecipe`, `nextSeed`, `seedFromText`, `trackKey`, `CURATED_OVERRIDES` |
 | `tracks/curation.js` | `checkCuratedTrack(track, tier)`, `curate(golden, overrides)`, `goldenEntry`, `overridesSource(picks)` |
@@ -142,7 +142,7 @@ Every built circuit is a `TrackDef` whose fields map one-to-one onto the layers.
 | `ui/hud.js` | `createHud(root, { onMenu }) → { update(race, view), onEvent(e), show, hide, toast, setDebugInfo, isShown, dispose }`, `toastFor(e)`, `formatTime` |
 | `ui/trackStudio.js` | `createTrackStudio(root, deps) → { open(recipe), adopt(track), close(), select, raceShortcut, isOpen, recipe, track, dispose }` |
 | `render/debugScene.js` | `createDebugScene() → { scene, loadTrack(track, hooks), setObstacles(list), update(race, view, dt), setStudioTime, setDebugVisible, dispose, disposeAll, track }` |
-| `render/cameraRig.js` | `createCameraRig(camera) → { mode, setMode('CHASE' \| 'FIRST_PERSON' \| 'ORBIT'), setOrbitTrack(track), snap(view), update(view, dt), onEvent(e), setReducedMotion, reducedMotion, debug }` |
+| `render/cameraRig.js` | `createCameraRig(camera) → { mode, setMode('CHASE' \| 'FIRST_PERSON' \| 'ORBIT'), setOrbitTrack(track), snap(view), update(view, dt), onEvent(e), onContact(feel), setReducedMotion, reducedMotion, debug }` |
 
 ### Stage 2 — Procedural art and themes
 
@@ -433,7 +433,7 @@ Resuming a pause taken while racing enters the `'resuming'` app state for 1.2 s 
 | `src/ui/device.js` | Is this a touch device, a small one, held sideways? Puts `touch` and `compact` on `<html>`, shows the "turn your phone" card, takes a phone's race to full screen and landscape where the browser can. `?touch=1` or `0` forces it. |
 | `src/ui/viewport.js` | The part of the window a player can really see. `viewSize()` is the only place that reads the window's height; `watchViewport` keeps it in `--vh`, keeps `--guard`, and sends the `resize` that Safari forgets. |
 | `src/ui/mobile.css` | Every phone rule, scoped to those two classes. |
-| `src/ui/haptics.js` | `hapticFor(event)`, pure: the vibration pattern of a race event of the player, or null. `createHaptics(settings)` buzzes where the browser can (`settings.haptics`, default on). |
+| `src/ui/haptics.js` | `hapticFor(event)`, pure: the vibration pattern of a race event of the player, or null. `createHaptics(settings)` buzzes where the browser can (`settings.haptics`, default on). `hapticForContact(feel)`: the same for a contact, longer with its force. |
 | `src/ui/controlsCard.js` | The on-screen controls in words, pure (`controlRows(jet, settings)`): the pause menu's rows on a phone, and the card shown once before the first race with each vehicle. |
 | `src/ui/input.js` | A third source next to keys and pad: `touch` (held values), `press(name)`, `releaseTouch()`, `lastDevice`, `useDevice(name)`. |
 
@@ -470,6 +470,9 @@ Not a stage: cars only, a jet's hit is unchanged. It replaces the first impact p
 | `src/engine/carContact.js` | `createCarContacts(race)`, used by `race.js` in every car race (`race.contacts`): `step`, `settle`, `overlap`. |
 | `src/engine/impact.js` | `impactGeometry`, `impactKeep`, `impactSpeed`, `impactDamage`, `applyCarImpact`, `turnPath`, `stepSpin`, `stepKick`, `startSpin`, `stepSpinOut`. |
 | `src/engine/obstacles.js` | `standingIntervals`: `blockedIntervals` without the barricades that are down. Rivals, projectiles and near misses ask this one. |
+| `src/engine/hitFeel.js` | `hitFeel(record, id, out)`: the one scale of force (0 to 1) and the kind of a contact (`scrape`, `knock`, `crunch`, `smash`, `zap`) that the camera, sparks, sound and vibration read. `felt(e, jetRace)`: events that are contacts and so are not shown again. |
+| `src/render/contactFx.js` | Sparks and dust from the point of a contact, sparks between cars that rub, tyre smoke of a spin, smoke and sparks a damaged car trails. |
+| `src/render/smoke.js` | A pool of 96 soft puffs in one draw call, lit by the theme's sky and sun, always below the bloom threshold. |
 | `src/render/debris.js` | The pieces of a broken barricade, cut out of its model at load; a fixed pool in track coordinates. |
 | `src/render/obstacleSkins.js`, `obstacleModels.js` | `update(tau, brokenUntil, panelsDown)`: barricades are drawn one by one. |
 | `scripts/lib/impactChecks.mjs` | The rig (one car, one obstacle, a flat straight), the closing crusher, two cars that meet, the rammer (30 circuits) and the `impact` check. |
@@ -486,7 +489,8 @@ Not a stage: cars only, a jet's hit is unchanged. It replaces the first impact p
 - **Moving a racer by hand** (tests, tools): set `aux.s` and `x`, then call `race.place(id)`. The contacts sweep from where the car was a step ago.
 - **Never stuck, never inside.** After a step no car is more than 5 cm inside a solid or another car (checked in the rig, the rammer and every race of `validate`). A car that leans on a face for 2.5 s goes to the drone. The drone sets no car down in front of a row, nor on another car: it looks for a free place beside, else it waits.
 - **The path and the body.** A contact turns the path (`aux.psiV`); `turnPath` puts the difference into the fishtail, so the body never jumps. Everything a contact adds rests at exactly 0: `spinVis`, `kickS`, `kickX`.
-- **Events.** `IMPACT` carries side and squareness and is separate from `HIT`. `race.contact[id]` has the place, the normal and the strength (speed lost; between cars the closing speed) of a racer's latest contact, `race.rub[id]` the same while two cars slide along each other, for the look and the sound. `RACE_EVENTS` order is part of the race fingerprints: append, never insert.
+- **Look, sound and vibration.** They follow `race.contact`, not the events: `main.js` (`fanContacts`) looks once a frame for records it has not shown, turns each into a `feel` and hands it to `cameraRig`, `audio`, `haptics` and `scene`. So a contact is shown once, whatever number of events it sent, also when a shield or the protection time swallowed the hit. In a jet race nothing of this runs and the events are used as before. The camera is thrown toward what was hit (`TUNING.camera.KICK`; 30 % of it and no shake with reduced motion). The shock ring is for weapons, landings and the drone only.
+- **Events.** `IMPACT` carries side and squareness and is separate from `HIT`. `race.contact[id]` has what was hit (`'rail'`, `'car'`, `'smash'` or the obstacle's kind), the place, the normal and the strength (speed lost; between cars the closing speed) of a racer's latest contact (of several within 0.04 s the hardest), `race.rub[id]` the same while two cars slide along each other, for the look and the sound. `RACE_EVENTS` order is part of the race fingerprints: append, never insert.
 - **Damage.** `RacerState.damage` (0 to 1) rises with obstacle, weapon and hard rail hits, repairs after 4 s without one, and is cleared by a wreck. No engine rule reads it.
 - **Toasts.** A pop-up says only what nothing else on the screen says: the lap time (its difference to the best and a better medal on the same line), `FINAL LAP`, `OUT OF BOUNDS`, and the answers to a key press or a lost controller. Everything else is shown by the car, the sparks, the sound or a readout. The drift and slipstream readouts are hidden while idle, the Capacitor's label is an icon (with `SYSTEM LIMP` and its timer in Limp Mode), the seeker warning is an icon, and the total time is on the results screen only.
 - **An outward shove relies on rails.** Every obstacle row stands on a railed frame (generator rule V4). If that rule changes, `impactGeometry` must throw inward at an open edge.

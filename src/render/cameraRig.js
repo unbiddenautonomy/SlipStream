@@ -1,7 +1,7 @@
 // src/render/cameraRig.js — cameras (plan 06 section 6.3; Studio preview orbit, plan 04 section 4.4; 01 items F1 to F3).
 //
 // createCameraRig(camera) -> { setMode(mode), mode, setOrbitTrack(track), snap(view), update(view, dt), onEvent(e),
-//                              setReducedMotion(b) }
+//                              onContact(feel), setReducedMotion(b) }
 // Modes: 'CHASE' and 'FIRST_PERSON' (the race; `C` toggles them) and 'ORBIT' (internal, the Studio preview).
 //
 // A race view is { track, time, player } where player carries the interpolated pose { t, x, y, pitch, suspension }
@@ -23,7 +23,7 @@ import { jetBasis } from './jetPose.js';
 const CAM = TUNING.camera;
 /** Studio preview orbit (plan 04 section 4.4). */
 const ORBIT = CAM.ORBIT;
-const CH = CAM.CHASE, FP = CAM.FP, TR = CAM.TRAUMA, JC = CAM.JET, J = TUNING.jet;
+const CH = CAM.CHASE, FP = CAM.FP, TR = CAM.TRAUMA, KI = CAM.KICK, JC = CAM.JET, J = TUNING.jet;
 export const JET_EYE = [0, 0.40, -0.95];     // the pilot's eye in the jet's model space (jetRig JET.EYE)
 const DEG = Math.PI / 180;
 const RACE_NEAR = 0.3, RACE_FAR = 6000;
@@ -43,6 +43,7 @@ export function createCameraRig(camera) {
   const up = new Vector3(0, 1, 0), fwdS = new Vector3(0, 0, -1), fwd = new Vector3();
   const eye = new Vector3(), look = new Vector3(), right = new Vector3(), tmp = new Vector3();
   let fov = CH.FOV_MIN, rollRate = 0, trauma = 0, thump = 0, thumpVel = 0, clock = 0;
+  let kickS = 0, kickX = 0, kickVS = 0, kickVX = 0;      // the throw of a contact: metres along the road and across it, and their speeds
   let needSnap = true;
   // jet camera state: the smoothed offset from the jet in track coordinates, the camera's bank, the spin of a roll
   const jet = { ds: JC.BACK, dx: 0, dy: JC.RISE, bank: 0, roll: 0, spinDir: 0, rollCamera: 'steady', speedScale: 1 };
@@ -116,6 +117,8 @@ export function createCameraRig(camera) {
       const h = Math.min(SPRING_DT, left); left -= h;
       thumpVel += (-CAM.THUMP_OMEGA * CAM.THUMP_OMEGA * thump - 2 * CAM.THUMP_ZETA * CAM.THUMP_OMEGA * thumpVel) * h;
       thump = clamp(thump + thumpVel * h, -CAM.THUMP_MAX, CAM.THUMP_MAX);
+      kickVS += (-KI.OMEGA * KI.OMEGA * kickS - 2 * KI.ZETA * KI.OMEGA * kickVS) * h; kickS = clamp(kickS + kickVS * h, -KI.MAX, KI.MAX);
+      kickVX += (-KI.OMEGA * KI.OMEGA * kickX - 2 * KI.ZETA * KI.OMEGA * kickVX) * h; kickX = clamp(kickX + kickVX * h, -KI.MAX, KI.MAX);
     }
   }
 
@@ -133,7 +136,7 @@ export function createCameraRig(camera) {
     if (p.jet) { snapJet(view); return; }
     view.track.getFrameAt(p.t, fr);
     surfaceBasis(fr, p.x, eX, nL);
-    nLprev.copy(nL); up.copy(nL); rollRate = 0; thump = 0; thumpVel = 0;
+    nLprev.copy(nL); up.copy(nL); rollRate = 0; thump = 0; thumpVel = 0; kickS = kickX = kickVS = kickVX = 0;
     const q = shared(view, 0);
     facing(p, q, mode === 'FIRST_PERSON' ? FP.SLIP_SHARE : CH.SLIP_SHARE, fwdS);
     fov = fovTarget(p, q);
@@ -160,6 +163,10 @@ export function createCameraRig(camera) {
       eye.copy(P).addScaledVector(fwdS, -dist).addScaledVector(up, CH.HEIGHT + thump);
       look.copy(P).addScaledVector(fwdS, CH.LOOK_AHEAD).addScaledVector(up, CH.LOOK_UP);
     }
+    // the throw of a contact: the eye goes on toward what was hit, the look point less, so the view also turns a little
+    const thrown = fpMode ? KI.FP : 1;
+    eye.addScaledVector(fr.tangent, thrown * kickS).addScaledVector(eX, thrown * kickX);
+    look.addScaledVector(fr.tangent, thrown * KI.LOOK * kickS).addScaledVector(eX, thrown * KI.LOOK * kickX);
     fov = damp(fov, fovTarget(p, q), CAM.FOV_LAMBDA, dt);
     setProjection(fov);
 
@@ -172,6 +179,7 @@ export function createCameraRig(camera) {
     camera.position.copy(eye).addScaledVector(right, amount * CAM.SHAKE_MAX_OFFSET * n1).addScaledVector(up, amount * CAM.SHAKE_MAX_OFFSET * n2);
     camera.up.copy(up);
     camera.lookAt(look);
+    if (kickX !== 0) camera.rotateZ(-KI.TILT * kickX);
     if (amount > 0) {
       camera.rotateX(amount * CAM.SHAKE_MAX_ANGLE * n0);
       camera.rotateY(amount * CAM.SHAKE_MAX_ANGLE * n1);
@@ -262,6 +270,15 @@ export function createCameraRig(camera) {
     else if (view && view.track) { if (view.player.jet && view.corridor) updateJet(view, dt); else updateRace(view, dt); }
   }
 
+  /** A contact of the player's car (engine/hitFeel.js): a throw toward what it hit and a shake, both by its force. */
+  function onContact(f) {
+    if (f.id !== 0) return;
+    const v = KI.V * f.force * (reducedMotion ? KI.REDUCED : 1);
+    kickVS -= v * f.ns; kickVX -= v * f.nx;
+    if (f.ns === 0 && f.nx === 0) thumpVel -= KI.DROP * (reducedMotion ? KI.REDUCED : 1);      // a crusher came down on it
+    trauma = Math.min(1, trauma + KI.TRAUMA * f.force);
+  }
+
   /** Player events add trauma or kick the thump spring (06 section 6.3, "Shake and thump"). */
   function onEvent(e) {
     const mine = e.racerId === 0 || (e.type === 'bump' && e.otherId === 0);
@@ -276,7 +293,7 @@ export function createCameraRig(camera) {
         if (e.detail !== 'hop') trauma += clamp(e.value / TR.LAND_DIV, TR.LAND_MIN, TR.LAND_MAX);
         thumpVel -= CAM.THUMP_KICK * (reducedMotion ? 0.5 : 1) * e.value;
         break;
-      case 'wreck': trauma += TR.WRECK; break;
+      case 'wreck': if (e.detail !== 'crash') trauma += TR.WRECK; break;      // a crash was felt when it happened
       case 'respawn': needSnap = true; break;
       case 'barrel_roll': if (e.value !== 0) jet.spinDir = e.value; break;
       default:
@@ -294,6 +311,7 @@ export function createCameraRig(camera) {
     snap,
     update,
     onEvent,
+    onContact,
     setReducedMotion(b) { reducedMotion = !!b; },
     /** 'steady' (default: no view follows a barrel roll) or 'spin' (the first-person view turns with it). */
     setRollCamera(m) { jet.rollCamera = m === 'spin' ? 'spin' : 'steady'; },
@@ -305,6 +323,6 @@ export function createCameraRig(camera) {
     get jetPoint() { return cpt; },
     get reducedMotion() { return reducedMotion; },
     /** For the debug overlay and the dev checks. */
-    get debug() { return { fov, trauma, thump, rollRate, up: up.clone() }; },
+    get debug() { return { fov, trauma, thump, rollRate, kickS, kickX, up: up.clone() }; },
   };
 }

@@ -60,7 +60,8 @@ import { createCameraRig } from './render/cameraRig.js';
 import { createInput } from './ui/input.js';
 import { createDevice, startsAsTouch } from './ui/device.js';
 import { viewSize, watchViewport } from './ui/viewport.js';
-import { createHaptics, hapticFor, HAPTIC } from './ui/haptics.js';
+import { createHaptics, hapticFor, hapticForContact, HAPTIC } from './ui/haptics.js';
+import { createFeel, hitFeel, felt } from './engine/hitFeel.js';
 import { createTouchControls } from './ui/touchControls.js';
 import { createTilt } from './ui/tilt.js';
 import { createControlsCard } from './ui/controlsCard.js';
@@ -556,7 +557,7 @@ const PLAYER_KEYS = ['speed', 'vx', 'vy', 'yawSlip', 'boostTimer', 'steer', 'bar
 const newPose = () => ({ t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0 });
 const view = {
   track: null, time: 0, cameraMode: 'CHASE', hidePlayer: false, alpha: 1,
-  prev: [], racers: [],
+  prev: [], racers: [], contactSeen: [],                 // contactSeen: race time of each racer's last contact that was shown
   ghost: null, ghostPrev: newPose(), ghostCur: newPose(), ghostOut: newPose(), ghostWas: false, storedBestLap: null,
   player: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0, speed: 0, vx: 0, yawSlip: 0, boostTimer: 0, vy: 0, steer: 0, barrelTimer: 0, boundary: 0, spinTimer: 0, jet: false },
   corridor: null, speedScale: 1,                      // a jet race: the race's per-track data (tk.jet) for the camera
@@ -700,6 +701,7 @@ function startRace(kind = state.raceKind, painted = false) {
   view.corridor = race.jetRace ? race.tk : null; view.speedScale = config.speedScale;
   view.prev = race.racers.map((r) => poseOf(r, newPose()));
   view.racers = race.racers.map((r) => poseOf(r, newPose()));
+  view.contactSeen = race.racers.map(() => -Infinity);
   loop.acc = 0; loop.alpha = 0;
   interpolate(0);
   cameraRig.setMode(cameraMode);
@@ -872,13 +874,30 @@ function onEvent(e) {
   if ((e.type === 'respawn' || e.type === 'wreck') && view.prev[e.racerId]) poseOf(state.race.racers[e.racerId], view.prev[e.racerId]);   // no slide across the map
 }
 function fanOut(e) {
-  if (input.lastDevice === 'touch') haptics.pulse(hapticFor(e));
   hud.onEvent(e);
-  cameraRig.onEvent(e);
-  audio.onEvent(e);
   state.hooks.progression.onRaceEvent(e, hookCtx());
-  scene.onEvent?.(e);
+  if (!felt(e, state.race.jetRace)) {                // a contact is shown by fanContacts, once, by its force
+    if (input.lastDevice === 'touch') haptics.pulse(hapticFor(e));
+    cameraRig.onEvent(e);
+    audio.onEvent(e);
+    scene.onEvent?.(e);
+  }
   onEvent(e);
+}
+/** The contacts since the last frame (race.contact): the player's shake the view, sound and buzz; everyone's make sparks. */
+const feel = createFeel();
+const RUB_FRESH = 0.05;                              // s: two cars that touched this lately still slide along each other
+function fanContacts(race) {
+  for (let id = 0; id < race.contact.length; id++) {
+    const c = race.contact[id];
+    if (!(c.time > view.contactSeen[id])) continue;
+    view.contactSeen[id] = c.time;
+    hitFeel(c, id, feel);
+    if (input.lastDevice === 'touch') haptics.pulse(hapticForContact(feel));
+    cameraRig.onContact(feel);
+    audio.onContact(feel);
+    scene.onContact?.(feel);
+  }
 }
 
 /**
@@ -1066,6 +1085,7 @@ renderer.setAnimationLoop((now) => {
     if (steps === maxSteps) loop.acc = 0;
     loop.alpha = loop.acc / FIXED_DT;
     race.drainEvents(fanOut);
+    fanContacts(race);
     if (race.results && state.app === 'race') showResults();
   }
   if (state.race && state.app !== 'studio') {
@@ -1086,6 +1106,7 @@ renderer.setAnimationLoop((now) => {
     audio.update(player, view.track, dtReal, {
       phase: state.race.phase, paused: state.app === 'paused' || state.app === 'resuming' || still,
       finalLap: laps >= 2 && player.lap >= laps && !player.finished,
+      rubbing: state.race.time - state.race.rub[0].time < RUB_FRESH && state.race.rub[0].speed > 1,
       jet: !!state.race.jetRace, airBrake: !!playerInput.airBrake,
     });
     if (state.hooks) state.hooks.theme.update(dtScene, { time: state.race.time, player });

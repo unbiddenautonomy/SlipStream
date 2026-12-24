@@ -14,7 +14,7 @@ import {
   DynamicDrawUsage, Group, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   OctahedronGeometry, PlaneGeometry, RingGeometry, ShaderMaterial, Vector3,
 } from 'three';
-import { FIXED_DT, RACE_EVENTS as EV, createTrackFrame } from '../contracts.js';
+import { FIXED_DT, RACE_EVENTS as EV, WEAPONS, createTrackFrame } from '../contracts.js';
 import { mulberry32 } from '../engine/prng.js';
 import { contactOffset } from './roadProfile.js';
 import { jetToWorld } from '../engine/jetPhysics.js';
@@ -28,7 +28,9 @@ export const VFX = Object.freeze({
   streakNear: 2, streakFar: 60, streakRadius: Object.freeze([2.5, 9]), streakV0: 55, streakV1: 110,
   emitRange: 400, driftColors: Object.freeze([0x4da6ff, 0xffa028]),
   eyeFade: Object.freeze([1.5, 6]),                   // m: bolts and seekers this close to the eye shrink and dim (Opus addition)
+  sparkFade: Object.freeze([0.5, 3]),                 // m: sparks do too
 });
+const SHOTS = new Set(WEAPONS);
 const STREAKS_MAX = 800, EVENT_RING = 32, NEW_JUMP = 30, SEED = 0x5f3c2a17;
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smooth = (e0, e1, v) => { const u = clamp01((v - e0) / (e1 - e0)); return u * u * (3 - 2 * u); };
@@ -202,9 +204,10 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
 
   // ---- sparks
   const NS = VFX.sparks;
-  const sparkMat = glowMat(0xffffff, 1);
-  const sparks = mk(new BoxGeometry(0.05, 0.05, 0.5), sparkMat, NS, RENDER_ORDER.effect, true);
+  const sparkMat = glowMat(0xffffff, 1, { transparent: true, blending: AdditiveBlending });      // a dying spark fades, it does not turn black
+  const sparks = mk(new BoxGeometry(0.035, 0.035, 0.45), sparkMat, NS, RENDER_ORDER.effect, true);
   const sp = new Float32Array(NS * 3), sv = new Float32Array(NS * 3), sg = new Float32Array(NS * 3), sl = new Float32Array(NS), sm = new Float32Array(NS), sh = new Float32Array(NS * 3);
+  const sz = new Float32Array(NS).fill(1);
   let sparkCursor = 0;
   const cosHalf = Math.cos((VFX.sparkConeDeg / 2) * Math.PI / 180);
 
@@ -248,7 +251,7 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
   const m = new Matrix4(), col = new Color();
 
   // ---------------------------------------------------------------------------------------------------------------
-  function emit(px, py, pz, dx, dy, dz, gx, gy, gz, count, hex, vx, vy, vz) {
+  function emit(px, py, pz, dx, dy, dz, gx, gy, gz, count, hex, vx, vy, vz, size = 1) {
     if (reduced) count = Math.max(1, Math.round(count / 2));
     glowColor(hex, 1, col);
     // a basis around the cone axis d
@@ -264,7 +267,7 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
       sv[i * 3] = ex * speed + VFX.sparkInherit * vx; sv[i * 3 + 1] = ey * speed + VFX.sparkInherit * vy; sv[i * 3 + 2] = ez * speed + VFX.sparkInherit * vz;
       sg[i * 3] = gx; sg[i * 3 + 1] = gy; sg[i * 3 + 2] = gz;
       sm[i] = sl[i] = VFX.sparkLife[0] + (VFX.sparkLife[1] - VFX.sparkLife[0]) * rng();
-      sh[i * 3] = col.r; sh[i * 3 + 1] = col.g; sh[i * 3 + 2] = col.b;
+      sh[i * 3] = col.r; sh[i * 3 + 1] = col.g; sh[i * 3 + 2] = col.b; sz[i] = size;
     }
   }
 
@@ -312,14 +315,16 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
         if (e.detail === 'PLASMA_BOLT' || e.detail === 'SEEKER_MISSILE') sparksAt(id, r, 0, 0.3, -2.1, 1, 1, 6, palette.weaponPad);
         break;
       case EV.HIT:
+        // a weapon, or a jet that hit an obstacle; what a car's body hits is shown by contactFx.js, without a ring
         sparksAt(id, r, 0, 0.4, 0, 1, 1, 24, palette.hazardGlow);
-        if (e.detail === 'SHOCK_MINE') ring(r.t, r.x, 14, palette.weaponPad, y); else ring(r.t, r.x, 9, palette.hazardGlow, y);
+        if (e.detail === 'SHOCK_MINE') ring(r.t, r.x, 14, palette.weaponPad, y); else if (SHOTS.has(e.detail)) ring(r.t, r.x, 9, palette.hazardGlow, y);
         break;
       case EV.SHIELD_BLOCK:
         if (id < VFX.domes) domeFlash[id] = 1;
         sparksAt(id, r, 0, 0.5, 0, 1, 1, 10, palette.rechargePad);
         break;
       case EV.WRECK:
+        if (e.detail === 'crash') break;                      // the drone fetches a car whose crash was shown when it happened
         sparksAt(id, r, 0, 0.4, 0, 1, 1, 40, palette.hazardGlow);
         if (e.detail !== 'gap' && e.detail !== 'abyss') ring(r.t, r.x, 9, palette.hazardGlow, y);
         break;
@@ -352,7 +357,7 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
       const r = racers[id];
       if (r.respawnTimer > 0 || !inRange(r, player)) { scrapeAcc[id] = 0; driftAcc[id] = 0; continue; }
       if (r.isScraping) {
-        const side = r.x >= 0 ? 1 : -1;
+        const hit = race.contact[id], side = hit.kind === 'rail' && !race.jetRace ? -hit.nx : r.x >= 0 ? 1 : -1;      // in a branch of a split either rail can be on either side
         scrapeAcc[id] += dt;
         for (let k = 0; scrapeAcc[id] >= 1 / 30 && k < 4; k++) { scrapeAcc[id] -= 1 / 30; sparksAt(id, r, side * 0.95, 0.2, 0, 0, -side, 2, palette.rail); }
       } else scrapeAcc[id] = 0;
@@ -465,9 +470,12 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
       let xx = ay * zz, xy = -ax * zz, xz = ax * zy - ay * zx;          // (a x z)
       const xl = Math.hypot(xx, xy, xz) || 1; xx /= xl; xy /= xl; xz /= xl;
       const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
-      m.set(xx, yx, zx, sp[o], xy, yy, zy, sp[o + 1], xz, yz, zz, sp[o + 2], 0, 0, 0, 1);
+      // smaller as it dies, and gone before it is a slab across the eye
+      const f = sl[i] / sm[i], ce = camera.matrixWorld.elements;
+      const q = sz[i] * (0.4 + 0.6 * f) * smooth(VFX.sparkFade[0], VFX.sparkFade[1], Math.hypot(sp[o] - ce[12], sp[o + 1] - ce[13], sp[o + 2] - ce[14]));
+      m.set(xx * q, yx * q, zx * q, sp[o], xy * q, yy * q, zy * q, sp[o + 1], xz * q, yz * q, zz * q, sp[o + 2], 0, 0, 0, 1);
       sparks.setMatrixAt(n, m);
-      const f = sl[i] / sm[i], lv = GLOW.spark * f * f;
+      const lv = GLOW.spark * f * f;
       ia[n * 3] = sh[o] * lv; ia[n * 3 + 1] = sh[o + 1] * lv; ia[n * 3 + 2] = sh[o + 2] * lv;
       n++;
     }
@@ -534,6 +542,8 @@ export function createCombatVfx({ track, prep, def, camera, lights, ships, quali
       evHead = (evHead + 1) % EVENT_RING; if (evCount < EVENT_RING) evCount++;
     },
     update,
+    /** Sparks for contactFx.js: `count` at p in a cone about d, falling against `up`, with the velocity v; size 1 as here. */
+    spray(p, d, up, v, count, hex, size) { emit(p.x, p.y, p.z, d.x, d.y, d.z, -up.x, -up.y, -up.z, count, hex, v.x, v.y, v.z, size); },
     get stats() { return { bolts: bolts.count, seekers: seekers.count, mines: mines.count, sparks: sparks.count, rings: rings.count, domes: domes.count, streaks: streaks.visible ? streaks.count : 0 }; },
     dispose() {
       reset();

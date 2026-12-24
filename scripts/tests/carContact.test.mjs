@@ -33,7 +33,7 @@ test('a slam: the other car is pushed off its line, the heavier one less', () =>
 });
 
 test('a nose on a rear corner: lightly the tail swings, hard the car spins once and faces forward again', () => {
-  const tap = meet({ vA: 84, dx: 2.2, ds: 3.2, psiA: 0.07 }), pit = meet({ vA: 84, dx: 2.4, ds: 3.4, psiA: 0.12, secs: 4 });
+  const tap = meet({ vA: 84, dx: 2.2, ds: 3.2, psiA: 0.07 }), pit = meet({ vA: 84, dx: 2.4, ds: 3.4, psiA: 0.17, secs: 4 });
   assert.ok(!has(tap, 'spin') && tap.b.yaw > 0.04 && tap.b.yaw < 0.4, JSON.stringify(tap.b));
   const spin = pit.events.filter((e) => e.type === 'spin');
   assert.ok(spin.length === 1 && spin[0].racerId === 1 && spin[0].value === -1, 'pushed right at the tail, it turns left');
@@ -132,7 +132,7 @@ test('on a road without rails a rub does not push a car off, a slam may', () => 
 });
 
 test('a spin takes SPIN_TIME, nobody drives meanwhile, and the car cannot be spun again at once', () => {
-  const r = meet({ vA: 84, dx: 2.4, ds: 3.4, psiA: 0.12, secs: 0.3 }), race = r.race, c = race.racers[1];
+  const r = meet({ vA: 84, dx: 2.4, ds: 3.4, psiA: 0.17, secs: 0.3 }), race = r.race, c = race.racers[1];
   assert.ok(c.spinTimer > 0.8 && c.throttle === 0);
   let turned = 0, prev = c.yawSlip, t = 0; const v0 = c.speed;
   race.aux[0].s -= 300; race.place(0);                                // the other car is gone

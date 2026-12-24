@@ -2,14 +2,14 @@
 //
 // createWorldScene({ pipeline, themes, camera }) -> {
 //   scene, loadTrack(track, hooks), setObstacles(defs), update(race, view, dt), setStudioTime(tau), dispose(),
-//   setLook(hooks), setQuality(profile), setFogScale(k), setFirstPerson(on), setReducedMotion(on), onEvent(e), info(),
+//   setLook(hooks), setQuality(profile), setFogScale(k), setFirstPerson(on), setReducedMotion(on), onEvent(e), onContact(feel), info(),
 //   setJetRace({ elements, corridor } | null) }
 // Stage 4: in a jet race the rings, aerial hazards and corridor cues are drawn (jetElementSkins.js), and every landmark,
 // sign or scenery instance that reaches inside the jet corridor is hidden until the race ends (jetCorridor.js).
 //
 // Created once. It owns the Scene, its FogExp2 (restyled, never replaced), the light rig (1 hemisphere, 1 directional,
 // 4 point lights; created once, restyled; the directional one casts shadows where the look and the quality ask: sunShadow.js), the cockpit visor (camera-bound, created once) and, per
-// track, the kits that stand on the road: road, signs, obstacle skins, landmarks, ships, car trails, combat effects. The theme hooks own the surroundings: sky, fog and light values, reflections,
+// track, the kits that stand on the road: road, signs, obstacle skins, landmarks, ships, car trails, combat effects, contact effects. The theme hooks own the surroundings: sky, fog and light values, reflections,
 // scenery. Presentation only: it reads the track, the obstacle defs and the public race state, never race.aux.
 // update order (4.3): render clock, tau, road, obstacles (at tau), signs, landmarks, ships, effects, target, visor;
 // nothing reads the camera pose.
@@ -26,6 +26,7 @@ import { createShipRig } from './shipRig.js';
 import { createCarTrails } from './carTrails.js';
 import { createCombatVfx } from './combatVfx.js';
 import { createDebris } from './debris.js';
+import { createContactFx } from './contactFx.js';
 import { createCockpitVisor, CAR_VISOR, JET_VISOR } from './cockpitVisor.js';
 import { createPitchLadder } from './jetLadder.js';
 import { createTipRibbons } from './jetTips.js';
@@ -58,7 +59,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
   const ladder = createPitchLadder({ camera });          // Stage 4: the jet canopy's pitch ladder, created once
   const target = { id: -1, distance: 0, kind: 0 };
 
-  let track = null, hooks = null, prep = null, rings = null, road = null, furniture = null, obstacles = null, signs = null, landmarks = null, ships = null, trails = null, vfx = null, debris = null;
+  let track = null, hooks = null, prep = null, rings = null, road = null, furniture = null, obstacles = null, signs = null, landmarks = null, ships = null, trails = null, vfx = null, debris = null, contactFx = null;
   let jetSkins = null, jetData = null, jetHidden = null;   // Stage 4: the jet race's skins, plan and hidden scenery
   let shipsMarked = 0;                                     // racers' models already flagged for the sun's shadows (markShips)
   let tips = null;                                    // Stage 4: wingtip vapour, in a jet race instead of the car trails
@@ -171,6 +172,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     if (landmarks) { landmarks.dispose(); landmarks = null; }
     if (vfx) { vfx.dispose(); vfx = null; }
     if (debris) { debris.dispose(); debris = null; }
+    if (contactFx) { contactFx.dispose(); contactFx = null; }
     if (trails) { trails.dispose(); trails = null; }
     if (tips) { tips.dispose(); tips = null; }
     visor.setLayout(CAR_VISOR);
@@ -210,6 +212,9 @@ export function createWorldScene({ pipeline, themes, camera }) {
     scene.add(vfx.group);
     debris = createDebris({ track });
     scene.add(debris.group);
+    contactFx = createContactFx({ track, prep, def, ships, spray: vfx.spray, quality: profile });
+    contactFx.setReducedMotion(reducedMotion);
+    scene.add(contactFx.group);
     jetSkins = createJetElementSkins({ track, def, quality: profile.id });
     scene.add(jetSkins.group);
     visor.setLook(def); ladder.setLook(def);
@@ -240,6 +245,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     landmarks.setLook(def);
     ships.setLook(def, assets.carEnv);
     vfx.setLook(def);
+    contactFx.setLook(def);
     visor.setLook(def); ladder.setLook(def);
     if (jetSkins) jetSkins.setLook(def);
     const ctx = buildContext();
@@ -291,6 +297,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
       sunShadow.update(camera);
       if (trails) trails.update(race, view, dt);
       if (tips) tips.update(race, view, dt);
+      if (contactFx) contactFx.update(race, view, dt);
       if (vfx) vfx.update(race, view, dt);
       if (debris) debris.update(race, dt);
       if (jetSkins) jetSkins.update(race, view, dt);
@@ -303,6 +310,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     setQuality(p) {
       profile = p || QUALITY_PROFILES.MEDIUM;
       if (vfx) vfx.setQuality(profile);
+      if (contactFx) contactFx.setQuality(profile);
       if (track && theme) { const was = sunShadow.enabled; applySunShadow(); markShadows(); if (was !== sunShadow.enabled) compile(); }
     },
     setFogScale(k) {
@@ -310,7 +318,9 @@ export function createWorldScene({ pipeline, themes, camera }) {
       scene.fog.density = fogBase * fogScale;
     },
     setFirstPerson(on) { firstPerson = !!on; if (ships) ships.setFirstPerson(firstPerson); visor.setVisible(firstPerson); ladder.setVisible(firstPerson && !!jetData); },
-    setReducedMotion(on) { reducedMotion = !!on; if (vfx) vfx.setReducedMotion(reducedMotion); visor.setReducedMotion(reducedMotion); },
+    setReducedMotion(on) { reducedMotion = !!on; if (vfx) vfx.setReducedMotion(reducedMotion); if (contactFx) contactFx.setReducedMotion(reducedMotion); visor.setReducedMotion(reducedMotion); },
+    /** A contact of any car (engine/hitFeel.js). */
+    onContact(feel) { if (contactFx) contactFx.onContact(feel); },
     onEvent(e) { if (vfx) vfx.onEvent(e); if (debris) debris.onEvent(e); if (jetSkins) jetSkins.onEvent(e); if (jetData) ladder.onEvent(e); },
     info() {
       const r = pipeline.renderer.info;
@@ -327,6 +337,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     get ships() { return ships; },
     get vfx() { return vfx; },
     get debris() { return debris; },
+    get contactFx() { return contactFx; },
     get visor() { return visor; },
     get ladder() { return ladder; },
     get tips() { return tips; },

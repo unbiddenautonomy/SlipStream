@@ -100,3 +100,10 @@ export function stepSpin(aux, dt) {
   if (Math.abs(aux.spinVis) < I.YAW_REST && Math.abs(aux.spinVel) < I.YAW_REST) { aux.spinVis = 0; aux.spinVel = 0; }
   return aux.spinVis;
 }
+
+const SAME = 0.04;                               // s: contacts this close together are one knock, the hardest of them
+/** Notes a contact in a racer's record (race.contact[id]) for whoever draws or plays it; no engine rule reads it. */
+export function markContact(r, time, kind, s, x, ns, nx, strength) {
+  if (time - r.time < SAME && strength <= r.strength) return;
+  r.time = time; r.kind = kind; r.s = s; r.x = x; r.ns = ns; r.nx = nx; r.strength = strength;
+}
