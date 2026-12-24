@@ -220,20 +220,23 @@ function throughPylon(x, speed = 60) {
   place(race, 0, PYLON_S - 30, { speed, x });
   race.aux[0].nextRowK = 1; race.aux[0].nextRowS = race.tk.rows[1].s;
   let at = null;
-  const events = run(race, 120, null, () => {
-    if (at === null && race.aux[0].s >= PYLON_S) { const c = race.racers[0]; at = { cap: c.capacitor, speed: c.speed, stun: c.stunTimer, flow: c.flowProgress }; }
+  const events = run(race, 240, null, () => {
+    // the first step after it met the pylon, or passed the row
+    if (at === null && (race.aux[0].s >= PYLON_S || race.racers[0].stunTimer > 0)) { const c = race.racers[0]; at = { cap: c.capacitor, speed: c.speed, stun: c.stunTimer, flow: c.flowProgress, s: race.aux[0].s }; }
   });
   return { race, events, at };
 }
 
-test('obstacles: a car driven squarely into a pylon is hit once, loses 25 charge and two thirds of its speed, and is stunned for 0.35 s', () => {
+test('obstacles: a car driven squarely into a pylon is hit once, loses 25 charge, is stunned for 0.35 s and stands at its face', () => {
   const row = novice().obstacles.find((o) => o.id === 1), iv = [0, 0, 0, 0];
   blockedIntervals(row, 30, 0, iv);
   assert.deepEqual(iv.slice(0, 2).map((v) => Math.round(v * 10) / 10), [-12.1, -7.9]);
-  const { events, at } = throughPylon(-10);
+  const { events, at } = throughPylon(-10), face = PYLON_S - TUNING.solid.FOOT.pylon.len * 4.2 - TUNING.bump.LEN / 2;
   const hits = ofType(events, 'hit');
   assert.equal(hits.length, 1); assert.equal(hits[0].detail, 'pylon'); assert.equal(hits[0].value, 25);
-  assert.equal(at.cap, 75); assert.ok(Math.abs(at.speed - 60 * 0.34) < 1e-9); assert.equal(at.stun, 0.35);   // impact.BY_KIND.pylon.keep (0.70 before the impact pass)
+  assert.equal(at.cap, 75); assert.equal(at.speed, 0); assert.equal(at.stun, 0.35);
+  assert.ok(Math.abs(at.s - face) < 0.05, `${at.s} ${face}`);
+  assert.deepEqual(ofType(events, 'wreck').map((e) => e.detail), ['crash']);                          // the drone clears it (solids.test.mjs)
 });
 
 test('obstacles: 1 m beside a pylon at 60 m/s is a near miss with Flow progress', () => {
@@ -261,8 +264,8 @@ test('obstacles: an open crusher gives neither a hit nor a near miss; a closed o
   }
 });
 
-test('row tracking: 3 laps down the middle with every obstacle a centre pylon is 15 hits, one per row per lap', () => {
-  const tr = withObstacles(novice(), novice().obstacles.map((o) => ({ ...o, kind: 'pylon', lane: 0, widthRatio: 0.14 })));
+test('row tracking: 3 laps down the middle with a laser across every row is 15 hits, one per row per lap', () => {
+  const tr = withObstacles(novice(), novice().obstacles.map((o) => ({ ...o, kind: 'laser_sweep', lane: 0, widthRatio: 0.14, frequency: 0, phaseOffset: 0 })));
   const race = makeRace(tr, { aiCount: 0, laps: 3 });
   stub(race, (c, a) => { c.speed = 80; c.x = 0; c.capacitor = a.spec.capacitorMax; });
   const keys = new Set();
@@ -272,7 +275,7 @@ test('row tracking: 3 laps down the middle with every obstacle a centre pylon is
     race.drainEvents((e) => {
       if (e.type !== 'hit') return;
       hits++;
-      const s = race.aux[0].s, lap = Math.floor(s / tr.length), row = race.tk.rows.findIndex((r) => Math.abs(lap * tr.length + r.s - s) < 2);
+      const s = race.aux[0].s, lap = Math.floor(s / tr.length), row = race.tk.rows.findIndex((r) => Math.abs(lap * tr.length + r.s - s) < 3);
       assert.ok(row >= 0, `hit at ${s} is not at a row`);
       keys.add(`${lap}:${row}`);
     });

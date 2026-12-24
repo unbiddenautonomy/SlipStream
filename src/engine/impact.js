@@ -1,9 +1,9 @@
 // src/engine/impact.js — what a car does when it hits an obstacle (impact pass). Car only: jets keep their own hit.
 //
-// race.js finds the hit (obstacleRows) and calls impactGeometry for how squarely the car met the obstacle, impactKeep
-// for the speed it keeps, and, when the hit landed (no shield, no invulnerability), applyCarImpact for the rest: a shove
-// away from the obstacle, a fishtail, a nose dive of the suspension and, over a low barrier, a hop. Nothing here reads a
-// clock or allocates. All numbers are TUNING.impact.
+// solids.js finds the touch and calls impactGeometry for how squarely the car met the obstacle, impactKeep for the speed
+// it keeps, and, when the hit landed (no shield, no invulnerability), applyCarImpact for the rest: a shove away from the
+// obstacle, a fishtail and a nose dive of the suspension. stepKick runs down the knock a contact gave a car. Nothing here
+// reads a clock or allocates. All numbers are TUNING.impact.
 import { TUNING } from './tuning.js';
 import { clamp, lerp } from './prng.js';
 
@@ -41,28 +41,40 @@ export function impactDamage(kind, square = 1) {
 }
 
 /**
- * The body's reaction to a hit that landed. `racer.speed` is already the speed after the hit.
+ * A contact turns the path a car moves on; its body does not jump with it: what the path turned stays as slip and rings
+ * out with the fishtail.
+ */
+export function turnPath(racer, aux, psi) {
+  const d = aux.psiV - psi;
+  aux.psiV = psi; aux.spinVis += d; racer.yawSlip += d;
+}
+
+/**
+ * The body's reaction to a hit that landed and that the car drives out of: a glance off a solid, a barricade it went
+ * through, an energy gate. `racer.speed` is already the speed after the hit.
  * @param {object} racer  RacerState of a car
- * @param {object} aux    its engine record (psiV, spinVel, suspVel, hop ...)
+ * @param {object} aux    its engine record (psiV, spinVel, suspVel ...)
  */
 export function applyCarImpact(racer, aux, kind, square, side) {
   const k = I.BY_KIND[kind];
   if (!k) return;
-  const grounded = !racer.isAirborne;
   if (k.shove > 0) {
     // sideways speed away from the obstacle: most for a clipped corner (the car glances off), least head on
     const vx = side * k.shove * lerp(I.SHOVE_CLIP, I.SHOVE_SQUARE, square);
     const v = Math.max(racer.speed, C.V_MIN_DYN), lim = Math.max(I.PSI_KICK_MAX, Math.abs(aux.psiV));
-    aux.psiV = clamp(Math.asin(clamp((racer.speed * Math.sin(aux.psiV) + vx) / v, -1, 1)), -lim, lim);
+    turnPath(racer, aux, clamp(Math.asin(clamp((racer.speed * Math.sin(aux.psiV) + vx) / v, -1, 1)), -lim, lim));
     // the fishtail: the nose swings toward the obstacle and rings out (visible only: carPhysics adds it to yawSlip)
     aux.spinVel -= side * I.YAW_KICK * k.shove * (I.YAW_SQUARE + (1 - I.YAW_SQUARE) * (1 - square));
   }
   aux.suspVel -= I.SUSP_KICK * (I.SUSP_CLIP + (1 - I.SUSP_CLIP) * square);
-  if (k.hop > 0 && grounded && square >= I.HOP_SQUARE_MIN) {
-    // up and over: an ordinary hop without the crest's lift, so the landing is the crest hop's (no boost, no penalty)
-    racer.isAirborne = true; racer.y = 0.001; racer.vy = I.HOP_VY * k.hop * square; racer.pitch = 0;
-    aux.hop = true; aux.hopTime = C.HOP_LIFT_TIME + 1; aux.hopArmed = false; aux.pitchVel = 0; aux.fallCause = '';
-  }
+}
+
+/** One step of the knock (aux.kickS, aux.kickX): it dies away against the road and rests at exactly 0. */
+export function stepKick(aux, dt) {
+  const k = Math.exp(-I.KICK_LAMBDA * dt);
+  aux.kickS *= k; aux.kickX *= k;
+  if (Math.abs(aux.kickS) < I.KICK_REST) aux.kickS = 0;
+  if (Math.abs(aux.kickX) < I.KICK_REST) aux.kickX = 0;
 }
 
 /** One step of the fishtail's spring. Leaves both fields at exactly 0 when nothing ever kicked them. */

@@ -32,7 +32,7 @@ const stored = (r) => JSON.parse(r.ls.map.get(STORAGE_KEYS.garage));
 const full = (l) => ({ look: { ...DEFAULT_LOOK }, kit: sanitizeKit(null, l.parts.chassis), ...l });
 
 test('contract set 4: version 3, the garage key and storage key, three new hook members with stock defaults', () => {
-  assert.equal(CONTRACT_VERSION, 8);
+  assert.equal(CONTRACT_VERSION, 9);
   assert.deepEqual(KEYMAP.garage, ['KeyB']);
   const used = Object.entries(KEYMAP).filter(([name]) => name !== 'garage').flatMap(([, codes]) => codes);
   assert.ok(!used.includes('KeyB') && !used.includes('KeyT'), 'KeyB and KeyT are bound to nothing else');

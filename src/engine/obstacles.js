@@ -3,8 +3,8 @@
 //
 // GENERATOR FILE, ported from the Stage 1 reference: same constants, same order of rng() calls, same arithmetic. The
 // golden fixture checks the planner through obstacleHash. The laser sweep uses dsin so that the validator and the race
-// agree with every other engine about where a laser is. prepRows, activeObstacles, nextRowAfter and rowAfter are run-time
-// helpers; they are not part of generation.
+// agree with every other engine about where a laser is. prepRows, activeObstacles, nextRowAfter, rowAfter and
+// standingIntervals are run-time helpers; they are not part of generation.
 import { mulberry32, hash32, hashStep, uniform as U, clamp } from './prng.js';
 import { CLEAR_AFTER } from './chunkLibrary.js';
 import { dsin, TAU } from './dmath.js';
@@ -295,6 +295,27 @@ export function rowAfter(tk, k, sRow) {
   const { rows, L } = tk, k2 = (k + 1) % rows.length;
   let gap = rows[k2].s - rows[k].s; if (gap <= 0) gap += L;
   return { k: k2, s: sRow + gap };
+}
+
+/** How many barricades stand side by side in a low barrier `width` metres wide (each up to PANEL_WIDTH: the model's). */
+export const PANEL_WIDTH = 3.6;
+export const panelCount = (width) => Math.max(1, Math.min(4, Math.round(width / PANEL_WIDTH)));
+/**
+ * What of an obstacle stands at race time `time`: blockedIntervals without the barricades that are down. `brokenUntil`
+ * (race.brokenUntil, by obstacle id: the time it is whole again) and `panelsDown` (race.panelsDown: a bit per barricade, from
+ * the left) may be null. Neighbours that still stand are one interval.
+ */
+export function standingIntervals(def, W, time, brokenUntil, panelsDown, out) {
+  const n = blockedIntervals(def, W, time, out);
+  if (n !== 1 || !brokenUntil || !(brokenUntil[def.id] > time)) return n;
+  const mask = panelsDown ? panelsDown[def.id] : ~0, lo = out[0], count = panelCount(out[1] - lo), w = (out[1] - lo) / count;
+  let m = 0, open = false;
+  for (let k = 0; k < count; k++) {
+    if (mask & (1 << k)) { open = false; continue; }
+    if (!open) { out[2 * m] = lo + k * w; m++; open = true; }
+    out[2 * m - 1] = lo + (k + 1) * w;
+  }
+  return m;
 }
 
 export function obstacleHash(defs) {

@@ -8,7 +8,7 @@
 import { FIXED_DT, completeVehicleSpec } from '../contracts.js';
 import { clamp, lerp, mulberry32, hash32 } from './prng.js';
 import { tilt } from './trackProfile.js';
-import { blockedIntervals } from './obstacles.js';
+import { standingIntervals } from './obstacles.js';
 import { sample, frameIdx, specGrip } from './carPhysics.js';
 import { seekerTarget, threatDistance, rowBlocker, jetAim } from './combat.js';
 import { prepJetAi, jetDrive } from './jetAi.js';
@@ -112,9 +112,8 @@ function avoidObstacles(state, aux, tk, xT, time) {
   let n = 0;
   for (let j = 0; j < best.defs.length; j++) {
     const d = best.defs[j], dyn = d.frequency > 0;
-    if (tk.brokenUntil && tk.brokenUntil[d.id] > eta) continue;      // impact pass: still down when the car gets there
     for (let p = dyn ? 0 : 1; p < (dyn ? 3 : 2); p++) {
-      const m = blockedIntervals(d, W, eta + PADS[p], TMP);
+      const m = standingIntervals(d, W, eta + PADS[p], tk.brokenUntil, tk.panelsDown, TMP);      // without the barricades still down when the car gets there
       for (let k = 0; k < m; k++) {
         const lo = TMP[2 * k] - half, hi = TMP[2 * k + 1] + half;
         let at = n; while (at > 0 && IV[2 * (at - 1)] > lo) { IV[2 * at] = IV[2 * (at - 1)]; IV[2 * at + 1] = IV[2 * (at - 1) + 1]; at--; }   // stable insert
@@ -434,7 +433,7 @@ function boltTarget(race, id) {
     if (c.branch && o.branch && c.branch !== o.branch) continue;
     const d = (((aux[j].s - a.s) % L) + L) % L;
     if (!(d > 0 && d <= A.BOLT.RANGE) || Math.abs(o.x - c.x) >= A.BOLT.LATERAL) continue;
-    if (a.nextRowK >= 0 && a.nextRowS < a.s + d && rowBlocker(tk.rows[a.nextRowK], c.x, race.env.time, BLOCK_HALF, race.brokenUntil)) continue;
+    if (a.nextRowK >= 0 && a.nextRowS < a.s + d && rowBlocker(tk.rows[a.nextRowK], c.x, race.env.time, BLOCK_HALF, race.brokenUntil, race.panelsDown)) continue;
     return true;
   }
   return false;

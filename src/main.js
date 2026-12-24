@@ -6,7 +6,7 @@
 //   ?view=1 | ?verify=1                                          open the Studio on it instead (verify: the in-browser golden check)
 //   ?curate=1                                                    the Studio with its curation panel (04 section 4.6)
 //   race: mode=speed|combat laps=1..99 rivals=0..7 skill=0..1 raceSeed=<int> autopilot=1 cam=chase|fp
-//         speedScale=0.8..1.5 hops=0 break=1 reducedMotion=1   (mode, laps, rivals and skill apply to a race from the URL;
+//         speedScale=0.8..1.5 hops=0 reducedMotion=1   (mode, laps, rivals and skill apply to a race from the URL;
 //         the Studio's own choices apply to its races)
 //   quality=low|medium|high                                      render quality for this page (V cycles and stores it)
 //   road=asphalt|neon                                            road skin for this page (the Studio's Road switch stores it)
@@ -527,7 +527,6 @@ function raceOptions(kind) {
     raceSeed: num('raceSeed', null, 0, 0xffffffff, true),            // null: the next raceCounter
     speedScale: num('speedScale', 1, 0.8, 1.5),
     crestHops: params.get('hops') !== '0',
-    breakables: params.get('break') === '1',
     autopilot: params.get('autopilot') === '1',
     flightAssist: params.get('assist') === '0' ? false : settings.flightAssist !== false,
   };
@@ -655,7 +654,7 @@ function raceConfigFor(track, hooks, raceOpts, raceSeed) {
   return createRaceConfig({
     mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
     raceSeed, speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec,
-    ghostEnabled: raceOpts.ghost, breakables: raceOpts.breakables === true,
+    ghostEnabled: raceOpts.ghost,
     rivalSpecs: rivals.map((l) => hooks.parts.resolveVehicleSpec(l, base)),
     loadouts,
     designTopSpeed: hooks.parts.fastestTopSpeed(base),
@@ -676,7 +675,7 @@ function startRace(kind = state.raceKind, painted = false) {
   const config = raceConfigFor(track, hooks, raceOpts, raceSeed);
   // best laps and ghosts are kept per trackKey, and only for the standard rules (05 section 5.9, "Race end")
   state.trackKey = recordKey(state.recipe, raceOpts.vehicle);       // a jet's laps and ghosts never replace a car's
-  state.standard = config.speedScale === 1 && config.crestHops && !config.breakables;
+  state.standard = config.speedScale === 1 && config.crestHops;
   // Stage 5: what kind of race this is, for the progression (ctx.meta); a test drive never pays
   state.raceMeta = meta.begin({
     kind: kind === 'testDrive' || SPEC_KINDS.includes(kind) ? kind : 'single', recipe: state.recipe, vehicle: raceOpts.vehicle,

@@ -194,21 +194,24 @@ export const LIMITS = Object.freeze({
     tapLoss: 8,                 // m/s lost to a touch on the rail with the stick let go (reference 2.5; 27 before the pass)
     tapContact: 0.15,           // s in contact after it (reference 0.02; over 2.7 before the pass)
     hitLoss: [12, 30],          // m/s lost to a hit at about 19 degrees (reference 20.4)
+    knockBack: 0.2,             // m back along the road in one step: the knock of an obstacle, and nothing else moves a car back
+    still: 4,                   // s a car stands still at most, whatever it drove into (a crash and the drone: 2.3)
     railLap: 1.12,              // a lap without steering over the reference lap (reference 1.15 at least on all 120 circuits)
     fallStep: 0.5,              // m sideways in one step while falling from the bridge (reference 0.31; 15.8 before the pass)
   },
-  impact: {                     // impact pass: a car against an obstacle (the rig) and a driver who aims at every obstacle
-    headSpeed: 30.6,            // m/s left of 90 after a pylon head on (keep 0.34)
-    headLost: [1.0, 1.7],       // s a head-on pylon costs over the next 5 s (reference 1.32; about 0.4 before the pass)
-    clipLost: [0.15, 0.5],      // s a clipped corner costs (reference 0.31)
-    clipThrown: [2, 5],         // m the clip throws the car aside (reference 3.5)
-    clipYaw: [10, 25],          // degrees of fishtail after it (reference 17.0)
-    mirror: 0.001,              // m: a clip from the left and from the right end mirrored
-    hopAir: [0.25, 0.5],        // s in the air over a low barrier head on (reference 0.38)
-    jawsLost: [1.2, 2.0],       // s a crusher head on costs (reference 1.54)
-    beamLost: 0.5,              // s a laser costs at most (reference 0.33); it never throws the car
-    every: 4, minImpacts: 250, minBreaks: 200,  // the rammer on every 4th circuit (reference 325 impacts; 277 obstacles broken with config.breakables)
-    maxStep: 1, airMax: 1,      // m sideways in one step (reference 0.46); s in the air after an impact
+  impact: {                     // a car against an obstacle (the rig, a closing crusher) and a driver who aims at every obstacle
+    headLost: [2.3, 3.4],       // s a head-on turret or crusher costs at 90 m/s: the crash, the drone, the way back to speed
+    slowLost: [1.5, 5],         // s a head-on turret costs a car at 30 m/s against one at 90: it bounces and drives round it
+    clipLost: [0.15, 0.6],      // s a clipped corner costs
+    clipThrown: [2, 5],         // m the clip throws the car aside
+    clipYaw: [10, 30],          // degrees of fishtail after it
+    mirror: 0.001,              // m: the same contact from the left and from the right ends mirrored
+    wallKeep: [0.45, 0.55], wallLost: [0.5, 1.3],   // a barricade head on: share of the speed kept, s it costs
+    nip: 2.1,                   // m along the road in one step: a car that slips out from under a closing crusher
+    beamLost: 0.5,              // s a laser costs at most; it never throws the car
+    deep: 0.05,                 // m a car may be inside a solid after a step
+    every: 4, minImpacts: 250, minBreaks: 40,   // the rammer on every 4th circuit
+    maxStep: 1, airMax: 1,      // m sideways in one step; s in the air after an impact
   },
   rivals: {                     // scripted drivers against the pack: each skill setting has the driver it is made for
     every: 10,                  // 12 circuits, 3 laps
@@ -227,9 +230,11 @@ export const LIMITS = Object.freeze({
     // re-pinned for the circuits of grammar version 2 and the rivals tuned on them: before it laps 0x6d82543b, speed
     // 0xb3a98d88, combat 0x2086534a, fast 0x59fe338c, jets 0xd8d1bd66, 0x971cd347, 0x79ba4835, 0xb6c4c2ca. The three car races once more
     // when a fall began to end at the far side (FALL_LIP): before it speed 0xff741a08, combat 0x3d3bde91, fast 0xc64028c2
-    22: { laps: 0xac1e7147, speed: 0x74d56c30, combat: 0x7d4e3f20, fast: 0x58a6193a,
+    // speed, combat and fast re-pinned by the contact pass (solid turrets and crushers, barricades that break): before it
+    // speed 0x74d56c30, combat 0x7d4e3f20, fast 0x58a6193a. laps (no row is hit) and the four jet values did not move
+    22: { laps: 0xac1e7147, speed: 0xdb6c8237, combat: 0x75c6c16a, fast: 0x1f486b6b,
       jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
-    24: { laps: 0xac1e7147, speed: 0x74d56c30, combat: 0x7d4e3f20, fast: 0x58a6193a,
+    24: { laps: 0xac1e7147, speed: 0xdb6c8237, combat: 0x75c6c16a, fast: 0x1f486b6b,
       jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
   },
 });
