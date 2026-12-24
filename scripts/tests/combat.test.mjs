@@ -76,14 +76,14 @@ function duel({ weapon = 'PLASMA_BOLT', s0 = OPEN_S, x0 = 0, s1 = OPEN_S + 60, x
 }
 
 // ------------------------------------------------------------------------------------------------ the plasma bolt
-test('a bolt fired at a car 60 m ahead on the same line hits it and drains 30', () => {
+test('a bolt fired at a car 60 m ahead on the same line hits it and drains 24', () => {
   const { events, drop } = duel();
   const fire = ofType(events, 'weapon_fire', 'PLASMA_BOLT');
   assert.equal(fire.length, 1);
   const hits = ofType(events, 'hit', 'PLASMA_BOLT');
   assert.equal(hits.length, 1);
-  assert.equal(hits[0].racerId, 1); assert.equal(hits[0].otherId, 0); assert.equal(hits[0].value, 30);
-  assert.ok(Math.abs(drop(hits[0]) - 30) < 0.5, `drained ${drop(hits[0])}`);
+  assert.equal(hits[0].racerId, 1); assert.equal(hits[0].otherId, 0); assert.equal(hits[0].value, 24);
+  assert.ok(Math.abs(drop(hits[0]) - 24) < 0.5, `drained ${drop(hits[0])}`);
   // spawned 3 m ahead at 70 m/s over the shooter, it reaches 2.1 m behind the target's centre
   const flight = hits[0].time - fire[0].time;
   assert.ok(Math.abs(flight - (60 - 3 - 2.1) / 70) < 2 * DT, `flight ${flight} s`);
@@ -144,7 +144,7 @@ test('a seeker closes sideways at 14 m/s and cannot catch a target that pulls aw
   });
   assert.ok(closing > 80, 'it homed in over more than 80 steps');
   const hits = ofType(events, 'hit', 'SEEKER_MISSILE');
-  assert.equal(hits.length, 1); assert.equal(hits[0].value, 40);
+  assert.equal(hits.length, 1); assert.equal(hits[0].value, 32);
 
   // a target at 46 m/s pulls away from a missile fired from standstill: it runs out after 5 s
   const away = makeRace();
@@ -180,9 +180,9 @@ test('a mine arms after 0.4 s, then hits anyone within 2.5 m along and 2.0 m acr
   const armed = hits[0].time - fire[0].time;
   // the step of the drop counts down too: armed 0.4 s after the start of that step, within one step
   assert.ok(armed > 0.4 - 2 * DT - 1e-9 && armed <= 0.4 + 1e-9, `armed after ${armed} s`);
-  assert.equal(hits[0].value, 35); assert.equal(hits[0].otherId, 0);
+  assert.equal(hits[0].value, 28); assert.equal(hits[0].otherId, 0);
   assert.equal(active(race).length, 0, 'spent');
-  assert.ok(Math.abs(drop(hits[0]) - 35) < 0.5, `drained ${drop(hits[0])}`);
+  assert.ok(Math.abs(drop(hits[0]) - 28) < 0.5, `drained ${drop(hits[0])}`);
   // EMP: read on the step of the hit
   const again = mineAt(0, 0, 1);
   let emp = null;

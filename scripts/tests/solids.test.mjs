@@ -56,9 +56,9 @@ test('a turret head on: the nose stops at its face, the wreck is seen, the drone
   assert.ok(near(r.vBefore, 90, 1) && r.vAfter === 0 && r.deep === 0);
   assert.ok(near(r.reach, -S.FOOT.pylon.len * 4.2, 0.01), `its nose came to ${r.reach} m`);
   assert.ok(near(of(r, 'wreck')[0].time - hitAt, S.CRASH_HOLD, 0.02));
-  assert.ok(near(r.damage, I.BY_KIND.pylon.damage) && r.car.damage === 0, 'the drone brings a whole car');
+  assert.ok(near(r.damage, I.BY_KIND.pylon.damage / TUNING.hit.DURABILITY) && r.car.damage === 0, 'the drone brings a whole car');
   const lost = lostSeconds(r, free);
-  assert.ok(lost > 2.3 && lost < 3.4, `lost ${lost}`);
+  assert.ok(lost > 1.2 && lost < 2.3, `lost ${lost}`);
   // it stood back from the face meanwhile, and the drone put it past the row, facing on
   const { race, aux, row, car } = rigRace({ speed: 90 });
   let back = -Infinity, landed = null;

@@ -151,7 +151,7 @@ export function buildStockModel({ role = 'player', body = 0xffffff, glow = 0x22e
 // ---------------------------------------------------------------------------------------------------------------------
 export const RIVAL_GLOWS = Object.freeze([0xff5a5a, 0xffa93a, 0xffe14a, 0x6dff7a, 0x4ad8ff, 0x8f7dff, 0xff6ad5]);   // racer ids 1..7
 
-const CAR_LIFT = 0.35, HANG = 4, HANG_LOWER = 0.4;     // m above the road; the drone holds a respawning car 4 m up, lowering it over 0.4 s
+const CAR_LIFT = 0.35, HANG = 4, HANG_LOWER = 0.3;     // m above the road; the drone holds a respawning car 4 m up, lowering it over 0.3 s
 const GHOST_ID = 8, SLOTS = 9;
 const BOOST_RATE = 8, FLAME_RATE = 12, WHEEL_RATE_GROUND = 30, WHEEL_RATE_AIR = 10;
 const WHEEL_DROOP = -0.14, STEER_ANGLE = 0.35, SPIN_MAX = 40, LIMP_HZ = 5;

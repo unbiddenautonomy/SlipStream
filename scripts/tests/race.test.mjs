@@ -121,7 +121,7 @@ test('ranking: finished racers first by totalTime, then by progress, ties by id'
   assert.deepEqual(rest.map((id) => race.racers[id].rank), [3, 4]);
 });
 
-test('a fall into the gap respawns 30 m past its end after 1.4 s, at 35 m/s, invulnerable for 1.5 s, with at least 25 charge', () => {
+test('a fall into the gap respawns 30 m past its end after 0.7 s, at 35 m/s, invulnerable for 1.5 s, with at least 25 charge', () => {
   const tr = novice(), L = tr.length, gap = tr.gaps[0];
   const race = makeRace(tr, { aiCount: 0 });
   toGo(race);
@@ -140,20 +140,20 @@ test('a fall into the gap respawns 30 m past its end after 1.4 s, at 35 m/s, inv
   }
   assert.ok(wreck, 'the car fell'); assert.equal(wreck.detail, 'gap');
   assert.ok(respawned, 'and came back');
-  assert.ok(Math.abs(respawned.e.time - (wreck.time - DT) - 1.4) < 1e-9, `respawn ${respawned.e.time - wreck.time + DT} s after the step of the fall`);
+  assert.ok(Math.abs(respawned.e.time - (wreck.time - DT) - 0.7) < 1e-9, `respawn ${respawned.e.time - wreck.time + DT} s after the step of the fall`);
   assert.ok(Math.abs(respawned.s - (gap.tEnd * L + 30)) < 1e-9, `respawn at ${respawned.s}, gap ends at ${gap.tEnd * L}`);
   assert.equal(respawned.speed, 35); assert.equal(respawned.invuln, 1.5); assert.ok(respawned.cap >= 25); assert.equal(respawned.x, 0);
   run(race, 120, null, () => { assert.ok(race.racers[0].progress >= progress); progress = race.racers[0].progress; });
 });
 
-test('a manual respawn costs 1.4 s and puts the car back where it was', () => {
+test('a manual respawn costs 0.7 s and puts the car back where it was', () => {
   const race = makeRace(novice(), { aiCount: 0 });
   stub(race);
   toGo(race);
   place(race, 0, 300, { speed: 40, x: 5 });
   const events = run(race, 1, Object.assign(createInputState(), { respawn: true }));
   assert.equal(ofType(events, 'wreck', 'manual').length, 1);
-  const more = run(race, 167);                     // the step of the wreck counts down too: 168 steps in all
+  const more = run(race, 83);                      // the step of the wreck counts down too: 84 steps in all
   assert.equal(ofType(more, 'respawn').length, 1);
   assert.ok(Math.abs(race.aux[0].s - (300 + 40 * DT)) < 1e-6, `at ${race.aux[0].s}`);
 });
@@ -229,14 +229,14 @@ function throughPylon(x, speed = 60) {
   return { race, events, at };
 }
 
-test('obstacles: a car driven squarely into a pylon is hit once, loses 25 charge, is stunned for 0.35 s and stands at its face', () => {
+test('obstacles: a car driven squarely into a pylon is hit once, loses 20 charge, is stunned for 0.35 s and stands at its face', () => {
   const row = novice().obstacles.find((o) => o.id === 1), iv = [0, 0, 0, 0];
   blockedIntervals(row, 30, 0, iv);
   assert.deepEqual(iv.slice(0, 2).map((v) => Math.round(v * 10) / 10), [-12.1, -7.9]);
   const { events, at } = throughPylon(-10), face = PYLON_S - TUNING.solid.FOOT.pylon.len * 4.2 - TUNING.bump.LEN / 2;
   const hits = ofType(events, 'hit');
-  assert.equal(hits.length, 1); assert.equal(hits[0].detail, 'pylon'); assert.equal(hits[0].value, 25);
-  assert.equal(at.cap, 75); assert.equal(at.speed, 0); assert.equal(at.stun, 0.35);
+  assert.equal(hits.length, 1); assert.equal(hits[0].detail, 'pylon'); assert.equal(hits[0].value, 20);
+  assert.equal(at.cap, 80); assert.equal(at.speed, 0); assert.equal(at.stun, 0.35);
   assert.ok(Math.abs(at.s - face) < 0.05, `${at.s} ${face}`);
   assert.deepEqual(ofType(events, 'wreck').map((e) => e.detail), ['crash']);                          // the drone clears it (solids.test.mjs)
 });
