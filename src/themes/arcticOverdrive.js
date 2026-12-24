@@ -37,12 +37,13 @@ export default Object.freeze({
   cover: Object.freeze({ seed: 13, groups: Object.freeze([
     Object.freeze({ ids: Object.freeze(['snow_pine_a', 'snow_pine_b', 'snow_pine_c', 'snow_pine_a']), fill: 0.032, full: 34, reach: 160, patch: 130, sMin: 0.7, sMax: 1.2, slope: 0.5 }),
     Object.freeze({ ids: Object.freeze(['snow_sapling_a', 'snow_sapling_a', 'snow_sapling_a', 'snow_snag_a']), fill: 0.02, full: 26, reach: 110, patch: 90, sMin: 0.6, sMax: 1.4, slope: 0.6 }),
-    Object.freeze({ ids: Object.freeze(['frost_brush_a', 'frost_brush_b']), fill: 0.045, full: 14, reach: 60, patch: 50, sMin: 0.8, sMax: 1.5, slope: 1.7, thin: true }),
+    Object.freeze({ ids: Object.freeze(['frost_brush_a', 'frost_brush_b', 'frost_brush_c']), fill: 0.045, full: 14, reach: 60, patch: 50, sMin: 0.8, sMax: 1.5, slope: 1.7, thin: true }),
     Object.freeze({ ids: Object.freeze(['frost_grass_a', 'frost_grass_b']), fill: 0.12, full: 10, reach: 40, patch: 36, sMin: 0.8, sMax: 1.5, slope: 1.7, thin: true }),
     Object.freeze({ ids: Object.freeze(['snow_rock_a', 'snow_rock_b', 'snow_rock_c']), fill: 0.024, full: 14, reach: 80, patch: 60, sMin: 0.6, sMax: 2.2, slope: 1.1, lean: 0.4 }),
     Object.freeze({ ids: Object.freeze(['snow_drift_a', 'snow_drift_b']), fill: 0.02, full: 16, reach: 70, patch: 70, sMin: 0.7, sMax: 1.5, slope: 0.45, lean: 1, thin: true }),
     Object.freeze({ ids: Object.freeze(['snow_bank_a']), fill: 0.5, full: 4.4, reach: 6.5, patch: 55, sMin: 0.8, sMax: 1.2, slope: 0.7, lean: 1, along: true, thin: true }),
     Object.freeze({ ids: Object.freeze(['floe_rubble_a', 'floe_rubble_b', 'floe_rubble_a', 'floe_slab_a']), fill: 0.05, full: 30, reach: 130, patch: 70, sMin: 0.7, sMax: 1.6, slope: 9, afloat: true, thin: true }),
+    Object.freeze({ ids: Object.freeze(['floe_sheet_a', 'floe_sheet_b']), fill: 0.03, full: 40, reach: 170, patch: 90, sMin: 0.9, sMax: 1.6, slope: 9, afloat: true, thin: true }),
     Object.freeze({ ids: Object.freeze(['floe_ridge_a', 'floe_ridge_b']), fill: 0.012, full: 30, reach: 130, patch: 70, sMin: 0.8, sMax: 1.8, slope: 9, afloat: true }),
   ]) }),
   // macro scenery: planScenery's kit. Modelled pieces (modelKit.js) are placed at their real size (scale ~1) on the
