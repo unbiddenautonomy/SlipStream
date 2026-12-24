@@ -210,7 +210,7 @@ export function impactCheck({ tracks, limits: R, metric }) {
     metric('laser: thrown aside (m), seconds lost', `${f(beam.r.thrown, 1)}, ${f(beam.lost)}`, beam.r.thrown < 0.05 && beam.lost <= R.beamLost, `0.0, <= ${R.beamLost}`, 'hard'),
   );
   // 2. two cars
-  const rub = meet({ dx: 2.2, psiA: 0.03 }), slam = meet({ dx: 2.4, psiA: 0.15 }), tap = meet({ vA: 84, dx: 2.2, ds: 3.2, psiA: 0.07 }), pit = meet({ vA: 84, dx: 2.4, ds: 3.4, psiA: 0.12 });
+  const rub = meet({ dx: 2.2, psiA: 0.03 }), slam = meet({ dx: 2.4, psiA: 0.15 }), tap = meet({ vA: 84, dx: 2.2, ds: 3.2, psiA: 0.07 }), pit = meet({ vA: 84, dx: 2.4, ds: 3.4, psiA: 0.17 });
   const shunt = meet({ vA: 85, vB: 70, ds: 6 }), wreck = meet({ vA: 90, vB: 5, ds: 12 }), other = meet({ dx: -2.4, psiA: -0.15 });
   const count = (r, type) => r.events.filter((e) => e.type === type).length, deg = (v) => (v * 180) / Math.PI, all = [rub, slam, tap, pit, shunt, wreck];
   metrics.push(

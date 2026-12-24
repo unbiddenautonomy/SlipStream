@@ -21,7 +21,7 @@ import { clamp, lerp } from './prng.js';
 import { nextRowAfter, rowAfter, blockedIntervals, standingIntervals, panelCount } from './obstacles.js';
 import { addFlow } from './flowEnergy.js';
 import { HEAVY, applyHeavyHit } from './combat.js';
-import { impactGeometry, impactKeep, applyCarImpact, turnPath } from './impact.js';
+import { impactGeometry, impactKeep, applyCarImpact, turnPath, markContact } from './impact.js';
 import { createBody, createTouch, touch, poseBody } from './contact.js';
 import { TUNING } from './tuning.js';
 
@@ -70,10 +70,7 @@ export function createSolids(race, { wreck }) {
   const squareOn = (x, b, lo, hi) => clamp((Math.min(x + reachX(b), hi) - Math.max(x - reachX(b), lo)) / (2 * HALF_W), 0, 1);   // the share of its front in [lo, hi]
   const reachS = (b) => b.hl * Math.abs(b.cos) + b.hw * Math.abs(b.sin), reachX = (b) => b.hl * Math.abs(b.sin) + b.hw * Math.abs(b.cos);
 
-  function report(id, T, strength) {
-    const r = race.contact[id];
-    r.time = env.time; r.s = T.s; r.x = T.x; r.ns = T.ns; r.nx = T.nx; r.strength = strength;
-  }
+  const report = (id, kind, T, strength) => markContact(race.contact[id], env.time, kind, T.s, T.x, T.ns, T.nx, strength);
 
   // ---------------------------------------------------------------------------------------------- solids
   /** The side on which the car gets past the solids of this row, the nearer one first (`corner` when both are as near); wayX is where. */
@@ -130,14 +127,14 @@ export function createSolids(race, { wreck }) {
       const share = square / S.GLANCE, keep = lerp(I.KEEP_CLIP, I.BY_KIND[def.kind].keep, share);
       const res = applyHeavyHit(race, c, def.kind, -1, keep, square);
       if (res === HEAVY.WRECKED) return;
-      report(id, T, v * (1 - keep));
+      report(id, def.kind, T, v * (1 - keep));
       if (res === HEAVY.LANDED) { applyCarImpact(c, a, def.kind, square, side); emit(EV.IMPACT, id, side * Math.max(square, 0.01), def.kind, -1); }
       startSlide(id, side, wayX, box.s + box.hl, S.SLIDE_V, S.SLIDE_V, 0);
       return;
     }
     const res = applyHeavyHit(race, c, def.kind, -1, 1, square);
     if (res === HEAVY.WRECKED) return;
-    report(id, T, v);
+    report(id, def.kind, T, v);
     if (res === HEAVY.LANDED) emit(EV.IMPACT, id, side * Math.max(square, 0.01), def.kind, -1);
     const arm = clamp((T.x - c.x) / HALF_W, -1, 1);                          // which end of the front bore the hit
     if (res === HEAVY.LANDED && v >= S.CRASH_V) { crash(id, S.CRASH_HOLD, S.CRASH_KICK * v, S.CRASH_YAW * arm); return; }
@@ -155,7 +152,7 @@ export function createSolids(race, { wreck }) {
     c.isScraping = closing > C.WALL_TOUCH;
     c.speed = Math.max(0, c.speed - C.WALL_IMPACT_LOSS * closing);
     if (closing > C.WALL_GRAZE) {
-      report(id, T, closing);
+      report(id, 'rail', T, closing);
       emit(EV.WALL_SCRAPE, id, closing, '', -1);
       if (closing > I.DAMAGE_WALL_MIN) { c.damage = Math.min(1, c.damage + I.DAMAGE_WALL_K * (closing - I.DAMAGE_WALL_MIN)); a.sinceHit = 0; }
       turnPath(c, a, -into * Math.asin(Math.min(C.WALL_REBOUND * closing, C.WALL_REBOUND_MAX) / Math.max(c.speed, C.V_MIN_DYN)));
@@ -173,7 +170,7 @@ export function createSolids(race, { wreck }) {
     if (!ends && !sides) {
       const res = applyHeavyHit(race, c, def.kind, -1, 1, 1);
       if (res === HEAVY.WRECKED) return;
-      report(id, T, S.CRASH_V);
+      report(id, def.kind, T, S.CRASH_V);
       if (res === HEAVY.LANDED) emit(EV.IMPACT, id, 1, def.kind, -1);
       crash(id, S.PIN_HOLD, 0, 0); cars[id].pinned = true;
       return;
@@ -181,7 +178,7 @@ export function createSolids(race, { wreck }) {
     if (sides && !(ends && outS < outX)) { const side = dx < 0 ? -1 : 1; c.x += side * outX; a.kickX = side * S.NIP_KICK; T.nx = side; }
     else if (ds >= 0) { a.s += outS; a.kickS = S.NIP_KICK; T.ns = 1; }
     else { a.s -= outS; T.ns = -1; pose(id); front(id, row, rowS, def, lo, hi, squareOn(c.x, b, lo, hi)); return; }
-    if (applyHeavyHit(race, c, def.kind, -1, I.KEEP_CLIP, 0) === HEAVY.LANDED) { report(id, T, S.NIP_KICK); emit(EV.IMPACT, id, (T.nx || 1) * 0.01, def.kind, -1); }
+    if (applyHeavyHit(race, c, def.kind, -1, I.KEEP_CLIP, 0) === HEAVY.LANDED) { report(id, def.kind, T, S.NIP_KICK); emit(EV.IMPACT, id, (T.nx || 1) * 0.01, def.kind, -1); }
   }
 
   /** The barricades the car touches go down; the first ones of a pass cost it speed. */
@@ -202,7 +199,7 @@ export function createSolids(race, { wreck }) {
       impactGeometry(c.x, half, lo, iw[1], row.W, geo);
       const square = Math.min(1, front / (2 * HALF_W));
       res = applyHeavyHit(race, c, def.kind, -1, impactKeep(def.kind, square), square);
-      report(id, T, v * (1 - impactKeep(def.kind, square)));
+      report(id, 'smash', T, v * (1 - impactKeep(def.kind, square)));
       if (res === HEAVY.LANDED) { applyCarImpact(c, a, def.kind, square, geo.side); emit(EV.IMPACT, id, geo.side * Math.max(square, 0.01), def.kind, -1); }
     }
     panelsDown[def.id] |= mask;
@@ -272,7 +269,7 @@ export function createSolids(race, { wreck }) {
       const v = c.speed, res = applyHeavyHit(race, c, def.kind, -1, impactKeep(def.kind, geo.square), geo.square);
       m.metS = rowS; m.metT = env.time;
       if (res !== HEAVY.LANDED) return;
-      hit.s = rowS; hit.x = c.x; hit.ns = -1; hit.nx = 0; report(id, hit, v - c.speed);
+      hit.s = rowS; hit.x = c.x; hit.ns = -1; hit.nx = 0; report(id, def.kind, hit, v - c.speed);
       applyCarImpact(c, a, def.kind, geo.square, geo.side); emit(EV.IMPACT, id, geo.side * Math.max(geo.square, 0.01), def.kind, -1);
       return;
     }

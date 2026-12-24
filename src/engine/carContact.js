@@ -20,7 +20,7 @@ import { frameIdx, roadLimits } from './carPhysics.js';
 import { createBody, createTouch, touch, poseBody } from './contact.js';
 import { HEAVY, applyHeavyHit } from './combat.js';
 import { resetFlow } from './flowEnergy.js';
-import { turnPath, startSpin } from './impact.js';
+import { turnPath, startSpin, markContact } from './impact.js';
 import { TUNING } from './tuning.js';
 
 const K = TUNING.contact, C = TUNING.car, EV = RACE_EVENTS;
@@ -95,8 +95,8 @@ export function createCarContacts(race) {
   }
 
   function report(id, ns, nx, strength, rub) {
-    const r = race.contact[id], b = race.rub[id];
-    if (strength > 0) { r.time = env.time; r.s = hit.s; r.x = hit.x; r.ns = ns; r.nx = nx; r.strength = strength; }
+    const b = race.rub[id];
+    if (strength > 0) markContact(race.contact[id], env.time, 'car', hit.s, hit.x, ns, nx, strength);
     b.time = env.time; b.s = hit.s; b.x = hit.x; b.nx = nx; b.speed = rub;
   }
 

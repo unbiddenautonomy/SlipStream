@@ -9,13 +9,14 @@ import {
   validateVehicleSpec, completeVehicleSpec, createRaceEvent, wrap01,
 } from '../contracts.js';
 import { mulberry32, hash32, randInt } from './prng.js';
-import { carSolver, prepTrack, frameIdx } from './carPhysics.js';
+import { carSolver, prepTrack, frameIdx, roadLimits } from './carPhysics.js';
 import { MIN_SPACING, O, activeObstacles, nextRowAfter } from './obstacles.js';
 import { pre, post, slipstream, resetFlow, launchRev, launchGrade, applyLaunch } from './flowEnergy.js';
 import { applyHeavyHit, createCombat, grant, step as combatStep, threatDistance } from './combat.js';
 import { createSolids } from './solids.js';
 import { createCarContacts } from './carContact.js';
 import { createBody, poseBody, keepBody } from './contact.js';
+import { markContact } from './impact.js';
 import { createGhost, ghostStep } from './ghost.js';
 import { create as aiCreate, drive as aiDriveRacer } from './ai.js';
 import { jetSolver, createJetAux, prepJet, resetJet, jetBumps } from './jetPhysics.js';
@@ -123,9 +124,9 @@ export function createRace(track, config, options = {}) {
     // by obstacle id: the race time until which a broken obstacle is not whole (0: whole), and which of its barricades are
     // down until then (a bit each, from the left). Read-only for rendering.
     brokenUntil: new Float64Array(track.obstacles.length), panelsDown: new Uint8Array(track.obstacles.length),
-    // contact pass, per racer: where and how hard the contact behind its latest IMPACT or BUMP (or WALL_SCRAPE on an obstacle) was:
-    // race time, arc position, x, the normal out of what it hit, and the speed lost to it in m/s. Read-only for rendering.
-    contact: racers.map(() => ({ time: -Infinity, s: 0, x: 0, ns: 0, nx: 0, strength: 0 })),
+    // contact pass, per racer: the latest thing its body hit (impact.js, markContact): race time, what ('rail', 'car', 'smash' for
+    // barricades that went down, else the obstacle's kind), arc position, x, the normal out of it, and how hard in m/s: speed lost, or closing speed. Read-only for look and sound.
+    contact: racers.map(() => ({ time: -Infinity, kind: '', s: 0, x: 0, ns: 0, nx: 0, strength: 0 })),
     // the same while a car rubs along another: the latest step it did, where, the side the other is on, how fast they slide
     rub: racers.map(() => ({ time: -Infinity, s: 0, x: 0, nx: 0, speed: 0 })),
     bodies: racers.map(() => Object.assign(createBody(), { hl: BU.LEN / 2, hw: BU.WID / 2 })),      // cars: the box each one is, now and a step ago
@@ -152,6 +153,7 @@ export function createRace(track, config, options = {}) {
   race.solids = solids;
   const contacts = jetRace ? null : createCarContacts(race);            // engine/carContact.js
   race.contacts = contacts;
+  const lim = [0, 0];
   const place = (id) => {                                                // a racer was put on the road: which row comes next?
     if (solids) { poseBody(race.bodies[id], racers[id], aux[id]); keepBody(race.bodies[id]); solids.place(id); }
     else { const r = nextRowAfter(tk, aux[id].s); aux[id].nextRowK = r.k; aux[id].nextRowS = r.s; initJetPlanes(race, id); }
@@ -333,6 +335,11 @@ export function createRace(track, config, options = {}) {
       // impact pass: a hard rail impact marks the car too; damage repairs itself after REPAIR_DELAY without a hit
       if (a.out.wallImpact > IM.DAMAGE_WALL_MIN) { c.damage = Math.min(1, c.damage + IM.DAMAGE_WALL_K * (a.out.wallImpact - IM.DAMAGE_WALL_MIN)); a.sinceHit = 0; }
       else if (c.damage > 0) { a.sinceHit += dt; if (a.sinceHit > IM.REPAIR_DELAY) c.damage = Math.max(0, c.damage - IM.REPAIR_RATE * dt); }
+      if (solids && a.out.wallImpact > 0) {
+        roadLimits(tk, a.s, c.branch, lim);
+        const side = 2 * c.x >= lim[0] + lim[1] ? 1 : -1;       // the rail on its right or on its left: a branch of a split has both on one side of the road
+        markContact(race.contact[id], env.time, 'rail', a.s, c.x + side * BU.WID / 2, 0, -side, a.out.wallImpact);
+      }
       if (a.out.wrecked) wreck(c, a.fallCause || 'gap');
       if (inp.respawn) wreck(c, 'manual');
     }

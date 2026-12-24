@@ -237,9 +237,10 @@ export const LIMITS = Object.freeze({
     // speed 0x74d56c30, combat 0x7d4e3f20, fast 0x58a6193a. laps (no row is hit) and the four jet values did not move
     // speed, combat and fast re-pinned when cars began to hit each other by shape and mass (engine/carContact.js; rivals that
     // notice a row late, not never): before it speed 0xdb6c8237, combat 0x75c6c16a, fast 0x1f486b6b. laps and jets did not move
-    22: { laps: 0xac1e7147, speed: 0x9076db43, combat: 0x7156108c, fast: 0x6b280e80,
+    // once more when a spin began to need a harder hit (SPIN_W 1.7 to 2.3): before it speed 0x9076db43, combat 0x7156108c, fast 0x6b280e80
+    22: { laps: 0xac1e7147, speed: 0x488c0f8a, combat: 0x82ae5061, fast: 0x0db5b1e8,
       jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
-    24: { laps: 0xac1e7147, speed: 0x9076db43, combat: 0x7156108c, fast: 0x6b280e80,
+    24: { laps: 0xac1e7147, speed: 0x488c0f8a, combat: 0x82ae5061, fast: 0x0db5b1e8,
       jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
   },
 });

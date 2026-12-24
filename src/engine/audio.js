@@ -1,6 +1,6 @@
 // src/engine/audio.js — the WebAudio synthesizer (plan 06 sections 6.8 and 6.9). No audio files.
 //
-// createAudio() -> { unlock, setMuted, setVolume, setMusic, setMusicVolume, startRace, endRace, update, onEvent, dispose }
+// createAudio() -> { unlock, setMuted, setVolume, setMusic, setMusicVolume, startRace, endRace, update, onEvent, onContact, dispose }
 // It reads public state only (RacerState, TrackFrame, RaceEvent) and owns the AudioContext, which it creates in
 // unlock(): browsers block audio until a key or pointer press, so there is no sound before the first one. Without an
 // AudioContext (Node, or blocked) every method is a silent no-op. No other engine module imports this one.
@@ -29,6 +29,10 @@ export const JET_AUDIO = Object.freeze({
   ROAR_F: 420, ROAR: 0.12, ROAR_OVERDRIVE: 1.4, HISS_F: 3800, HISS: 0.25 * 0.4, PULSE_F: 440, PULSE_HZ: 3, PULSE: 0.126,
   VORTEX_THIRD: 1.25,               // a major third above the boost sound
 });
+
+// the small sounds in a contact: [Hz, seconds after the blow]
+const TEAR = Object.freeze([[2400, 0.03], [1700, 0.09], [3100, 0.16]]), FALL = Object.freeze([[620, 0.34], [810, 0.47], [540, 0.63]]);
+const CRACK = Object.freeze([[1300, 0.02], [1900, 0.05], [1000, 0.09]]), CLATTER = Object.freeze([[430, 0.18], [560, 0.27], [380, 0.36], [500, 0.5]]);
 
 /**
  * @param {{AudioContext?: Function|null}} [options]  Tests pass a fake constructor; null means "no audio".
@@ -129,6 +133,32 @@ export function createAudio(options = {}) {
     s.start(t, burstOffset); s.stop(t + dur + ONE_SHOT_RELEASE);
   }
 
+  /**
+   * The four sounds of a contact (engine/hitFeel.js), louder and lower with its force, from the side it happened on:
+   * scrape (metal along metal), knock (a dull push), crunch (a crash: the blow, tearing metal, bits that fall), smash (a
+   * barricade: the blow, cracking wood, a clatter of boards). A laser or a ring only crackles.
+   */
+  function contact(f) {
+    const k = f.force, pan = -0.6 * f.nx;
+    switch (f.kind) {
+      case 'scrape': burst('bandpass', 3200, 2200, 0.12, 0.1 + 0.6 * k, 0, pan); break;
+      case 'knock':
+        tone('sine', 170 - 50 * k, 70, 0.14 + 0.1 * k, 0.25 + 0.4 * k); burst('lowpass', 1100, 300, 0.1 + 0.08 * k, 0.2 + 0.5 * k, 0, pan);
+        break;
+      case 'crunch':
+        tone('sine', 110, 38, 0.4, 0.35 + 0.3 * k); burst('lowpass', 2600, 180, 0.35 + 0.2 * k, 0.3 + 0.35 * k, 0, pan);
+        for (const [f0, at] of TEAR) burst('bandpass', f0, 0.6 * f0, 0.09, 0.45 * k, at, pan);
+        for (const [f0, at] of FALL) tone('triangle', f0, 0.8 * f0, 0.05, 0.09 * k, at);
+        break;
+      case 'smash':
+        tone('sine', 130, 50, 0.22, 0.2 + 0.35 * k); burst('highpass', 900, 2600, 0.1, 0.2 + 0.35 * k, 0, pan);
+        for (const [f0, at] of CRACK) burst('bandpass', f0, 0.5 * f0, 0.05, 0.2 + 0.4 * k, at, pan);
+        for (const [f0, at] of CLATTER) tone('triangle', f0, 0.7 * f0, 0.05, 0.05 + 0.12 * k, at);
+        break;
+      default: burst('highpass', 2200, 5200, 0.22, 0.2 + 0.3 * k); tone('sawtooth', 240, 90, 0.18, 0.08 + 0.15 * k);
+    }
+  }
+
   /** One-shot sounds (06 section 6.8): the player's events and race-wide events. */
   function play(e) {
     switch (e.type) {
@@ -163,7 +193,9 @@ export function createAudio(options = {}) {
       case 'projectile_block': burst('highpass', 2500, 800, 0.12, 0.25); tone('square', 700, 300, 0.08, 0.15); break;
       case 'limp_enter': tone('sawtooth', 400, 80, 0.5, 0.3); break;
       case 'limp_exit': tone('sine', 300, 700, 0.25, 0.25); break;
-      case 'wreck': burst('lowpass', 2000, 100, 0.6, 0.5); break;
+      case 'wreck':
+        if (e.detail === 'crash') break;             // the drone fetches the car: the crash was heard when it happened
+        burst('lowpass', 2000, 100, 0.6, 0.5); break;
       case 'respawn': tone('sine', 200, 800, 0.3, 0.25); break;
       case 'weapon_pickup': [660, 880, 1100].forEach((f, k) => tone('triangle', f, f, 0.05, 0.2, 0.05 * k)); break;
       case 'weapon_fire':
@@ -214,8 +246,8 @@ export function createAudio(options = {}) {
 
     /**
      * Once per rendered frame while a race exists. `player` is the player's RacerState, `info` = { phase, finalLap, paused },
-     * and in a jet race (Stage 4) jet: true and airBrake (the player's held input).
-     * @param {any} player @param {any} track @param {number} dt @param {{phase: string, finalLap: boolean, paused: boolean, jet?: boolean, airBrake?: boolean}} info
+     * rubbing while it slides along another car, and in a jet race (Stage 4) jet: true and airBrake (the player's held input).
+     * @param {any} player @param {any} track @param {number} dt @param {{phase: string, finalLap: boolean, paused: boolean, rubbing?: boolean, jet?: boolean, airBrake?: boolean}} info
      */
     update(player, track, dt, info) {
       if (!n || !player) return;
@@ -234,7 +266,7 @@ export function createAudio(options = {}) {
       target(L.whine.gain, quiet || !player.isOverdrive ? 0 : A.WHINE.LEVEL);
       target(L.wind.gain, quiet ? 0 : A.WIND.LEVEL * r * r);
       target(L.tyres.gain, quiet || jet || player.isAirborne ? 0 : A.TYRES.LEVEL * clamp(Math.abs(player.yawSlip) / A.TYRES.SLIP_REF, 0, 1));
-      target(L.scrape.gain, quiet || jet || !player.isScraping ? 0 : A.SCRAPE.LEVEL);
+      target(L.scrape.gain, quiet || jet || !(player.isScraping || info.rubbing) ? 0 : A.SCRAPE.LEVEL);
       // the jet's voice (Stage 4)
       const JA = JET_AUDIO, jl = n.jet.levels, rj = clamp(player.speed / JA.SPEED_REF, 0, 1), fs = JA.SAW_F0 + JA.SAW_F_SPEED * rj;
       target(n.jet.tA.frequency, fs); target(n.jet.tB.frequency, fs);
@@ -269,6 +301,9 @@ export function createAudio(options = {}) {
       if (!running()) return;                       // a suspended clock would pile the sounds up for later
       play(e);
     },
+
+    /** A contact of the player's car (engine/hitFeel.js). */
+    onContact(f) { if (n && f.id === 0 && running()) contact(f); },
 
     dispose() {
       if (ctx && ctx.close) ctx.close().catch(() => {});
