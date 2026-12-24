@@ -133,7 +133,7 @@ export function raceAward(s) {
 // ------------------------------------------------------------------------------------------------ unlocks
 export const UNLOCK_KINDS = Object.freeze(['part', 'livery', 'glow', 'jetTier']);
 export const JET_TIER_IDS = Object.freeze(DIFFICULTY_TIERS.map((_, k) => 'jet-tier-' + k));
-const PRICE = { part: 2500, livery: 1500, glow: 1000, jetTier: [0, 8000, 16000, 26000] };      // re-set with the medal ladder (hardening pass); 95,500 in all with the twelve parts of today's catalog that are not the starter's
+const PRICE = { part: 2500, livery: 1500, glow: 1000, jetTier: [0, 8000, 16000, 26000] };      // re-set with the medal ladder (hardening pass); 105,500 in all with the sixteen parts of today's catalog that are not the starter's
 /**
  * Everything that has a price: { kind, id, price }. The starter build and the Novice jet tier are free and never listed.
  * A part that comes with its chassis (carParts.comesWith) is not listed either: the chassis is priced for it, one part

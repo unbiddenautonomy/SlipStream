@@ -84,10 +84,10 @@ test('raceAward: Flow, clean, ring and Combat bonuses, their caps and the cap on
 });
 
 // ------------------------------------------------------------------------------------------------ unlocks and state
-test('unlocks: 25 priced things, the starter build and the Novice jet tier free, Sandbox opens all', () => {
-  assert.equal(UNLOCKS.length, 25);
-  assert.equal(UNLOCKS.reduce((a, u) => a + u.price, 0), 95500);
-  assert.deepEqual(['part', 'livery', 'glow', 'jetTier'].map((k) => UNLOCKS.filter((u) => u.kind === k).length), [10, 7, 5, 3]);      // the green, silver and blue cars and their parts, less the silver car's reactor and tail; the white car is the starter build
+test('unlocks: 29 priced things, the starter build and the Novice jet tier free, Sandbox opens all', () => {
+  assert.equal(UNLOCKS.length, 29);
+  assert.equal(UNLOCKS.reduce((a, u) => a + u.price, 0), 105500);
+  assert.deepEqual(['part', 'livery', 'glow', 'jetTier'].map((k) => UNLOCKS.filter((u) => u.kind === k).length), [14, 7, 5, 3]);      // the green, silver, blue and graphite cars and their parts, less the silver car's reactor and tail; the white car is the starter build
   let s = createProgressionState();
   // a part that comes with its car is not sold apart: the car costs one part price more for each, and owning it unlocks them
   assert.deepEqual(['basilisk_xp', 'riptide_rs', 'aero_discs', 'argent_lt', 'triport_siphon', 'longtail_fin'].map((id) => priceOf('part', id)), [2500, 2500, 2500, 7500, 0, 0]);

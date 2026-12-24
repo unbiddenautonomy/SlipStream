@@ -84,7 +84,7 @@ test('real grids: no look-alikes are left, single race or daily, and the specs a
     assert.ok(picks.length >= 7 && picks.every((id) => STARTER.livery.includes(id)), `${picks.length} choices`);
     for (const id of picks) assert.deepEqual(twinsOf([repaint(player, id), ...grid.slice(1)], 0), []);
   }
-  assert.ok(met > 5 && repainted > met, `the rule has work to do, less of it with four body shapes than with two: ${met} players, ${repainted} rivals`);
+  assert.ok(met > 0 && repainted > met, `the rule has work to do, less of it with every body shape added: ${met} players, ${repainted} rivals`);
 });
 
 test('a metallic pick is not asked about again: no rival is ever dealt one', () => {

@@ -6,9 +6,9 @@
 // only together with `npm run validate -- --balance` (section 8.3).
 //
 // The catalog is the modelled cars and their own parts (carFiles.js): the white hypercar, which is the default build,
-// the green prototype, the silver streamliner and the blue roadster. The white car's four keep the ids and the numbers
+// the green prototype, the silver streamliner, the blue roadster and the graphite coupe. The white car's four keep the ids and the numbers
 // they had as code-drawn parts. The green car's four carry the numbers of the retired Dart Mk1, Mag Claws, Overdrive
-// Turbine and Tri-Wing Downforce, which were balanced against them on the first tracks. The other eight were set by
+// Turbine and Tri-Wing Downforce, which were balanced against them on the first tracks. The other twelve were set by
 // measurement on the winding circuits of grammar version 2 (`--balance`), each inside the range the white and green
 // parts span there: the silver car's chassis, reactor and tail started from Titan Rig, Slipstream Siphon and Low-Drag
 // Fin (as one car that takes nothing else those were slow, so the chassis launches harder, the reactor adds top speed
@@ -27,27 +27,31 @@ export const PARTS = Object.freeze({
   basilisk_xp: { slot: 'chassis', name: 'Basilisk XP', mul: { mass: 0.82, lateralGrip: 1.03, capacitorMax: 0.80, limpDuration: 1.10 } },
   argent_lt: { slot: 'chassis', name: 'Argent LT', ownOnly: ['reactor', 'wing'], mul: { mass: 1.25, capacitorMax: 1.35, wallScrapeDrain: 0.60, accel: 0.97 } },
   riptide_rs: { slot: 'chassis', name: 'Riptide RS', mul: { mass: 0.90, accel: 1.03, airBrakeTurnRate: 1.10, capacitorMax: 0.90 } },
+  obsidian_r: { slot: 'chassis', name: 'Obsidian R', mul: { mass: 1.08, lateralGrip: 1.02, capacitorMax: 1.10, accel: 0.98 } },
   // ---- mag-wheels
   hybrid_tread: { slot: 'wheels', of: 'interceptor_v8', name: 'Halo Spokes', set: { surfaceGripFactor: 0.50 }, mul: { lateralGrip: 1.01, driftChargeRate: 1.10, landingStability: 1.15 } },
   vortex_blades: { slot: 'wheels', of: 'basilisk_xp', name: 'Vortex Blades', set: { surfaceGripFactor: 0.30 }, mul: { lateralGrip: 1.16, bankedGrip: 1.28, driftChargeRate: 0.85 } },
   aero_discs: { slot: 'wheels', of: 'argent_lt', name: 'Aero Discs', set: { surfaceGripFactor: 0.50 }, mul: { highSpeedGrip: 1.08, aerodynamicDrag: 0.90, driftChargeRate: 0.95 } },
   drift_forged: { slot: 'wheels', of: 'riptide_rs', name: 'Drift Forged', set: { surfaceGripFactor: 0.70 }, mul: { lateralGrip: 0.895, driftChargeRate: 1.35, maxSlipAngle: 1.20, highSpeedGrip: 0.90 } },
+  diamond_cuts: { slot: 'wheels', of: 'obsidian_r', name: 'Diamond Cuts', set: { surfaceGripFactor: 0.60 }, mul: { lateralGrip: 0.94, driftScrub: 0.85, landingStability: 1.10 } },
   // ---- reactor core
   capacitor_bank: { slot: 'reactor', of: 'interceptor_v8', name: 'Gemini Core', mul: { passiveRecharge: 1.35, limpDuration: 0.65, topSpeed: 1.005 } },
   hex_drive: { slot: 'reactor', of: 'basilisk_xp', name: 'Hex Drive', mul: { topSpeed: 1.015, overdriveSpeedBonus: 1.18, overdriveDrain: 1.15 } },
   triport_siphon: { slot: 'reactor', of: 'argent_lt', ownOnly: true, name: 'Tri-Port Siphon', mul: { siphonGain: 2.2, padRecharge: 1.20, driftScrub: 0.80, topSpeed: 1.01 } },
   quad_pulse: { slot: 'reactor', of: 'riptide_rs', name: 'Quad Pulse', mul: { overdriveDrain: 0.85, overdriveSpeedBonus: 0.97, padRecharge: 1.10, topSpeed: 1.005 } },
+  delta_burners: { slot: 'reactor', of: 'obsidian_r', name: 'Delta Burners', mul: { accel: 1.04, topSpeed: 0.99, limpDuration: 0.85 } },
   // ---- aero wings
   active_canards: { slot: 'wing', of: 'interceptor_v8', name: 'Active Wing', mul: { airBrakeTurnRate: 1.35, airPitchAuthority: 1.40, flowComboGain: 1.15 } },
   swan_neck_wing: { slot: 'wing', of: 'basilisk_xp', name: 'Swan-Neck Wing', mul: { magDownforce: 1.14, landingBoost: 1.40, topSpeed: 0.97 } },
   longtail_fin: { slot: 'wing', of: 'argent_lt', ownOnly: true, name: 'Longtail Fin', mul: { topSpeed: 1.025, aerodynamicDrag: 0.85, airPitchAuthority: 0.85, magDownforce: 1.05, highSpeedGrip: 1.05 } },
   clubsport_wing: { slot: 'wing', of: 'riptide_rs', name: 'Clubsport Wing', mul: { magDownforce: 1.06, highSpeedGrip: 1.03, topSpeed: 0.98 } },
+  gilt_blade: { slot: 'wing', of: 'obsidian_r', name: 'Gilt Blade', mul: { magDownforce: 1.03, aerodynamicDrag: 0.92, flowComboGain: 1.10, landingStability: 1.10, topSpeed: 0.995 } },
 });
 export const PART_IDS = Object.freeze(Object.keys(PARTS));
 /** The code-drawn parts of the first catalog that are no longer offered. Stage 5 pays back what a save spent on one (progression.js). */
 export const RETIRED_PART_IDS = Object.freeze(['dart_mk1', 'titan_rig', 'drift_slicks', 'mag_claws', 'overdrive_turbine', 'slipstream_siphon', 'low_drag_fin', 'tri_wing_downforce']);
 /** Display-only: the share of the downforce the aero lab draws on the front axle, per aero kit. No effect on physics. */
-export const AERO_BALANCE = Object.freeze({ active_canards: 0.51, swan_neck_wing: 0.40, longtail_fin: 0.47, clubsport_wing: 0.44 });
+export const AERO_BALANCE = Object.freeze({ active_canards: 0.51, swan_neck_wing: 0.40, longtail_fin: 0.47, clubsport_wing: 0.44, gilt_blade: 0.46 });
 /**
  * Body kit pieces (contract set 8) follow one body's skin, so they are listed per chassis: KITS[chassisId][slot] is the
  * list of piece ids that chassis offers for the slot, its own piece ('stock') first. A slot a chassis does not list
@@ -63,6 +67,7 @@ export const KITS = Object.freeze({
   interceptor_v8: MODELLED_KIT,
   basilisk_xp: MODELLED_KIT,
   argent_lt: MODELLED_KIT,
+  obsidian_r: MODELLED_KIT,
   riptide_rs: Object.freeze({ splitter: BOTH, skirts: BOTH, diffuser: BOTH, vents: FIXED, cover: FIXED }),      // an open car: no roof, so no roof scoop
 });
 /** The kit list of a chassis read from a file that KITS does not know (tests, a car being tried out): what CAR_KIT_REMOVABLE allows. */
@@ -138,7 +143,7 @@ export function resolveSpec(parts, base, table = PARTS) {
   for (const k of Object.keys(RANGES)) if (typeof out[k] === 'number') out[k] = Math.min(RANGES[k][1], Math.max(RANGES[k][0], out[k]));
   return out;
 }
-/** Every build whose parts fit its chassis, in a fixed order: one part per slot (3 cars x 4 wheel sets x 3 reactors x 3 wings, and the silver car's 4 wheel sets: 112 today). */
+/** Every build whose parts fit its chassis, in a fixed order: one part per slot (4 cars x 5 wheel sets x 4 reactors x 4 wings, and the silver car's 5 wheel sets: 325 today). */
 export function allBuilds(table = PARTS) {
   const ids = (slot) => Object.keys(table).filter((id) => table[id].slot === slot); const out = [];
   for (const chassis of ids('chassis')) for (const wheels of ids('wheels')) for (const reactor of ids('reactor')) for (const wing of ids('wing')) if ([wheels, reactor, wing].every((id) => fits(chassis, id, table))) out.push({ chassis, wheels, reactor, wing });

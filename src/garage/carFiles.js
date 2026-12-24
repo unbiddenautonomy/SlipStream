@@ -17,19 +17,19 @@
 import { adoptChassis, adoptChassisFar, adoptedChassis, adoptPart, adoptPartFar, adoptedPart } from './partStandard.js';
 
 export const CAR_DIR = 'cars/';
-export const CHASSIS_FILES = Object.freeze({ interceptor_v8: 'white_hypercar.glb', basilisk_xp: 'green_prototype.glb', argent_lt: 'silver_streamliner.glb', riptide_rs: 'blue_roadster.glb' });
-export const CHASSIS_FAR_FILES = Object.freeze({ interceptor_v8: 'white_hypercar_far.glb', basilisk_xp: 'green_prototype_far.glb', argent_lt: 'silver_streamliner_far.glb', riptide_rs: 'blue_roadster_far.glb' });
+export const CHASSIS_FILES = Object.freeze({ interceptor_v8: 'white_hypercar.glb', basilisk_xp: 'green_prototype.glb', argent_lt: 'silver_streamliner.glb', riptide_rs: 'blue_roadster.glb', obsidian_r: 'graphite_coupe.glb' });
+export const CHASSIS_FAR_FILES = Object.freeze({ interceptor_v8: 'white_hypercar_far.glb', basilisk_xp: 'green_prototype_far.glb', argent_lt: 'silver_streamliner_far.glb', riptide_rs: 'blue_roadster_far.glb', obsidian_r: 'graphite_coupe_far.glb' });
 export const PART_FILES = Object.freeze({
-  wheels: Object.freeze({ hybrid_tread: 'white_wheel.glb', vortex_blades: 'green_wheel.glb', aero_discs: 'silver_wheel.glb', drift_forged: 'blue_wheel.glb' }),
-  reactor: Object.freeze({ capacitor_bank: 'white_reactor.glb', hex_drive: 'green_reactor.glb', triport_siphon: 'silver_reactor.glb', quad_pulse: 'blue_reactor.glb' }),
-  wing: Object.freeze({ active_canards: 'white_wing.glb', swan_neck_wing: 'green_wing.glb', longtail_fin: 'silver_wing.glb', clubsport_wing: 'blue_wing.glb' }),
+  wheels: Object.freeze({ hybrid_tread: 'white_wheel.glb', vortex_blades: 'green_wheel.glb', aero_discs: 'silver_wheel.glb', drift_forged: 'blue_wheel.glb', diamond_cuts: 'graphite_wheel.glb' }),
+  reactor: Object.freeze({ capacitor_bank: 'white_reactor.glb', hex_drive: 'green_reactor.glb', triport_siphon: 'silver_reactor.glb', quad_pulse: 'blue_reactor.glb', delta_burners: 'graphite_reactor.glb' }),
+  wing: Object.freeze({ active_canards: 'white_wing.glb', swan_neck_wing: 'green_wing.glb', longtail_fin: 'silver_wing.glb', clubsport_wing: 'blue_wing.glb', gilt_blade: 'graphite_wing.glb' }),
 });
-// a part of a few thousand triangles has no copy: it is drawn in full on every car. The blue wheel (44,116 triangles,
-// drawn four times a car) is reduced to an eighth (`--ratio 0.125`).
+// a part of a few thousand triangles has no copy: it is drawn in full on every car. The blue and the graphite wheel
+// (44,116 and 51,965 triangles, drawn four times a car) are reduced to an eighth (`--ratio 0.125`).
 export const PART_FAR_FILES = Object.freeze({
-  wheels: Object.freeze({ hybrid_tread: 'white_wheel_far.glb', vortex_blades: 'green_wheel_far.glb', aero_discs: 'silver_wheel_far.glb', drift_forged: 'blue_wheel_far.glb' }),
+  wheels: Object.freeze({ hybrid_tread: 'white_wheel_far.glb', vortex_blades: 'green_wheel_far.glb', aero_discs: 'silver_wheel_far.glb', drift_forged: 'blue_wheel_far.glb', diamond_cuts: 'graphite_wheel_far.glb' }),
   reactor: Object.freeze({ capacitor_bank: 'white_reactor_far.glb', triport_siphon: 'silver_reactor_far.glb' }),
-  wing: Object.freeze({ active_canards: 'white_wing_far.glb', longtail_fin: 'silver_wing_far.glb', clubsport_wing: 'blue_wing_far.glb' }),
+  wing: Object.freeze({ active_canards: 'white_wing_far.glb', longtail_fin: 'silver_wing_far.glb', clubsport_wing: 'blue_wing_far.glb', gilt_blade: 'graphite_wing_far.glb' }),
 });
 /** Every file, with what it is: [{ slot, id, file, far }], the chassis first. `far`: its reduced copy, or null. */
 export const carFiles = () => [...Object.entries(CHASSIS_FILES).map(([id, file]) => ({ slot: 'chassis', id, file, far: CHASSIS_FAR_FILES[id] || null })), ...Object.entries(PART_FILES).flatMap(([slot, t]) => Object.entries(t).map(([id, file]) => ({ slot, id, file, far: PART_FAR_FILES[slot][id] || null })))];
