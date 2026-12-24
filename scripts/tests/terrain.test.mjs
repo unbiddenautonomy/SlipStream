@@ -317,3 +317,37 @@ test('haze: one set of uniforms, set by the theme and moved with the camera; a p
   setHaze(null);
   for (const def of Object.values(THEME_DEFS)) assert.ok(!def.haze || (def.terrain && def.terrain.hidden), `${def.id}: haze goes with a hidden level`);
 });
+
+test('space: no land and no piers; debris and small asteroids drift beside the road, clear of a jet\'s corridor, about the road\'s own height', () => {
+  const SPACE = THEME_DEFS.astral_vortex, spec = SPACE.terrain, G = SPACE.cover.groups;
+  assert.ok(spec.void && SPACE.ground === null && !SPACE.haze);
+  for (const g of G) {
+    assert.ok(g.adrift && g.clear >= TERRAIN.vergeJet + 10, 'the rocks keep well outside the flight corridor');
+    for (const id of g.ids) assert.ok(MODEL_INFO[id].anchor === 'centre' && MODEL_INFO[id].surfaces.includes('baked'), `${id} turns about its middle and brings its own textures`);
+    const heavy = g.ids.some((id) => MODEL_INFO[id].tris > 1000), usual = coverRange(g.ids[0], { ...g, range: 1 });
+    assert.ok(Math.abs(coverRange(g.ids[0], g) - (g.range ?? 1) * usual) < 1e-9);
+    assert.ok(heavy ? g.range <= 0.5 : g.range === undefined, 'a piece of thousands of triangles is drawn less far than the usual; the light debris all the way');
+    if (!heavy) assert.ok(2 * g.sMax * Math.max(...g.ids.map((id) => MODEL_INFO[id].bound)) <= 8.5, 'the angular light pieces stay under about 8 m across');
+  }
+  assert.ok(SPACE.scenery.props.every((p) => MODEL_INFO[p.id] && p.place === undefined), 'the kit is modelled pieces adrift, nothing built in and nothing on a ground');
+  for (const id of ['astral_vortex-novice-03', 'astral_vortex-pro-01']) {
+    const tr = trackOf(getRecipe(id)), plan = terrainOf(tr, spec), made = createTerrain({ track: tr, def: SPACE });
+    assert.equal(made.group.children.length, 0, 'nothing is drawn of the plan');
+    made.dispose();
+    const list = planCover(plan, SPACE.cover, 1), n = G.map(() => 0);
+    let tumbled = 0, tris = 0;
+    for (const p of list) {
+      const g = G[p.group], d = plan.roadDist(p.x, p.z), dy = p.y - plan.datumAt(p.x, p.z);
+      assert.ok(d >= g.clear && d <= g.reach, `clear of the road and within reach (${d.toFixed(1)} m)`);
+      assert.ok(dy >= g.adrift[0] - 1e-6 && dy <= g.adrift[1] + 1e-6, `about the road's height (${dy.toFixed(1)} m)`);
+      assert.ok(p.scale >= g.sMin && p.scale <= g.sMax);
+      if (Math.abs(p.lean[0]) > 0.5 || Math.abs(p.lean[1]) > 0.5) tumbled++;
+      n[p.group]++; tris += MODEL_INFO[p.id].tris;
+    }
+    assert.ok(list.length >= 400 && tris <= 1.5e6, `a field of rock (${list.length} pieces, ${tris} triangles on the whole lap)`);
+    assert.ok(tumbled > 0.7 * list.length, 'tumbled any way up');
+    assert.ok(n[0] >= 30 && n[1] > 3 * n[0], `a few asteroids among much debris (${n})`);
+    assert.ok(new Set(list.filter((p) => p.group === 1).map((p) => p.id)).size === 8, 'every piece of the debris set is out there');
+    assert.equal(planCover(plan, SPACE.cover, 0.5).length, list.filter((p) => p.rank < 0.5).length, 'thinned by rank like any cover');
+  }
+});

@@ -8,6 +8,8 @@
 //   plan.tiles()                         [{ x0, z0, lod }] the tiles a mesh is built from
 // createTerrain({ track, def, quality?, verge? }) -> { group, plan, y(x, z), stats, dispose() } | null
 //   spec.hidden: the plan only, nothing drawn (the city's level under its haze: haze.js)
+//   spec.void: nothing stands on it either (open space): the plan is kept for its distance and height fields, which
+//              place what drifts beside the road (groundCover.js `adrift`)
 //
 // The land is a height function, not a painted floor. It starts from a datum that follows the road's own height (so the
 // land climbs and drops with the lap), adds the theme's landscape (plains, canyons, mesas), and is then fitted to the
@@ -404,7 +406,7 @@ export function createTerrain({ track, def, quality = 'MEDIUM', verge = TERRAIN.
   const T = TERRAIN, plan = terrainOf(track, spec, verge), group = new Group();
   group.name = 'terrain';
   // a level nothing is drawn of (spec.hidden): the plan alone, for what stands on it
-  if (spec.hidden) return { group, plan, stats: { tris: 0, verts: 0, meshes: 0 }, y: plan.heightAt, dispose() { group.removeFromParent(); } };
+  if (spec.hidden || spec.void) return { group, plan, stats: { tris: 0, verts: 0, meshes: 0 }, y: plan.heightAt, dispose() { group.removeFromParent(); } };
   const lodShift = quality === 'LOW' ? 1 : 0;        // LOW: 8 m cells by the road
   const sun = new Vector3().copy(def.sunDir).normalize(), sh = Math.hypot(sun.x, sun.z) || 1e-3;
 

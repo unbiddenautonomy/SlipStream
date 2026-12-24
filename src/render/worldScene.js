@@ -83,7 +83,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
   /** Guardrails and piers from the modelled kit, for the look's road skin (roadFurniture.js); rebuilt on every look. */
   function buildFurniture(def) {
     if (furniture) furniture.dispose();
-    furniture = createRoadFurniture({ track, rings, def, groundY: def.terrain ? terrainOf(track, def.terrain, jetData ? TERRAIN.vergeJet : TERRAIN.vergeFlat).heightAt : def.ground ? groundHeight(track, def.ground) : null });
+    furniture = createRoadFurniture({ track, rings, def, groundY: def.terrain && !def.terrain.void ? terrainOf(track, def.terrain, jetData ? TERRAIN.vergeJet : TERRAIN.vergeFlat).heightAt : def.ground ? groundHeight(track, def.ground) : null });
     scene.add(furniture.group);
   }
 

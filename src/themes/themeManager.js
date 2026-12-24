@@ -109,7 +109,7 @@ export function createThemeManager({ pipeline }) {
         if (built.cover) scene.add(built.cover.group);
         built.ground = track && (!built.terrain || built.terrain.plan.sea !== null) ? createGround({ track, def }) : null;   // no land, or land with a sea under it
         if (built.ground) scene.add(built.ground.group);
-        built.scenery = track ? createScenery({ track, kit: def.scenery, density: ctx.density ?? 1, groundY: built.ground ? built.ground.y : null, groundAt: built.terrain ? built.terrain.y : null }) : null;
+        built.scenery = track ? createScenery({ track, kit: def.scenery, density: ctx.density ?? 1, groundY: built.ground ? built.ground.y : null, groundAt: built.terrain && !def.terrain.void ? built.terrain.y : null }) : null;
         if (built.scenery) scene.add(built.scenery.group);
         dir.set(0, 1, 0);
         live.set(hooks, built);
