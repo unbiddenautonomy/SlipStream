@@ -81,6 +81,7 @@ export const LIMITS = Object.freeze({
     stuck: 0,                   // soft, wrecks 'manual'
     hardLandingPct: 3,          // soft, % of landings
     wallPerCarLap: 0.30,        // soft, s
+    slingshotsPerCarLap: 8,     // soft: one for each pull out of a tow (about 40 when what was left of the tow fired it again)
     bumpsPerCarLap: 2.5,        // soft
     obstacleHitPct: 3,          // soft, % of row crossings
     vMax: 150,                  // soft, m/s
@@ -200,7 +201,7 @@ export const LIMITS = Object.freeze({
     fallStep: 0.5,              // m sideways in one step while falling from the bridge (reference 0.31; 15.8 before the pass)
   },
   impact: {                     // a car against an obstacle (the rig, a closing crusher) and a driver who aims at every obstacle
-    headLost: [2.3, 3.4],       // s a head-on turret or crusher costs at 90 m/s: the crash, the drone, the way back to speed
+    headLost: [1.2, 2.3],       // s a head-on turret or crusher costs at 90 m/s: the crash, the drone, the way back to speed
     slowLost: [1.5, 5],         // s a head-on turret costs a car at 30 m/s against one at 90: it bounces and drives round it
     clipLost: [0.15, 0.6],      // s a clipped corner costs
     clipThrown: [2, 5],         // m the clip throws the car aside
@@ -238,10 +239,15 @@ export const LIMITS = Object.freeze({
     // speed, combat and fast re-pinned when cars began to hit each other by shape and mass (engine/carContact.js; rivals that
     // notice a row late, not never): before it speed 0xdb6c8237, combat 0x75c6c16a, fast 0x1f486b6b. laps and jets did not move
     // once more when a spin began to need a harder hit (SPIN_W 1.7 to 2.3): before it speed 0x9076db43, combat 0x7156108c, fast 0x6b280e80
-    22: { laps: 0xac1e7147, speed: 0x488c0f8a, combat: 0x82ae5061, fast: 0x0db5b1e8,
-      jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
-    24: { laps: 0xac1e7147, speed: 0x488c0f8a, combat: 0x82ae5061, fast: 0x0db5b1e8,
-      jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
+    // all but laps (one car, no tow) re-pinned when a slingshot began to fire once for each pull out of a tow (and, combat alone, when a
+    // car between two solids began to be held straight): before it speed 0x488c0f8a, combat 0x82ae5061, fast 0x0db5b1e8,
+    // jets 0x0e98f684, 0x72d383c6, 0x786cc2aa, 0x9839f62a
+    // re-pinned when the reset got shorter (RESPAWN_TIME 1.4 to 0.7) and cars tougher (DURABILITY): before it speed 0xda097365, combat
+    // 0x398d42f6, fast 0x07c00d82, jets in Combat 0x08d33607, 0x2c33e3b1. laps and the jets in Speed did not move
+    22: { laps: 0xac1e7147, speed: 0xed30a77c, combat: 0xd653b340, fast: 0xc6c644d2,
+      jetSpeed: 0x423b2ecd, jetCombat: 0xf330685b, jetCourseSpeed: 0x9cbc5e1f, jetCourseCombat: 0xcfa2099d },
+    24: { laps: 0xac1e7147, speed: 0xed30a77c, combat: 0xd653b340, fast: 0xc6c644d2,
+      jetSpeed: 0x423b2ecd, jetCombat: 0xf330685b, jetCourseSpeed: 0x9cbc5e1f, jetCourseCombat: 0xcfa2099d },
   },
 });
 
@@ -588,7 +594,7 @@ register('race-speed', () => {
       metric('finish spread, mean (s)', t.spread, true, '', 'report'),
       metric('running-order changes', t.orderChanges, true, '', 'report'),
       metric('near misses per car-lap', t.nearMisses / cl, true, '', 'report'),
-      metric('slingshots per car-lap', (t.counts['boost:slingshot'] || 0) / cl, true, '', 'report'),
+      metric('slingshots per car-lap', (t.counts['boost:slingshot'] || 0) / cl, (t.counts['boost:slingshot'] || 0) / cl <= R.slingshotsPerCarLap, `<= ${R.slingshotsPerCarLap}`, 'soft'),
       metric('milliseconds per step (8 racers)', t.ms / t.steps, true, '', 'report', '< 0.25 on a laptop'),
     ],
     lines,

@@ -51,7 +51,7 @@ test('a rear-end: the front car is shoved on, the rear one slows and dips its no
 
 test('ramming a car that stands: a crash for both, and no second one while they are protected', () => {
   const r = meet({ vA: 90, vB: 5, ds: 12, secs: 0.6 }), hits = r.events.filter((e) => e.type === 'hit');
-  assert.deepEqual(hits.map((e) => [e.racerId, e.detail, e.value]), [[0, 'car', 15], [1, 'car', 15]]);
+  assert.deepEqual(hits.map((e) => [e.racerId, e.detail, e.value]), [[0, 'car', 12], [1, 'car', 12]]);
   assert.ok(r.bump.detail === 'crash' && r.a.after[0] < 50 && r.b.after[0] > 25);
   // a third car into them at once: they move, but lose no more energy
   const race = r.race, cap = race.racers[0].capacitor;

@@ -155,6 +155,24 @@ test('slipstream: draft builds, trickles charge, siphons the leader down to 5 at
   ca.hop = true; slipstream(r.racers, r.aux, r.env, DT); assert.ok(c.slipstream > 0, 'a crest hop keeps the tow');
 });
 
+test('slingshot: one for each pull out of the tow, and one at a time at its edge', () => {
+  const r = rig(2), [c, o] = r.racers, [ca, oa] = r.aux;
+  c.speed = 80; o.speed = 80; ca.s = 300; oa.s = 320; o.x = 0;
+  // the solver counts the boost down (carPhysics.js); this rig has no solver
+  const run = (steps, x) => { for (let k = 0; k < steps; k++) {
+    c.x = x(k); slipstream(r.racers, r.aux, r.env, DT);
+    if (c.boostTimer > 0) { c.boostTimer -= DT; if (c.boostTimer <= 0) { c.boostTimer = 0; c.boostPower = 0; } }
+  } };
+  run(120, () => 0); run(240, () => 3);
+  assert.equal(c.slipstream, 0); assert.equal(r.of('boost').length, 1, 'what is left of the tow does not fire it again');
+  run(120, () => 0); run(96, (k) => (k % 4 < 2 ? 3 : 0));              // in and out of the edge for 0.8 s
+  assert.equal(r.of('boost').length, 2);
+  run(60, () => 0); run(1, () => 3); assert.equal(r.of('boost').length, 3, 'a stay in the tow earns the next');
+  // a stronger boost that is running does not stop the tow from arming it
+  run(200, () => 0); c.boostPower = 0.25; c.boostTimer = 1.2; ca.slingshotArmed = false;
+  run(1, () => 0); assert.equal(ca.slingshotArmed, true);
+});
+
 test('start launch: 0.80 s of throttle before GO is perfect, 0.60 s good, the whole countdown stalls, none is none', () => {
   const rev = (secs) => {
     const s = createRacerState(0), on = Object.assign(createInputState(), { throttle: 1 }), off = createInputState();

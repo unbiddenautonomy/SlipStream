@@ -56,9 +56,9 @@ test('a turret head on: the nose stops at its face, the wreck is seen, the drone
   assert.ok(near(r.vBefore, 90, 1) && r.vAfter === 0 && r.deep === 0);
   assert.ok(near(r.reach, -S.FOOT.pylon.len * 4.2, 0.01), `its nose came to ${r.reach} m`);
   assert.ok(near(of(r, 'wreck')[0].time - hitAt, S.CRASH_HOLD, 0.02));
-  assert.ok(near(r.damage, I.BY_KIND.pylon.damage) && r.car.damage === 0, 'the drone brings a whole car');
+  assert.ok(near(r.damage, I.BY_KIND.pylon.damage / TUNING.hit.DURABILITY) && r.car.damage === 0, 'the drone brings a whole car');
   const lost = lostSeconds(r, free);
-  assert.ok(lost > 2.3 && lost < 3.4, `lost ${lost}`);
+  assert.ok(lost > 1.2 && lost < 2.3, `lost ${lost}`);
   // it stood back from the face meanwhile, and the drone put it past the row, facing on
   const { race, aux, row, car } = rigRace({ speed: 90 });
   let back = -Infinity, landed = null;
@@ -99,6 +99,18 @@ test('two turrets with a gap too narrow: the car is never wedged, the drone clea
   let deep = 0;
   for (let k = 0; k < 9 / DT; k++) { race.step(full()); deep = Math.max(deep, race.solids.overlap(0)); }
   assert.ok(aux.s > row.s + 10 && car.speed > 20 && deep < 0.02, `${aux.s - row.s} ${car.speed} ${deep}`);
+});
+
+test('a gap just wide enough: a car that fishtails or spins in it is held straight, never pushed into either side', () => {
+  for (const kinds of [['pylon', 'crusher'], ['pylon', 'pylon']]) for (const gap of [2.1, 2.6, 3.2]) for (const speed of [45, 90]) for (const [x, vis, vel, spin] of [[5, 0.3, 0, 0], [5.3, 0, -4, 0], [4.7, 0, 0, 1], [5.6, 0, 0, -1]]) {
+    const defs = kinds.map((kind, lane) => ({ kind, lane, widthRatio: (10 - gap) / 30 }));            // lanes 10 m apart
+    const { race, car, aux, row } = rigRace({ defs, speed, x }), what = `${kinds} ${gap} m at ${speed} m/s, x ${x}`;
+    aux.spinVis = vis; aux.spinVel = vel; if (spin) { car.spinTimer = 1.1; aux.spinDir = spin; }
+    let deep = 0;
+    for (let k = 0; k < 8 / DT; k++) { race.step(full()); deep = Math.max(deep, race.solids.overlap(0)); }
+    assert.ok(deep < 0.02, `${what}: ${deep} m inside`);
+    assert.ok(aux.s > row.s + 10 && car.speed > 20 && car.spinTimer === 0 && Math.abs(car.yawSlip) < 0.1, `${what}: ${aux.s - row.s} m past it, ${car.speed} m/s, turned ${car.yawSlip}`);
+  }
 });
 
 test('a crusher that comes down: a car under it is held and then cleared, one nearly out slips out, nobody is lost', () => {

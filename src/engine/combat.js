@@ -40,11 +40,11 @@ export function applyHeavyHit(race, racer, kind, attackerId = -1, keep = -1, squ
     return HEAVY.BLOCKED;
   }
   if (racer.isLimpMode) { race.wreck(racer, 'limp_hit', attackerId); return HEAVY.WRECKED; }
-  const k = H.BY_KIND[kind];
-  racer.capacitor = Math.max(0, racer.capacitor - k.drain);
+  const k = H.BY_KIND[kind], tough = aux.jet ? 1 : H.DURABILITY, drain = k.drain / tough;
+  racer.capacitor = Math.max(0, racer.capacitor - drain);
   // a car on an obstacle row brings the share of its speed it keeps (engine/impact.js); every other hit uses the kind's
   if (keep >= 0) racer.speed = impactSpeed(racer.speed, keep); else racer.speed *= k.speed;
-  racer.damage = Math.min(1, racer.damage + impactDamage(kind, square)); aux.sinceHit = 0;
+  racer.damage = Math.min(1, racer.damage + impactDamage(kind, square) / tough); aux.sinceHit = 0;
   racer.stunTimer = Math.max(racer.stunTimer, k.stun);
   if (kind === 'SHOCK_MINE') {
     racer.empTimer = H.MINE_EMP;
@@ -54,7 +54,7 @@ export function applyHeavyHit(race, racer, kind, attackerId = -1, keep = -1, squ
   racer.invulnTimer = H.IFRAMES;
   resetFlow(racer, env);
   if (racer.driftDir !== 0) { racer.driftDir = 0; racer.driftCharge = 0; racer.driftTier = 0; env.emit(EV.DRIFT_CANCEL, racer.id, 0, '', -1); }
-  env.emit(EV.HIT, racer.id, k.drain, kind, attackerId);
+  env.emit(EV.HIT, racer.id, drain, kind, attackerId);
   if (racer.capacitor <= 0) enterLimp(racer, aux, env);
   return HEAVY.LANDED;
 }

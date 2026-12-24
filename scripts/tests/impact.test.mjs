@@ -68,7 +68,7 @@ test('a barricade head on: the car ploughs through with half its speed, shakes, 
   assert.deepEqual(types(r).filter((t) => ['hit', 'impact', 'obstacle_break', 'wreck', 'wall_scrape', 'jump_land'].includes(t)), ['hit', 'impact', 'obstacle_break']);
   const [imp] = of(r, 'impact');
   assert.ok(imp.detail === 'barrier_low' && near(Math.abs(imp.value), 1) && r.race.panelsDown[0] === 1);
-  assert.ok(near(r.damage, 0.25) && r.finite && r.air === 0 && r.yMax === 0 && r.scrape === 0 && r.deep === 0);
+  assert.ok(near(r.damage, 0.2) && r.finite && r.air === 0 && r.yMax === 0 && r.scrape === 0 && r.deep === 0);
   const lost = lostSeconds(r, free);
   assert.ok(lost > 0.6 && lost < 1.2, `lost ${lost}`);
   assert.ok(r.vEnd > 85, `back to ${r.vEnd} m/s after 5 s`);
@@ -128,18 +128,27 @@ test('applyHeavyHit says what it did, and a hit without an impact keeps the kind
   const { race, car } = rigRace({ x: 12 });                           // beside the pylon: nothing happens by itself
   car.speed = 60;
   assert.equal(applyHeavyHit(race, car, 'pylon', -1), HEAVY.LANDED);
-  assert.ok(near(car.speed, 60 * H.BY_KIND.pylon.speed) && near(car.damage, 0.4));                  // the old call: the kind's speed
+  assert.ok(near(car.speed, 60 * H.BY_KIND.pylon.speed) && near(car.damage, 0.32));                  // the old call: the kind's speed
   assert.equal(applyHeavyHit(race, car, 'pylon', -1), HEAVY.IGNORED);
   car.invulnTimer = 0; car.aegisTimer = 2;
   assert.equal(applyHeavyHit(race, car, 'pylon', -1), HEAVY.BLOCKED);
   car.invulnTimer = 0; car.aegisTimer = 0; car.speed = 60;
   assert.equal(applyHeavyHit(race, car, 'PLASMA_BOLT', 1, -1), HEAVY.LANDED);
-  assert.ok(near(car.speed, 60 * H.BY_KIND.PLASMA_BOLT.speed) && near(car.damage, 0.6));            // a weapon: DAMAGE_OTHER
+  assert.ok(near(car.speed, 60 * H.BY_KIND.PLASMA_BOLT.speed) && near(car.damage, 0.48));            // a weapon: DAMAGE_OTHER
   car.invulnTimer = 0; car.speed = 60;
   assert.equal(applyHeavyHit(race, car, 'pylon', -1, 0.5, 0), HEAVY.LANDED);
-  assert.ok(near(car.speed, 30) && near(car.damage, 0.76));                                          // an impact: the share and the squareness handed in
+  assert.ok(near(car.speed, 30) && near(car.damage, 0.608));                                          // an impact: the share and the squareness handed in
   car.respawnTimer = 1;
   assert.equal(applyHeavyHit(race, car, 'pylon', -1), HEAVY.OUT);
+});
+
+test('durability: a car takes a quarter more than the numbers of the hits say, before it goes limp and before it is a crash', () => {
+  assert.equal(H.DURABILITY, 1.25);
+  const { race, car } = rigRace({ x: 12 });
+  let hits = 0;
+  while (!car.isLimpMode) { car.invulnTimer = 0; applyHeavyHit(race, car, 'pylon', -1); hits++; }
+  assert.equal(hits, 5);                                               // 25 each of 100: 4 without it
+  for (const [speed, resets] of [[52, 0], [60, 1]]) assert.equal(of(crash({ square: 1, speed, secs: 2 }), 'wreck').length, resets, `${speed} m/s head on`);      // 45 m/s without it
 });
 
 // ------------------------------------------------------------------------------------------------ barricades that go down
@@ -240,7 +249,7 @@ test('a rival steers around a standing barrier on its line and keeps its line th
 
 // ------------------------------------------------------------------------------------------------ damage, the spring, the rammer
 test('damage: hits add up, hard rail impacts add, it repairs itself, a wreck clears it, and nothing reads it', () => {
-  const r = crash({ square: 0.1, secs: 2 }), hurt = impactDamage('pylon', Math.abs(of(r, 'impact')[0].value));
+  const r = crash({ square: 0.1, secs: 2 }), hurt = impactDamage('pylon', Math.abs(of(r, 'impact')[0].value)) / H.DURABILITY;
   assert.ok(near(r.car.damage, hurt));                                 // still inside REPAIR_DELAY
   const input = createInputState(); input.throttle = 1;
   const hold = createInputState(); hold.brake = 1;                    // stand on the straight while it repairs

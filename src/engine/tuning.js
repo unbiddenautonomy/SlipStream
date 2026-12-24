@@ -95,6 +95,10 @@ const slip = {
 
 // ------------------------------------------------------------------------------------------------ contact (05 §5.5 to 5.7)
 const bump = { LEN: 4.2, WID: 1.8, COOLDOWN: 0.5 };     // the box a car is (length, width); COOLDOWN: s between two reports of a pair of jets
+// ------------------------------------------------------------------------------------------------ how much a car takes
+// Every number of a hit below is written for 1. More: a car takes that much harder a hit before it is a crash, and that
+// many more hits before its Capacitor is empty (Limp Mode) or its bodywork smokes. Jets have none of it.
+const DURABILITY = 1.25;
 // ------------------------------------------------------------------------------------------------ cars against cars (engine/carContact.js)
 const contact = {
   REACH: 5.2, HEIGHT: 1.1,      // m along or across the road, and of height, at which two cars can still touch
@@ -102,19 +106,20 @@ const contact = {
   GYRATION: 1.4,                // m: how hard a car is to turn (a box of its size: 1.32)
   // a contact is reported once: again after FRESH s apart, or when it gets much harder than the last report, which fades (1/s)
   FRESH: 0.3, TELL_V: 0.3, FORGET: 6,       // TELL_V: m/s two cars have to close with
-  KNOCK_V: 3, CRASH_V: 25,      // m/s of closing speed: under the first a rub, from the second a crash for both
+  KNOCK_V: 3, CRASH_V: 25 * DURABILITY,     // m/s of closing speed: under the first a rub, from the second a crash for both
   CRASH_KEEP: 0.85,             // share of its new speed a car keeps after a crash
   KICK_MAX: 14,                 // m/s sideways a knock has at most
   EDGE_SOFT: 0.3, EDGE_HARD: 8, // on a road without rails a contact under EDGE_HARD m/s pushes a car outward by this share only
   // turning: from SPIN_W rad/s a car hit behind its middle spins (hit at the nose it takes 1 / NOSE as much); less swings the tail
   SPIN_W: 2.3, NOSE: 0.55, SPIN_V_MIN: 18, SWING: 1, SWING_MAX: 5,
   LEAN: 0.02, LEAN_MAX: 0.12, DIP: 0.16, DIP_MAX: 2.2,       // rad of lean per m/s sideways; m/s into the suspension per m/s lost
-  DAMAGE_MIN: 6, DAMAGE: 0.01,  // racer.damage per m/s of closing speed above the minimum
+  DAMAGE_MIN: 6, DAMAGE: 0.01 / DURABILITY, // racer.damage per m/s of closing speed above the minimum
   ROUNDS: 6,                    // passes in which cars that stand three abreast are moved out of each other
   SINK: 0.25, SINK_V: 12,       // a car that landed on another: deeper than this (m) they slide apart at SINK_V m/s
 };
 
 const hit = {
+  DURABILITY,                   // the drain and the damage of a hit on a car are divided by it (combat.js, applyHeavyHit)
   IFRAMES: 0.9, HIT_HALF: 0.75, SHIELD_BLOCK_COST: 1.5, SHIELD_BLOCK_IFRAMES: 0.3, MINE_EMP: 1.5,
   BY_KIND: {
     PLASMA_BOLT: { drain: 30, speed: 0.75, stun: 0.4 },
@@ -165,7 +170,7 @@ const impact = {
   REARM_LEAD: 1, REARM_CLEAR: 300, REARM_RETRY: 1, REARM_ON: 10,   // REARM_ON: metres past it a car still stands in its place
   DAMAGE_CLIP: 0.4,             // share of a kind's damage for a clipped corner
   DAMAGE_OTHER: 0.2,            // a weapon or an aerial hazard
-  DAMAGE_WALL_MIN: 8, DAMAGE_WALL_K: 0.004, // a rail: per m/s of closing speed above the minimum
+  DAMAGE_WALL_MIN: 8, DAMAGE_WALL_K: 0.004 / DURABILITY, // a rail: per m/s of closing speed above the minimum
   REPAIR_DELAY: 4, REPAIR_RATE: 0.05,       // s without a hit, then damage repaired per second
 };
 
@@ -182,8 +187,8 @@ const solid = {
   FRESH: 0.3,                   // s without touching it before the same obstacle is a new hit
   GLANCE: 0.5,                  // less than this share of the front on it: the car slides off the corner
   SLIDE_V: 18,                  // m/s sideways off a corner, until the car is past it
-  CRASH_V: 45,                  // m/s straight into a solid: a crash the drone has to clear. Slower: it bounces off
-  CRASH_HOLD: 0.9,              // s the wreck is seen before the drone takes it
+  CRASH_V: 45 * DURABILITY,     // m/s straight into a solid: a crash the drone has to clear. Slower: it bounces off
+  CRASH_HOLD: 0.5,              // s the wreck is seen before the drone takes it
   CRASH_KICK: 0.16, CRASH_YAW: 9,           // share of the speed it is thrown back with; rad/s of turn for a hit at the front's end
   PIN_HOLD: 0.45,               // s under a crusher
   BOUNCE: 0.3, BOUNCE_MAX: 12,  // share of the speed a bounce returns, m/s at most
@@ -281,7 +286,7 @@ const jetAi = {
 const race = {
   GRID_HOLD: 1.0, COUNTDOWN: 3,
   GRID_S0: 14, GRID_ROW: 9,      // grid row k sits at s = -(14 + 9 k)
-  RESPAWN_TIME: 1.4, RESPAWN_SPEED: 35, RESPAWN_INVULN: 1.5, RESPAWN_MIN_CHARGE: 25,
+  RESPAWN_TIME: 0.7, RESPAWN_SPEED: 35, RESPAWN_INVULN: 1.5, RESPAWN_MIN_CHARGE: 25,
   GAP_RESPAWN_AHEAD: 30, GAP_RESPAWN_GUARD: 20,
   FINISH_TIMEOUT: 30,
 };
