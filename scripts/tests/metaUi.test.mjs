@@ -37,7 +37,7 @@ test('results menu: a cup race goes on to the next race and never offers a resta
   assert.equal(resultItems(null), RESULT_ITEMS);
   assert.equal(resultItems({ award: null, daily: null, cup: null }), RESULT_ITEMS);
   assert.deepEqual(resultItems({ cup: { done: false } }).map((x) => x[1]), ['next', 'cups', 'share']);
-  assert.deepEqual(resultItems({ cup: { done: true } }).map((x) => x[1]), ['cups', 'studio', 'share']);
+  assert.deepEqual(resultItems({ cup: { done: true } }).map((x) => x[1]), ['cups', 'menu', 'share']);
 });
 
 test('share link: one function builds it; a catalog track is 6 characters and decodes to the same recipe and vehicle', async () => {

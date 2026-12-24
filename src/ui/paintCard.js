@@ -8,6 +8,8 @@
 //     focus: take(name) is input.consumeAction.
 //
 // Keyboard: arrows or Tab move, Enter or Space picks, Escape keeps the colour. Keys pressed here belong to the card.
+import { lettering } from './lettering.js';
+
 const css = (n) => '#' + n.toString(16).padStart(6, '0');
 const el = (tag, cls, parent, text) => { const e = document.createElement(tag); e.className = cls; if (text !== undefined) e.textContent = text; parent.appendChild(e); return e; };
 
@@ -40,7 +42,7 @@ export function createPaintCard(root) {
   return {
     open({ rivals, current, choices, onPick }) {
       card.textContent = ''; buttons = []; answer = onPick;
-      el('div', 'menu-title', card, 'CHOOSE YOUR COLOUR');
+      el('div', 'menu-title', card).appendChild(lettering('Choose your colour'));
       el('div', 'paint-note', card, paintCardText(rivals));
       const list = el('div', 'paint-list', card);
       for (const c of choices) button(list, c, c.name, c.id);

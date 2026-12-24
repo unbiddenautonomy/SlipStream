@@ -28,6 +28,7 @@ import { PARTS, SLOTS, partsFor, fitParts, resolveSpec, kitOptions, sanitizeKit,
 import { statRanges, compareStats, traits, partEffects, PART_TEXT, SLOT_LABEL } from './garageStats.js';
 import { LIVERIES, GLOWS, LIVERY_IDS, GLOW_IDS, LOOKS, LOOK_SLOTS, LOOK_LABEL, looksOf, sanitizeLook } from './loadouts.js';
 import { creditsText } from '../ui/awardView.js';
+import { lettering } from '../ui/lettering.js';
 
 export const GARAGE_UI = Object.freeze({
   previewDelay: 120,                       // ms the pointer rests on a card before the car changes (the bars change at once)
@@ -78,7 +79,7 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
 
   // ---- top bar
   const top = el('header', 'g-top'), title = el('div', 'g-title'), build = el('p', 'g-build');
-  title.append(el('h1', '', 'Garage'), build);
+  const heading = el('h1', ''); heading.append(lettering('Garage')); title.append(heading, build);
   const modes = el('div', 'g-seg'); modes.setAttribute('role', 'radiogroup'); modes.setAttribute('aria-label', 'Lab view');
   const modeButtons = GARAGE_UI.modes.map(([id, label]) => { const b = el('button', '', label); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.mode = id; b.addEventListener('click', () => { setMode(id); onMode(id); }); modes.append(b); return b; });
   const actions = el('div', 'g-actions');
@@ -86,7 +87,7 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   // the phone layout (mobile.css): "More" puts Reset, Test Drive and the Sandbox switch in the view switch's place
   const more = (on) => { root.classList.toggle('more', on); moreBtn.setAttribute('aria-expanded', String(on)); };
   const moreBtn = el('button', 'g-btn g-more', 'More'); moreBtn.type = 'button'; moreBtn.setAttribute('aria-expanded', 'false'); moreBtn.addEventListener('click', () => more(!root.classList.contains('more')));
-  action('reset', 'Reset'); action('test', 'Test Drive', '', 'T'); action('back', 'Back to Studio', 'primary', 'Esc'); actions.append(moreBtn);
+  action('reset', 'Reset'); action('test', 'Test Drive', '', 'T'); action('back', 'Back', 'primary', 'Esc'); actions.append(moreBtn);
   top.append(title, modes, actions);
   // Stage 5: the credits and the Sandbox switch
   let creditsEl = null, sandboxBox = null;

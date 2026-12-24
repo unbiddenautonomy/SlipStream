@@ -4,9 +4,11 @@
 //
 //   createTrackStudio(root, deps) -> { open(), close(), select(recipe), isOpen(), raceShortcut(), recipe, track, dispose() }
 //   deps = { settings, saveSettings(), storage, curateMode, showTrack(track), testDrive(), race(), onApproved(recipe),
-//            onSound(), garage() }   (onSound: the volume sliders changed settings.volume or settings.musicVolume;
-//            garage: the Garage button or KEYMAP.garage inside the panel, Stage 3; onJetOptions: a jet option changed,
-//            Stage 4)
+//            back(), garage(), onJetOptions(key), share(recipe), openCode(text) }   (back: the Menu button or Escape; garage:
+//            the Garage button or KEYMAP.garage inside the panel, Stage 3; onJetOptions: a jet option changed, Stage 4)
+//
+// The landing menu (titleScreen.js) opens it as "Tracks". Cups, the daily race and the settings have screens of their own
+// there. `Track tools` opens what a race does not need: another seed, Approve and Reject, the road's pieces and hashes.
 //
 // Stage 4 (prompt 8.9): a Car | Jet switch (settings.vehicle) at the top; a fifth group, Jet-Extreme, with the 30 jet
 // courses (listed but locked with Car selected); opening a jet course selects Jet; best laps read under
@@ -14,9 +16,9 @@
 // Approve and the par lap stay car-only.
 //
 // Stage 5 (prompt 8.4), through deps.meta = { credits(), medalOf(recordKey), isUnlocked(kind, id), priceOf(kind, id),
-// buy(kind, id), notices(), resetProgress() }: a credits readout; the medal held beside each track; the medal times and
+// buy(kind, id), notices() }: a credits readout; the medal held beside each track; the medal times and
 // the best lap in the track panel; a locked Jet-Extreme tier shows its price and an Unlock button (its courses can be
-// previewed, not raced); Reset progress with a typed confirmation. Without deps.meta none of it shows.
+// previewed, not raced). Without deps.meta none of it shows.
 //
 // Keys pressed inside the panel belong to it (the panel carries data-own-keys, which input.js leaves alone).
 import { THEME_IDS, DIFFICULTY_TIERS, STORAGE_KEYS, KEYMAP, createVehicleSpec, createJetSpec } from '../contracts.js';
@@ -27,11 +29,12 @@ import { TUNING } from '../engine/tuning.js';
 import { NOMINAL_LEN } from '../engine/chunkLibrary.js';
 import { prepTrack } from '../engine/carPhysics.js';
 import { prepAi } from '../engine/ai.js';
-import { loadBest, loadCustomTracks, addCustomTrack, TOUCH_SCALES } from '../engine/storage.js';
+import { loadBest, loadCustomTracks, addCustomTrack } from '../engine/storage.js';
 import { checkCuratedTrack, signatureFamilies, overridesSource } from '../tracks/curation.js';
 import { formatTime } from './hud.js';
 import { medalTimes, jetTierOf, JET_TIER_IDS } from '../meta/progression.js';
 import { medalMark, creditsMark, creditsText } from './awardView.js';
+import { lettering } from './lettering.js';
 
 const CACHE_SIZE = 8;
 const SKILLS = [['Rookie', 0.3], ['Pro', 0.6], ['Elite', 0.9]];
@@ -70,7 +73,7 @@ export const raceable = (recipe, settingVehicle) => !!recipe && (recipe.vehicle 
 export const chipChunks = (track) => track.chunks.filter((c) => c.role === 'outbound' && c.index !== 0);
 
 /** The phone layout's tabs: id, label. */
-const PHONE_TABS = [['track', 'Track'], ['setup', 'Race setup'], ['events', 'Events'], ['settings', 'Settings']];
+const PHONE_TABS = [['track', 'Track'], ['setup', 'Race setup'], ['share', 'Share']];
 
 export function createTrackStudio(root, deps) {
   const { settings, storage } = deps;
@@ -92,40 +95,19 @@ export function createTrackStudio(root, deps) {
   // the phone layout shows the rows of one tab at a time (mobile.css reads data-tab and data-show); a computer shows them all
   const on = (node, tabs) => { node.dataset.tab = tabs; return node; };
   const tabBar = el('div', 'st-phonetabs', panel); tabBar.setAttribute('role', 'tablist');
+  /** The way back to the landing menu: in the title row, and on a phone in the bar of tabs, where that row is not shown. */
+  const backBtn = (parent) => { if (!deps.back) return; const b = btn(parent, '', () => deps.back(), 'st-back'); b.title = 'Back to the main menu (Esc)'; b.setAttribute('aria-label', 'Main menu'); };
+  backBtn(tabBar);
   const tabBtns = PHONE_TABS.map(([id, label]) => { const b = btn(tabBar, label, () => showTab(id)); b.setAttribute('role', 'tab'); return b; });
   function showTab(id) { panel.dataset.show = id; panel.scrollTop = 0; tabBtns.forEach((b, k) => b.setAttribute('aria-selected', String(PHONE_TABS[k][0] === id))); }
-  const titleRow = on(el('div', 'st-row st-titlerow', panel), 'events');
-  el('div', 'st-title', titleRow, 'SLIPSTREAM · TRACK STUDIO');
+  const titleRow = el('div', 'st-row st-titlerow', panel);
+  backBtn(titleRow);
+  el('div', 'st-title', titleRow).appendChild(lettering('Tracks'));
   const creditsN = meta ? creditsMark(titleRow, meta.credits(), 'st-credits') : null;
   const vehRow = on(el('div', 'st-row st-vehicle', panel), 'setup');
   el('span', 'st-label', vehRow, 'Vehicle');
   const vehBtns = [['car', 'Car'], ['jet', 'Jet']].map(([v, label]) => btn(vehRow, label, () => setVehicle(v), 'small'));
-  // road skin (presentation only): realistic asphalt or the sci-fi neon deck, stored with the settings
-  el('span', 'st-label st-label-gap', vehRow, 'Road');
-  const SKINS = [['asphalt', 'Asphalt'], ['neon', 'Neon']];
-  const skinBtns = SKINS.map(([v, label]) => btn(vehRow, label, () => {
-    if (settings.roadSkin === v) return;
-    settings.roadSkin = v; deps.saveSettings(); if (deps.onRoadSkin) deps.onRoadSkin(v); renderOptions();
-  }, 'small'));
   const jetCardEl = on(el('div', 'st-jetcard hidden', panel, jetCard()), 'setup');
-  // the phone's own settings (shown on a touch device only, mobile.css): what steers, and the on-screen buttons
-  const phoneRow = on(el('div', 'st-row st-phone', panel), 'settings');
-  el('span', 'st-label', phoneRow, 'Controls');
-  const setControls = (change) => { if (deps.setControls) deps.setControls(change); renderOptions(); };
-  const controlBtns = [['touch', 'Touch'], ['tilt', 'Tilt']].map(([v, label]) => btn(phoneRow, label, () => setControls({ controlMode: v }), 'small'));
-  const tiltGasBtn = btn(phoneRow, '', () => setControls({ tiltGas: settings.tiltGas !== true }), 'small');
-  const gasBtn = btn(phoneRow, '', () => setControls({ touchThrottle: settings.touchThrottle === 'auto' ? 'hold' : 'auto' }), 'small');
-  const steerBtn = btn(phoneRow, '', () => setControls({ touchSteer: settings.touchSteer === 'arrows' ? 'stick' : 'arrows' }), 'small');
-  const phoneNote = el('span', 'st-note', phoneRow, '');
-  const buttonRow = on(el('div', 'st-row st-phone', panel), 'settings');
-  el('span', 'st-label', buttonRow, 'Buttons');
-  const sizeBtn = btn(buttonRow, '', () => setControls({ touchScale: TOUCH_SCALES[(TOUCH_SCALES.indexOf(settings.touchScale) + 1) % TOUCH_SCALES.length] }), 'small');
-  const swapBtn = btn(buttonRow, '', () => setControls({ touchSwap: settings.touchSwap !== true }), 'small');
-  const qualityBtn = btn(buttonRow, '', () => { if (deps.nextQuality) deps.nextQuality(); }, 'small');
-  const buzzBtn = btn(buttonRow, '', () => setControls({ haptics: settings.haptics === false }), 'small');
-  buzzBtn.classList.toggle('hidden', !deps.canVibrate);
-  // a page on the Home Screen opens without the browser's bars; a page that already runs that way needs no hint
-  if (deps.homeHint) on(el('div', 'st-note st-phone st-homehint', panel, deps.homeHint), 'settings');
   const themeRow = on(el('div', 'st-row st-tabs', panel), 'track');
   const GROUPS = [...THEME_IDS, JET_GROUP];
   const themeBtns = GROUPS.map((id) => btn(themeRow, id === JET_GROUP ? 'Jet-Extreme' : themeName(id), () => {
@@ -143,18 +125,18 @@ export function createTrackStudio(root, deps) {
   const tierLockText = el('span', 'st-note', tierLockRow, '');
   const tierBuyBtn = btn(tierLockRow, 'Unlock', () => buyTier(), 'small');
   const list = on(el('div', 'st-list', panel), 'track');
-  const seedRow = on(el('div', 'st-row st-seedrow', panel), 'track');
+  // what a player rarely needs: another seed, My Tracks, the pieces of the road (the strip shows those while this is open)
+  const toolsBtn = on(btn(panel, 'Track tools', () => setTools(!tools), 'small st-toolsbtn'), 'track');
+  const seedRow = on(el('div', 'st-row st-seedrow st-tool', panel), 'track');
   el('span', 'st-label', seedRow, 'Seed');
   const seedInput = el('input', 'st-seed', seedRow);
   seedInput.type = 'text'; seedInput.placeholder = 'number or text, Enter';
   seedInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && seedInput.value.trim()) { e.preventDefault(); fromSeed(seedFromText(seedInput.value)); } });
   btn(seedRow, 'Random', () => { const a = new Uint32Array(1); crypto.getRandomValues(a); seedInput.value = String(a[0]); fromSeed(a[0]); });
-  const actRow = on(el('div', 'st-row st-actrow', panel), 'track setup');
-  const testBtn = on(btn(actRow, 'Test Drive', () => { if (canAct()) deps.testDrive(); }), 'setup');
-  on(btn(actRow, 'Garage', () => { if (deps.garage) deps.garage(); }), 'setup');     // needs no built track
-  const partsEl = on(el('span', 'st-note hidden', actRow, PARTS_NOTE), 'setup');
-  const approveBtn = on(btn(actRow, 'Approve', approve), 'track');
-  const rejectBtn = on(btn(actRow, 'Reject', reject), 'track');
+  const keepRow = on(el('div', 'st-row st-keeprow st-tool', panel), 'track');
+  const approveBtn = btn(keepRow, 'Approve', approve);
+  const rejectBtn = btn(keepRow, 'Reject', reject);
+  el('span', 'st-note', keepRow, 'Approve keeps it in My Tracks');
   const optRow = on(el('div', 'st-row st-opts', panel), 'setup');
   const modeBtns = [['speed', 'Speed'], ['combat', 'Combat']].map(([v, label]) => btn(optRow, label, () => { settings.mode = v; deps.saveSettings(); renderOptions(); }, 'small'));
   const sel = (label, options, get, set) => {
@@ -180,27 +162,17 @@ export function createTrackStudio(root, deps) {
     toggle('Double-tap roll', 'doubleTapRoll', (v) => onOff(v !== false)),
     toggle('Roll camera', 'rollCamera', (v) => (v === 'spin' ? 'spin' : 'steady')),
   ];
-  const soundRow = on(el('div', 'st-row st-opts st-sound', panel), 'settings');
-  const range = (label, get, set) => {
-    const w = el('label', 'st-sel', soundRow, label + ' ');
-    const r = el('input', 'st-range', w);
-    r.type = 'range'; r.min = '0'; r.max = '100'; r.step = '5';
-    r.addEventListener('input', () => { set(Number(r.value) / 100); if (deps.onSound) deps.onSound(); });
-    r.addEventListener('change', () => deps.saveSettings());
-    return { sync: () => { r.value = String(Math.round(get() * 100)); } };
-  };
-  const volumeRange = range('Volume', () => settings.volume, (v) => { settings.volume = v; });
-  const musicRange = range('Music', () => settings.musicVolume, (v) => { settings.musicVolume = v; });
-  const raceBtn = btn(panel, 'RACE', () => { if (canAct()) deps.race(); }, 'st-race');
-  // Stage 5: the entries next to RACE (each shown when main.js passes its handler)
-  const metaRow = on(el('div', 'st-row st-metarow', panel), 'events');
-  if (deps.cups) btn(metaRow, 'Cups', () => deps.cups(), 'small');
-  if (deps.daily) btn(metaRow, 'Daily', () => deps.daily(), 'small');
-  if (deps.share) btn(metaRow, 'Share', () => { if (S.recipe) deps.share(S.recipe); }, 'small');
-  if (!metaRow.childElementCount) metaRow.classList.add('hidden');
+  const raceBtn = btn(panel, '', () => { if (canAct()) deps.race(); }, 'st-race');
+  raceBtn.appendChild(lettering('Race'));
+  const actRow = on(el('div', 'st-row st-actrow', panel), 'setup');
+  const testBtn = btn(actRow, 'Test Drive', () => { if (canAct()) deps.testDrive(); });
+  btn(actRow, 'Garage', () => { if (deps.garage) deps.garage(); });     // needs no built track
+  const partsEl = el('span', 'st-note hidden', actRow, PARTS_NOTE);
+  // the track as a link, and the way back in for a link or a code
   // hardening pass: "Open a code", a pasted link or code goes through the same hash path as a link
   if (deps.openCode) {
-    const codeRow = on(el('div', 'st-row st-coderow', panel), 'events');
+    const codeRow = on(el('div', 'st-row st-coderow', panel), 'share');
+    if (deps.share) btn(codeRow, 'Share track', () => { if (S.recipe) deps.share(S.recipe); }, 'small');
     const codeField = el('input', 'st-seed st-code', codeRow); codeField.type = 'text'; codeField.placeholder = 'Paste a link or code';
     codeField.setAttribute('aria-label', 'Open a code');
     const go = () => { if (deps.openCode(codeField.value)) codeField.value = ''; };
@@ -208,24 +180,12 @@ export function createTrackStudio(root, deps) {
     codeField.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
   }
   const msgEl = el('div', 'st-msg', panel);
-  const storageEl = on(el('div', 'st-warn hidden', panel, NO_STORAGE), 'events settings');
-  const noticeEl = on(el('div', 'st-warn hidden', panel, ''), 'events settings');
-  // Stage 5: Reset progress, with a typed confirmation; it removes the stored progression only
-  const resetRow = on(el('div', 'st-row st-reset', panel), 'settings');
-  const resetBtn = meta ? btn(resetRow, 'Reset progress', () => { resetBox.classList.toggle('hidden'); resetInput.value = ''; resetInput.focus(); }, 'small') : null;
-  const resetBox = el('div', 'st-row hidden', resetRow);
-  el('span', 'st-note', resetBox, 'Type RESET to remove all credits, medals, unlocks, cups and streaks:');
-  const resetInput = el('input', 'st-seed', resetBox); resetInput.type = 'text';
-  const resetGo = btn(resetBox, 'Reset', () => {
-    if (resetInput.value.trim() !== 'RESET') return;
-    meta.resetProgress(); resetBox.classList.add('hidden'); flash = 'Progress reset'; renderList(false); render();
-  }, 'small');
-  resetInput.addEventListener('input', () => { resetGo.disabled = resetInput.value.trim() !== 'RESET'; });
-  resetInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); resetGo.click(); } });
-  resetGo.disabled = true;
-  if (!resetBtn) resetRow.classList.add('hidden');
+  const storageEl = on(el('div', 'st-warn hidden', panel, NO_STORAGE), 'share');
+  const noticeEl = on(el('div', 'st-warn hidden', panel, ''), 'share');
   const curEl = on(el('div', 'st-curate hidden', panel), 'track');
   showTab('track');
+  let tools = !!deps.curateMode;
+  function setTools(show) { tools = show; panel.classList.toggle('tools', tools); strip.classList.toggle('tools', tools); toolsBtn.setAttribute('aria-expanded', String(tools)); if (!tools) leaveEdit(); }
 
   const strip = el('div', 'studio-strip hidden', root);
   strip.dataset.ownKeys = '1';
@@ -233,15 +193,17 @@ export function createTrackStudio(root, deps) {
   const chipsEl = el('div', 'st-chips', strip);
   const editEl = el('div', 'st-edit hidden', strip);
   const hashesEl = el('div', 'st-hashes', strip);
-  // The panel and the strip own their keys (input.js never sees them), so the garage key is heard here too. Typing a `b`
-  // into the seed field still types.
-  const garageKey = (e) => {
-    if (!deps.garage || e.ctrlKey || e.altKey || e.metaKey || e.repeat || !KEYMAP.garage.includes(e.code)) return;
-    const t = e.target;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+  setTools(tools);
+  // The panel and the strip own their keys (input.js never sees them), so the garage key and Escape are heard here too.
+  // Typing a `b` into the seed field still types, and Escape leaves the field first.
+  const ownKey = (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+    const t = e.target, field = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+    if (e.key === 'Escape') { if (field) t.blur(); else if (deps.back) { e.preventDefault(); deps.back(); } return; }
+    if (!deps.garage || !KEYMAP.garage.includes(e.code) || field) return;
     e.preventDefault(); deps.garage();
   };
-  panel.addEventListener('keydown', garageKey); strip.addEventListener('keydown', garageKey);
+  panel.addEventListener('keydown', ownKey); strip.addEventListener('keydown', ownKey);
 
   // ---------------------------------------------------------------------------------------------- list
   const vehicle = () => (settings.vehicle === 'jet' ? 'jet' : 'car');
@@ -512,22 +474,10 @@ export function createTrackStudio(root, deps) {
 
   // ---------------------------------------------------------------------------------------------- render
   function renderOptions() {
-    const tilt = settings.controlMode === 'tilt';
-    controlBtns.forEach((b, i) => b.classList.toggle('on', (i === 1) === tilt));
-    tiltGasBtn.textContent = `Tilt gas: ${settings.tiltGas === true ? 'on' : 'off'}`;
-    tiltGasBtn.classList.toggle('on', settings.tiltGas === true); tiltGasBtn.classList.toggle('hidden', !tilt || vehicle() === 'jet');
-    steerBtn.textContent = `Steer: ${settings.touchSteer === 'arrows' ? 'arrows' : 'stick'}`; steerBtn.classList.toggle('hidden', tilt || vehicle() === 'jet');     // a jet needs the stick's second axis
-    gasBtn.textContent = `Gas: ${settings.touchThrottle === 'auto' ? 'by itself' : 'held'}`; gasBtn.classList.toggle('hidden', vehicle() === 'jet' || (tilt && settings.tiltGas === true));
-    sizeBtn.textContent = `Size: ${Math.round(100 * settings.touchScale)} %`;
-    swapBtn.textContent = `Sides: ${settings.touchSwap === true ? 'swapped' : 'normal'}`;
-    buzzBtn.textContent = `Vibration: ${settings.haptics === false ? 'off' : 'on'}`;
-    if (deps.quality) qualityBtn.textContent = `Quality: ${deps.quality().toLowerCase()}`;
-    phoneNote.textContent = deps.controlNote ? deps.controlNote() : '';
     modeBtns.forEach((b, k) => b.classList.toggle('on', ['speed', 'combat'][k] === settings.mode));
-    lapsSel.sync(); rivalsSel.sync(); skillSel.sync(); volumeRange.sync(); musicRange.sync();
+    lapsSel.sync(); rivalsSel.sync(); skillSel.sync();
     const jet = vehicle() === 'jet';
     vehBtns.forEach((b, k) => b.classList.toggle('on', ['car', 'jet'][k] === vehicle()));
-    skinBtns.forEach((b, k) => b.classList.toggle('on', SKINS[k][0] === (settings.roadSkin === 'neon' ? 'neon' : 'asphalt')));
     themeBtns[GROUPS.length - 1].classList.toggle('locked', !jet);
     themeBtns[GROUPS.length - 1].title = jet ? '' : 'jets only';
     jetCardEl.classList.toggle('hidden', !jet); jetRow.classList.toggle('hidden', !jet); partsEl.classList.toggle('hidden', !jet);
@@ -604,6 +554,7 @@ export function createTrackStudio(root, deps) {
     },
     /** A track already built and shown by main (a race started from the URL): adopt it. */
     adopt(track) {
+      buildToken += 1;                                   // a build that is still waiting for its frame is off
       const key = trackKey(track.recipe);
       cache.set(key, track);
       S.recipe = track.recipe; S.track = track; S.status = 'ready'; S.themeId = track.recipe.vehicle === 'jet' ? JET_GROUP : track.recipe.themeId;

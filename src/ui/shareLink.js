@@ -15,6 +15,7 @@ import { PHOTO } from '../render/photoRig.js';
 import { shareCatalog } from '../meta/officialTracks.js';
 import { trackKey } from '../tracks/catalog.js';
 import { creditsText } from './awardView.js';
+import { lettering } from './lettering.js';
 
 let catalog = null;
 /** The recipe's index among the 150 (circuits, then jet courses), or -1 for any other track. */
@@ -74,7 +75,7 @@ export function createSharePanel(root, deps) {
   const panel = el('div', 'share-panel hidden', root);
   panel.dataset.ownKeys = '1'; panel.tabIndex = -1;
   const head = el('div', 'ms-head', panel);
-  el('div', 'ms-title', head, 'SHARE');
+  el('div', 'ms-title', head).appendChild(lettering('Share'));
   const closeBtn = el('button', 'st-btn small', head, 'Close'); closeBtn.type = 'button';
   const opt = el('label', 'share-opt', panel); const box = el('input', '', opt); box.type = 'checkbox'; box.checked = true;
   opt.append(' include my best lap');

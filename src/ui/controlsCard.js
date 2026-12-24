@@ -4,6 +4,7 @@
 //   controlRows(jet, settings) -> [[control, what it does], ...]     for Touch or Tilt, as the settings say. Pure.
 //   createControlsCard(root) -> { open(jet, settings, onClose), close(), isOpen(), dispose() }
 //     onClose() runs when the player taps the card away; close() closes it without.
+import { lettering } from './lettering.js';
 
 const REV = 'hold; in the countdown it revs, let go in the green';
 const GAS = ['GAS', REV], OVERDRIVE = ['OVERDRIVE', 'tap on, tap off'], WEAPONS = ['FIRE / ABSORB', 'Combat'];
@@ -42,7 +43,7 @@ export function createControlsCard(root) {
     open(jet, settings, onClose) {
       card.textContent = '';
       const add = (cls, text) => { const e = document.createElement('div'); e.className = cls; e.textContent = text; card.appendChild(e); return e; };
-      add('menu-title', jet ? 'FLYING' : 'DRIVING');
+      add('menu-title', '').appendChild(lettering(jet ? 'Flying' : 'Driving'));
       drawRows(add('menu-keys', ''), controlRows(jet, settings));
       add('controls-go', 'Tap to start');
       done = onClose; card.classList.remove('hidden');

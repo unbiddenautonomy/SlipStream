@@ -24,6 +24,7 @@ import { TUNING } from '../engine/tuning.js';
 import { medalFor } from '../meta/progression.js';
 import { controlRows, drawRows } from './controlsCard.js';
 import { renderAward, renderCupSummary, renderDailySummary, dailyBestLine, MEDAL_NAMES } from './awardView.js';
+import { lettering } from './lettering.js';
 
 const TOAST_TIME = 1.2;        // s
 const TOAST_MAX = 3;
@@ -40,7 +41,7 @@ const nowS = () => performance.now() / 1000;
 const J = TUNING.jet;
 const BOUNDARY_SHOW = 0.15;                    // s outside the corridor before the warning shows (a brush does not flicker)
 /** The pause menu's items: Resume, Restart, Quit, and in a jet race the four jet settings (prompt 8.9) with their state. */
-export const PAUSE_ITEMS = Object.freeze([['Resume', 'resume'], ['Restart', 'restart'], ['Quit to Studio', 'quit']]);
+export const PAUSE_ITEMS = Object.freeze([['Resume', 'resume'], ['Restart', 'restart'], ['Quit to menu', 'quit']]);
 export function pauseItems(jet, settings = {}, touch = false) {
   const on = (v) => (v ? 'ON' : 'OFF');
   // on a phone: how it steers (Touch or Tilt), and what no finger can do (the double tap of a key) is left out
@@ -57,11 +58,11 @@ export function pauseItems(jet, settings = {}, touch = false) {
 }
 
 /** The results screen's items. A cup race goes on to the next race, never restarts a booked race (Stage 5). */
-export const RESULT_ITEMS = Object.freeze([['Restart (R)', 'restart'], ['Studio (Enter)', 'studio'], ['Share', 'share']]);
+export const RESULT_ITEMS = Object.freeze([['Restart (R)', 'restart'], ['Menu (Enter)', 'menu'], ['Share', 'share']]);
 export function resultItems(summary, touch = false) {
   const cup = summary && summary.cup, photo = touch ? [['Photo', 'photo']] : [];
   if (!cup) return touch ? [...RESULT_ITEMS, ...photo] : RESULT_ITEMS;
-  return [...(cup.done ? [['Cups (Enter)', 'cups'], ['Studio', 'studio'], ['Share', 'share']] : [['Next race (Enter)', 'next'], ['Cups', 'cups'], ['Share', 'share']]), ...photo];
+  return [...(cup.done ? [['Cups (Enter)', 'cups'], ['Menu', 'menu'], ['Share', 'share']] : [['Next race (Enter)', 'next'], ['Cups', 'cups'], ['Share', 'share']]), ...photo];
 }
 
 /** The jet's keys for the pause menu's controls card. */
@@ -411,7 +412,7 @@ export function createHud(root, handlers = {}) {
   const isTouch = () => !!(handlers.isTouch && handlers.isTouch());
   function menu(node, title, items, index, menuName) {
     node.textContent = '';
-    if (title) el('div', 'menu-title', node, title);
+    if (title) el('div', 'menu-title', node).appendChild(lettering(title));
     items.forEach(([label, key], i) => {
       const b = el('button', `menu-item${i === index ? ' hi' : ''}`, node, label);
       b.type = 'button';
@@ -421,7 +422,7 @@ export function createHud(root, handlers = {}) {
 
   function renderResults(data) {
     resultsEl.textContent = '';
-    el('div', 'menu-title', resultsEl, 'RESULTS');
+    el('div', 'menu-title', resultsEl).appendChild(lettering('Results'));
     const table = el('table', 'results-table', resultsEl);
     const head = el('tr', '', table);
     for (const h of ['#', '', 'TOTAL', 'BEST LAP']) el('th', '', head, h);
@@ -451,7 +452,7 @@ export function createHud(root, handlers = {}) {
     shown.add(name);
     if (name === 'race') { hud.classList.remove('hidden'); raceMedal = -1; lastLap = -1; lastFlow = 0; flowUntil = 0; raceBestLap = Infinity; ringsLapOf = -1; vortexUntil = 0; outsideSince = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
     else if (name === 'pause') {
-      menu(pauseEl, 'PAUSED', pauseItems(!!data.jet, data.settings, isTouch()), data.index || 0, 'pause');
+      menu(pauseEl, 'Paused', pauseItems(!!data.jet, data.settings, isTouch()), data.index || 0, 'pause');
       const rows = isTouch() ? controlRows(!!data.jet, data.settings) : data.jet ? JET_KEYS : null;     // Stage 4: the jet's keys; on a phone, the on-screen controls
       if (rows) drawRows(el('div', 'menu-keys', pauseEl), rows);
       pauseEl.classList.remove('hidden');

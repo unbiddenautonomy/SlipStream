@@ -1,0 +1,69 @@
+/* The landing menu, the settings screen and the loading screen (titleScreen.js, settingsScreen.js, bootScreen.js), and the
+   display letters (lettering.js). Colours come from the logo through the variables at the top of ui.css. Nothing glows: the
+   light on these screens is the sky's behind them (src/render/titleScene.js). The phone's sizes are in mobile.css. */
+
+/* ---- display letters: font-size is a capital's height, color their colour ---- */
+.lt { display: inline-flex; gap: 0.36em; line-height: 1; vertical-align: middle; }
+.lt svg { display: block; flex: none; height: 1em; fill: none; stroke: currentColor; stroke-width: 17; stroke-miterlimit: 3; overflow: hidden; }
+
+/* ---- loading ---- */
+#boot { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; padding: 4% 24px;
+  background: radial-gradient(120% 85% at 62% -12%, rgba(189, 128, 87, 0.42), rgba(122, 58, 36, 0.24) 38%, transparent 68%), radial-gradient(90% 60% at 50% 112%, rgba(156, 18, 38, 0.42), transparent 72%), linear-gradient(#1a060b, #0c0206 60%, #1a050c); }
+#boot.gone { opacity: 0; visibility: hidden; transition: opacity 0.45s ease, visibility 0s linear 0.45s; }
+#boot.quick.gone { transition-duration: 0.25s; transition-delay: 0s, 0.25s; }
+.boot-logo { width: auto; height: 52%; max-height: 420px; max-width: 86%; }
+.boot-bar { width: min(260px, 60%); height: 3px; margin-top: 30px; background: rgba(255, 235, 225, 0.14); overflow: hidden; }
+.boot-fill { height: 100%; background: linear-gradient(90deg, #fad25c, #ff7a2a 55%, #d3142f); transform: scaleX(0); transform-origin: 0 50%; transition: transform 0.25s ease-out; }
+.boot-text { min-height: 18px; margin-top: 12px; font-size: 13px; letter-spacing: 0.04em; color: var(--muted); }
+
+/* ---- the landing menu ---- */
+.title-screen { position: fixed; inset: 0; --side: clamp(340px, 31%, 460px); }
+/* the left of the picture is darkened so that the menu reads on any car and any sky */
+.title-screen::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(12, 2, 6, 0.86), rgba(12, 2, 6, 0.62) 24%, rgba(12, 2, 6, 0) 52%), linear-gradient(0deg, rgba(12, 2, 6, 0.55), rgba(12, 2, 6, 0) 22%); }
+.tt-side { position: absolute; left: 0; top: 0; bottom: 0; width: var(--side); box-sizing: border-box; padding: 26px 0 22px 48px; display: flex; flex-direction: column; justify-content: center; }
+.tt-logo { flex: 0 1 auto; align-self: flex-start; min-height: 0; height: 40%; max-height: 330px; margin: 0 0 22px -10px; user-select: none; -webkit-user-drag: none; }
+.tt-menu { display: flex; flex-direction: column; gap: 2px; pointer-events: auto; }
+.tt-item { position: relative; display: flex; align-items: center; gap: 16px; height: 48px; padding: 0 14px 0 18px; margin-left: -18px; font: inherit; color: var(--silver); background: none; border: 0; cursor: pointer; text-align: left; outline: none; }
+.tt-item .lt { font-size: 22px; transition: color 0.12s ease; }
+.tt-item .tt-sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 0.12s ease; }
+/* the chosen line: a gold edge and gold letters, on a band that fades to the right */
+.tt-item::before { content: ''; position: absolute; inset: 0; z-index: -1; opacity: 0; background: linear-gradient(90deg, rgba(250, 210, 92, 0.16), rgba(250, 210, 92, 0)); }
+.tt-item::after { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 4px; background: linear-gradient(#ffeda6, #db9f22); clip-path: polygon(0 0, 100% 5px, 100% 100%, 0 calc(100% - 5px)); opacity: 0; }
+.tt-item.hi::before, .tt-item.hi::after { opacity: 1; }
+.tt-item.hi .lt { color: var(--gold); }
+.tt-item.hi .tt-sub { color: var(--text); }
+/* RACE: the one filled button */
+.tt-item.tt-race { height: 66px; margin: 0 0 10px -10px; padding: 0 20px 0 22px; gap: 18px; background: linear-gradient(180deg, #d3142f, #b01026); clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px)); }
+.tt-item.tt-race .lt { font-size: 32px; color: #ffffff; }
+.tt-item.tt-race .tt-sub { color: rgba(255, 236, 230, 0.88); }
+.tt-race .tt-sub b { display: block; margin-bottom: 2px; font-size: 15px; font-weight: 600; color: #ffffff; overflow: hidden; text-overflow: ellipsis; }
+.tt-item.tt-race::before { z-index: 0; background: none; }
+.tt-item.tt-race::after { top: 0; bottom: 0; width: 5px; clip-path: none; }
+.tt-item.tt-race.hi { background: linear-gradient(180deg, #e2203a, #c0152c); }
+.tt-note { min-height: 16px; margin-top: 10px; font-size: 12px; color: var(--warn); }
+.tt-foot { position: absolute; right: 32px; bottom: 26px; display: flex; flex-direction: column; align-items: flex-end; gap: 14px; text-align: right; }
+.tt-carname .lt { font-size: 24px; color: var(--silver); }
+.tt-cartext { margin-top: 7px; font-size: 13px; color: var(--muted); }
+.tt-keys { display: flex; gap: 16px; font-size: 12px; color: var(--muted); }
+.tt-keys kbd { font: inherit; font-size: 11px; color: var(--text); padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 3px; }
+.tt-credits { position: absolute; right: 32px; top: 26px; display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tt-credits .tt-unit { font-size: 12px; font-weight: 400; color: var(--muted); }
+.title-screen.covered :is(.tt-foot, .tt-credits) { visibility: hidden; }
+/* a screen opened from the menu lies beside it */
+:root:not(.compact) .title-screen:not(.hidden) ~ .meta-screen { background: rgba(20, 7, 11, 0.965); left: calc(clamp(340px, 31%, 460px) + 28px); right: 28px; top: 28px; max-height: calc(100% - 56px); }
+:root:not(.compact) .title-screen:not(.hidden) ~ .meta-screen:is(.daily-card, .settings-screen) { right: auto; width: min(620px, 100% - clamp(340px, 31%, 460px) - 56px); }
+@media (max-height: 640px) { .tt-item { height: 40px; } .tt-item .lt { font-size: 19px; } .tt-item.tt-race { height: 56px; } .tt-logo { margin-bottom: 14px; } }
+
+/* ---- settings ---- */
+.settings-screen { gap: 0; }
+.settings-screen .set-group:last-child { padding-bottom: 0; }
+.set-group { padding: 12px 0 14px; border-top: 1px solid var(--line); }
+.settings-screen .ms-head { padding-bottom: 12px; }
+.set-title { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--gold); }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 40px; }
+.set-label { display: flex; flex-direction: column; gap: 1px; font-size: 14px; }
+.set-value { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; }
+.set-value .st-btn { min-width: 58px; }
+.set-value .st-range { width: 200px; }
+.set-num { width: 46px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.set-reset { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
