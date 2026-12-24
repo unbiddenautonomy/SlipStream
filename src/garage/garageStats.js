@@ -109,12 +109,20 @@ export function partEffects(parts, partId, base = BASE_SPEC, ranges = statRanges
 export const PART_TEXT = Object.freeze({
   interceptor_v8: 'Mid-engined hypercar and the all-round baseline. No strength to lean on, no weakness to drive around.',
   basilisk_xp: 'Low, light endurance prototype. Turns in a little harder, but carries a smaller capacitor, reboots slowly and gets shoved around in a pack.',
+  argent_lt: 'Long-tail streamliner in bare metal. Heavy, with a big capacitor and a thick skin against walls and rivals, paid for with a slower launch. Its reactor and tail are part of the body and come with it.',
+  riptide_rs: 'Open two-seat roadster. Light, quick off the line and eager to rotate in a drift, with a smaller capacitor.',
   hybrid_tread: 'Ten-spoke all-rounder. Steady grip, a quicker drift charge and a wider window for clean landings.',
   vortex_blades: 'Turbine rims on magnetised low-profile tyres. The most grip, and far more of it on banking and walls. Drift boosts build slowly.',
+  aero_discs: 'Narrow wheels under riveted disc covers. Less drag off the throttle and more grip at very high speed. Drift boosts build a little slower.',
+  drift_forged: 'Wide forged ten-spokes on slicks that slide early and charge a drift boost fastest. They give up grip at very high speed.',
   capacitor_bank: 'Twin round nozzles and extra cells. Recharges a third faster and reboots from Limp Mode much sooner.',
   hex_drive: 'Twin hexagonal nozzles. The highest top speed and the hardest Overdrive, which empties the capacitor sooner.',
+  triport_siphon: 'Three ports in a row under the long tail. Recharges fast in another car’s tow and on pads, and drifts with less drag. The slowest reactor on an empty road.',
+  quad_pulse: 'Four small nozzles in the rear bumper. A gentler Overdrive that lasts longer, and more charge from pads.',
   active_canards: 'Rear wing with a moving flap. Tighter drifts, strong pitch control in the air and faster Flow.',
   swan_neck_wing: 'Tall wing hung from above between hexagonal end plates. Corner grip and bigger landing boosts, at the cost of top speed.',
+  longtail_fin: 'Tail fin and low wing of the long tail. Top speed for long straights, with less downforce in corners and less pitch control in the air.',
+  clubsport_wing: 'Wide track-day wing on twin uprights. More grip, most of it at very high speed, for a little top speed.',
 });
 export const SLOT_LABEL = Object.freeze({ chassis: 'Chassis', wheels: 'Wheels', reactor: 'Reactor', wing: 'Aero' });
 export { SLOTS };

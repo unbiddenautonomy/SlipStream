@@ -258,7 +258,8 @@ test('every shipped chassis file passes the standard, and KITS lists exactly its
     const { chassis: c, issues } = readChassis(await shipped(file));
     assert.deepEqual(issues.errors, [], file);
     assert.deepEqual(Object.keys(c.pieces).filter((k) => k !== 'body').sort(), Object.keys(KITS[id]).sort(), `${id}: KITS and the file's kit_ nodes`);
-    assert.deepEqual(Object.keys(c.mounts).sort(), [...CAR_MOUNT_IDS].sort(), `${id}: every marker`);
+    const have = Object.keys(c.mounts);      // the spare roof, nose and side pads may be missing (the roadster has no roof)
+    assert.ok(have.every((m) => CAR_MOUNT_IDS.includes(m)) && CAR_MOUNT_IDS.every((m) => have.includes(m) || (!CAR_MOUNTS[m].required && !m.startsWith('trail_'))), `${id}: every marker a car needs, ${have}`);
     assert.deepEqual(c.ownOnly, PARTS[id].ownOnly || [], `${id}: PARTS.ownOnly and the own_only of the file's mount markers`);
     let tris = 0; for (const g of [...Object.values(c.pieces), ...c.panes.map((p) => p.geo)]) tris += g.index.count / 3;
     assert.ok(tris < 300000, `${id}: ${tris} triangles`);

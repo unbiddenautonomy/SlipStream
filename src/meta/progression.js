@@ -9,7 +9,7 @@
 //   unlocks       UNLOCKS: prices of parts, liveries, glows and Jet-Extreme tiers; the Sandbox switch unlocks all
 //   state         migrateProgression(raw): any stored value -> a valid state of the current schema. Never throws.
 import { STORAGE_KEYS, DIFFICULTY_TIERS, createProgressionHooks } from '../contracts.js';
-import { PART_IDS, RETIRED_PART_IDS } from '../garage/carParts.js';
+import { PART_IDS, RETIRED_PART_IDS, comesWith, partsWith } from '../garage/carParts.js';
 import { LIVERY_IDS, GLOW_IDS, STARTER } from '../garage/loadouts.js';
 
 // ------------------------------------------------------------------------------------------------ medals
@@ -113,10 +113,14 @@ export function raceAward(s) {
 // ------------------------------------------------------------------------------------------------ unlocks
 export const UNLOCK_KINDS = Object.freeze(['part', 'livery', 'glow', 'jetTier']);
 export const JET_TIER_IDS = Object.freeze(DIFFICULTY_TIERS.map((_, k) => 'jet-tier-' + k));
-const PRICE = { part: 2500, livery: 1500, glow: 1000, jetTier: [0, 8000, 16000, 26000] };      // re-set with the medal ladder (hardening pass); 75,500 in all with the four priced parts of today's catalog
-/** Everything that has a price: { kind, id, price }. The starter build and the Novice jet tier are free and never listed. */
+const PRICE = { part: 2500, livery: 1500, glow: 1000, jetTier: [0, 8000, 16000, 26000] };      // re-set with the medal ladder (hardening pass); 95,500 in all with the twelve parts of today's catalog that are not the starter's
+/**
+ * Everything that has a price: { kind, id, price }. The starter build and the Novice jet tier are free and never listed.
+ * A part that comes with its chassis (carParts.comesWith) is not listed either: the chassis is priced for it, one part
+ * price each, and whoever owns the chassis has the part.
+ */
 export const UNLOCKS = Object.freeze([
-  ...PART_IDS.filter((id) => !STARTER.part.includes(id)).map((id) => ({ kind: 'part', id, price: PRICE.part })),
+  ...PART_IDS.filter((id) => !STARTER.part.includes(id) && !comesWith(id)).map((id) => ({ kind: 'part', id, price: PRICE.part * (1 + partsWith(id).length) })),
   ...LIVERY_IDS.filter((id) => !STARTER.livery.includes(id)).map((id) => ({ kind: 'livery', id, price: PRICE.livery })),
   ...GLOW_IDS.filter((id) => !STARTER.glow.includes(id)).map((id) => ({ kind: 'glow', id, price: PRICE.glow })),
   ...JET_TIER_IDS.slice(1).map((id, k) => ({ kind: 'jetTier', id, price: PRICE.jetTier[k + 1] })),
@@ -131,13 +135,14 @@ export function jetTierOf(id) {
 
 /**
  * ProgressionHooks.isUnlocked over a state. Free things, unknown kinds, themes and circuits are unlocked; a priced
- * thing is unlocked when owned; a Jet-Extreme course when its tier is; a cup by `cupUnlocked` (cups.js hands it in);
+ * thing is unlocked when owned, a part that comes with a chassis when the chassis is; a Jet-Extreme course when its tier is; a cup by `cupUnlocked` (cups.js hands it in);
  * with the Sandbox switch on everything is.
  */
 export function isUnlocked(state, kind, id, cupUnlocked = null) {
   if (state.sandbox) return true;
   if (kind === 'track') { const t = jetTierOf(id); return t <= 0 || state.owned.jetTier.includes(JET_TIER_IDS[t]); }
   if (kind === 'cup') return cupUnlocked ? cupUnlocked(state, id) === true : true;
+  if (kind === 'part') id = comesWith(id) || id;      // a part that comes with a chassis is unlocked with it
   if (!UNLOCK_AT.has(kind + ':' + id)) return true;
   return state.owned[kind].includes(id);
 }

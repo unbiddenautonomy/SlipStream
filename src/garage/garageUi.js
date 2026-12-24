@@ -41,6 +41,7 @@ const TAB_LABEL = { ...SLOT_LABEL, body: 'Body', livery: 'Paint', glow: 'Glow' }
 /** The slots each tab lists, one titled section each. A tab that is not here lists the slot of its own name. */
 const SECTIONS = Object.freeze({ wheels: ['wheels', 'rims'], body: CAR_KIT_SLOTS, livery: ['livery', 'finish', 'accent', 'decal', 'tint'], glow: ['glow', 'trail'] });
 const SECTION_LABEL = { wheels: 'Wheel set', livery: 'Colours', glow: 'Glow colour', ...LOOK_LABEL, ...KIT_LABEL };
+const OWN_NOUN = { wheels: 'wheels', reactor: 'reactor', wing: 'wing' };
 const isLook = (slot) => LOOK_SLOTS.includes(slot), isKit = (slot) => CAR_KIT_SLOTS.includes(slot);
 const KIND = { chassis: 'part', wheels: 'part', reactor: 'part', wing: 'part', livery: 'livery', glow: 'glow' };      // looks and body kit pieces are free
 const css = (n) => '#' + n.toString(16).padStart(6, '0');
@@ -162,7 +163,10 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
     if (!slots.length) list.append(el('p', 'g-text', 'This chassis has no separate body pieces.'));
     for (const slot of slots) {
       if (slots.length > 1 || isKit(slot)) list.append(el('h2', 'g-section', SECTION_LABEL[slot]));
-      for (const id of itemsOf(state.equipped, slot)) list.append(card(slot, id));
+      const ids = itemsOf(state.equipped, slot);
+      for (const id of ids) list.append(card(slot, id));
+      // a car that takes only its own part in a slot (carParts.fits) says so, or a list of one card looks like a fault
+      if (OWN_NOUN[slot] && ids.length === 1) list.append(el('p', 'g-text', `The ${PARTS[state.equipped.parts.chassis].name} takes only its own ${OWN_NOUN[slot]}.`));
     }
     list.scrollTop = top;
     if (focused) [...list.querySelectorAll('.g-card')].find((c) => c.dataset.slot === focused.slot && c.dataset.id === focused.id)?.focus({ preventScroll: true });

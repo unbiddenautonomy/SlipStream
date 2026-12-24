@@ -7,7 +7,7 @@
 // and return { summary, metrics, lines } like every other check.
 import { createVehicleSpec, validateVehicleSpec, VEHICLE_SPEC_RANGES, VEHICLE_SPEC_OPTIONAL_RANGES } from '../../src/contracts.js';
 import { runLap } from '../../src/engine/lapSim.js';
-import { SLOTS, PART_IDS, DEFAULT_PARTS, partsOf, resolveSpec, allBuilds, fastestTopSpeed } from '../../src/garage/carParts.js';
+import { SLOTS, PART_IDS, DEFAULT_PARTS, partsOf, resolveSpec, allBuilds, fastestTopSpeed, fits } from '../../src/garage/carParts.js';
 import { DEFAULT_LOADOUT, LIVERY_IDS, rivalLoadouts, sanitizeLoadout } from '../../src/garage/loadouts.js';
 import { STATS, deriveStats, statRanges } from '../../src/garage/garageStats.js';
 import { runRace, runTimeTrial } from './raceHarness.mjs';
@@ -57,7 +57,11 @@ export function garageCheck({ tracks, limits: R, metric }) {
   const defStats = deriveStats(resolveSpec(DEFAULT_PARTS, base));
 
   // rivals: R.rivalRaces races, the player's build walking through every build
-  let repeat = 0, dupBuild = 0, copyOfPlayer = 0, dupPaint = 0, badCount = 0, badIds = 0;
+  // A grid deals every chassis in turn, so each is on its fair share of the seven cars, rounded down or up. The other
+  // slots are dealt the same way and then follow the chassis (a car that takes only its own part), so they are counted
+  // over all the grids: no part may be missing from the rivals' hands.
+  const chassisIds = partsOf('chassis'), shareLo = Math.floor(7 / chassisIds.length), shareHi = Math.ceil(7 / chassisIds.length), dealt = {};
+  let repeat = 0, dupBuild = 0, copyOfPlayer = 0, dupPaint = 0, badCount = 0, badIds = 0, misfit = 0;
   for (let n = 0; n < R.rivalRaces; n++) {
     const player = { ...DEFAULT_LOADOUT, parts: builds[n % builds.length], liveryId: LIVERY_IDS[n % LIVERY_IDS.length] };
     const args = { seed: (0x51c0ffee + 7919 * n) >>> 0, raceSeed: n % 17, player };
@@ -67,8 +71,9 @@ export function garageCheck({ tracks, limits: R, metric }) {
     if (new Set(keys).size !== keys.length) dupBuild++;
     if (keys.includes(keyOf(player.parts))) copyOfPlayer++;
     if (new Set([player.liveryId, ...a.map((l) => l.liveryId)]).size !== a.length + 1) dupPaint++;
-    const count = {}; for (const l of a) for (const s of SLOTS) count[l.parts[s]] = (count[l.parts[s]] || 0) + 1;
-    if (PART_IDS.some((id) => !(count[id] >= 3 && count[id] <= 4))) badCount++;
+    const count = {}; for (const l of a) for (const s of SLOTS) { count[l.parts[s]] = (count[l.parts[s]] || 0) + 1; dealt[l.parts[s]] = (dealt[l.parts[s]] || 0) + 1; }
+    if (chassisIds.some((id) => !(count[id] >= shareLo && count[id] <= shareHi))) badCount++;
+    if (a.some((l) => SLOTS.some((s) => !fits(l.parts.chassis, l.parts[s])))) misfit++;
     if (a.some((l) => JSON.stringify(sanitizeLoadout(l)) !== JSON.stringify(l))) badIds++;
   }
 
@@ -92,7 +97,9 @@ export function garageCheck({ tracks, limits: R, metric }) {
       metric('rival grids with two equal builds', dupBuild, dupBuild === 0, 0, 'hard'),
       metric("rival grids with a copy of the player's build", copyOfPlayer, copyOfPlayer === 0, 0, 'hard'),
       metric('grids with a paint colour used twice', dupPaint, dupPaint === 0, 0, 'hard'),
-      metric('rival grids where a part appears under 3 or over 4 times (of seven cars)', badCount, badCount === 0, 0, 'hard'),
+      metric(`rival grids where a chassis appears under ${shareLo} or over ${shareHi} times (of seven cars)`, badCount, badCount === 0, 0, 'hard'),
+      metric('rival grids with a part that does not fit its car', misfit, misfit === 0, 0, 'hard'),
+      metric(`rarest part in the rivals' hands (share of ${7 * R.rivalRaces} cars, %)`, 100 * Math.min(...PART_IDS.map((id) => dealt[id] || 0)) / (7 * R.rivalRaces), PART_IDS.every((id) => dealt[id] > 0), '> 0', 'hard'),
       metric('rival builds that sanitizeLoadout would change', badIds, badIds === 0, 0, 'hard'),
       metric(`laps that did not finish (of ${builds.length * sample.length})`, T.fail.length, T.fail.length === 0, 0, 'hard', '0'),
       metric('falls in those laps', T.falls, T.falls <= R.falls, `<= ${R.falls}`, 'soft', '0'),
