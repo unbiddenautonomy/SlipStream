@@ -20,6 +20,7 @@
 // separate geometry on glowMaterial, which carries userData.glow.
 import { AdditiveBlending, Color, MeshBasicMaterial, MeshStandardMaterial } from 'three';
 import { bloomGuard } from './glow.js';
+import { hazePatch } from './haze.js';
 
 /** Largest luminance a baked piece may give off by itself: below the bloom threshold, like BLOOM_GUARD_CAP. */
 export const SELF_LIGHT_CAP = 0.78;
@@ -59,8 +60,8 @@ export function glowMaterial(level, vertexColors = true) {
   const m = new MeshBasicMaterial({ color: new Color(level, level, level), vertexColors, blending: AdditiveBlending, transparent: true, depthWrite: false });
   m.userData.glow = true;
   // light adds to what is behind it, so distance has to dim it towards nothing, not towards the fog colour
-  m.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n\tgl_FragColor.rgb = max( gl_FragColor.rgb - fogColor * fogFactor, vec3( 0.0 ) );\n#endif'); };
-  m.customProgramCacheKey = () => 'modelGlow';
+  m.onBeforeCompile = (shader) => { hazePatch(shader, true); shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', '#include <fog_fragment>\n#ifdef USE_FOG\n\tgl_FragColor.rgb = max( gl_FragColor.rgb - fogColor * fogFactor, vec3( 0.0 ) );\n#endif'); };
+  m.customProgramCacheKey = () => 'modelGlowHaze';
   return m;
 }
 

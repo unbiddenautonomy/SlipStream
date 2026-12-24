@@ -12,6 +12,7 @@ import { createSkyMaterial } from './skyShader.js';
 import { createScenery } from '../render/scenery.js';
 import { createGround } from '../render/ground.js';
 import { createTerrain, TERRAIN } from '../render/terrain.js';
+import { setHaze } from '../render/haze.js';
 import { createCover } from '../render/groundCover.js';
 import { skinDef, resolveRoadSkin, DEFAULT_ROAD_SKIN } from '../render/roadSkins.js';
 import { carEnvPanels } from '../render/carEnv.js';
@@ -102,6 +103,7 @@ export function createThemeManager({ pipeline }) {
         if (built.terrain) built.terrain.dispose();
         built.terrain = track && def.terrain ? createTerrain({ track, def, quality: ctx.quality, verge: ctx.jet ? TERRAIN.vergeJet : TERRAIN.vergeFlat }) : null;
         if (built.terrain) scene.add(built.terrain.group);
+        setHaze(built.terrain && def.haze ? def.haze : null, built.terrain ? built.terrain.plan.datumAt : null);
         if (built.cover) built.cover.dispose();
         built.cover = built.terrain && def.cover ? createCover({ plan: built.terrain.plan, spec: def.cover, density: ctx.density ?? 1 }) : null;
         if (built.cover) scene.add(built.cover.group);

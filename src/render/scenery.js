@@ -29,6 +29,7 @@ import { GLOW, RENDER_ORDER, glowColor, bloomGuard } from './glow.js';
 import { SURFACE, sceneryMaps } from './sceneryTextures.js';
 import { modelShape, MODEL_SURFACES, MODEL_INFO } from './modelKit.js';
 import { bakedMaterial, glowMaterial, officeLights, cityGlow, keepUnderBloom } from './modelMaterials.js';
+import { hazePatch } from './haze.js';
 const N = FRAME_COUNT;
 export const SCATTER = Object.freeze({ cell: 180, margin: 900, reach: 1100, clearance: 45, frameStride: 4 });
 
@@ -107,6 +108,9 @@ export function planScenery(track, kit, density, groundAt = null) {
     if (best > S.reach * S.reach) continue;
     let w = r4 * wSum, prop = near[near.length - 1];
     for (const p of near) { w -= p.weight; if (w <= 0) { prop = p; break; } }
+    // a kit that crowds the road (kit.near) thins out beyond it: every cell keeps its prop within `near` metres of the road,
+    // a share falling to `thin` over as many metres again and staying there (the draw a ground prop has no other use for)
+    if (kit.near !== undefined && placedOnGround(prop)) { const d = Math.sqrt(best); if (d > kit.near && r6 > 1 - (1 - kit.thin) * Math.min(1, (d - kit.near) / kit.near)) continue; }
     const scale = prop.sMin + (prop.sMax - prop.sMin) * r5 * r5;
     let py = placedOnGround(prop) ? groundY : F[bj].position.y + prop.yMin + (prop.yMax - prop.yMin) * r6;
     if (groundAt && placedOnGround(prop)) { py = standOn(groundAt, prop, px, pz, scale, seaY); if (py === null) continue; }
@@ -388,11 +392,12 @@ export function surfaceMaterial(spec, vertexColors = false) {
       #ifdef USE_EMISSIVEMAP
         vEmissiveMapUv *= sceneryUv;
       #endif`);
+    hazePatch(shader);
     if (spec.glow || spec.windows) keepUnderBloom(shader);
     if (spec.glow) cityGlow(shader, spec.glow);
     if (spec.windows) officeLights(shader, spec.windows);
   };
-  m.customProgramCacheKey = () => `scenery${spec.windows ? 'Offices' : ''}${spec.glow ? 'City' + spec.glow.street[2] : ''}`;
+  m.customProgramCacheKey = () => `sceneryHaze${spec.windows ? 'Offices' : ''}${spec.glow ? 'City' + spec.glow.street[2] : ''}`;
   return m;
 }
 

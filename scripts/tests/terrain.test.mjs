@@ -23,6 +23,8 @@ import { buildRings } from '../../src/render/roadProfile.js';
 import { FURNITURE, planPiers } from '../../src/render/roadFurniture.js';
 import { SUN_SHADOW, createSunShadow, shadowable } from '../../src/render/sunShadow.js';
 import { PHONE_LOW, QUALITY_PROFILES } from '../../src/render/quality.js';
+import { followHaze, hazePatch, hazeTopAt, setHaze } from '../../src/render/haze.js';
+import { createTerrain } from '../../src/render/terrain.js';
 
 const DESERT = THEME_DEFS.solar_ruins, SPEC = DESERT.terrain, ARCTIC = THEME_DEFS.arctic_overdrive;
 // two new circuits that cross themselves, one old desert layout, and an old layout with forks and gaps in another world
@@ -257,4 +259,61 @@ test('sun shadows: lit, opaque meshes cast and receive; emitters, glass and the 
   shadow.mark(group);
   assert.deepEqual([a.castShadow, a.receiveShadow], [false, false]);
   shadow.dispose();
+});
+
+test('city: towers and piers stand on a level under the road that is never drawn, and fade into haze the colour of the sky below', () => {
+  const CITY = THEME_DEFS.cyber_grid, spec = CITY.terrain, hz = CITY.haze;
+  assert.ok(spec.hidden && spec.kind === 'level' && typeof LANDSCAPE.level === 'function');
+  assert.equal(hz.color, CITY.nadir, 'the haze is the sky under the horizon');
+  assert.equal(hz.color, CITY.fog, 'and what distance fades to');
+  assert.ok(hz.max === 1 && hz.top + hz.depth <= spec.drop, 'all of a tower is haze before its foot');
+  assert.ok(hz.top >= TUNING.car.FALL_DEPTH, 'a falling car is still seen until it is picked up');
+  for (const id of ['cyber_grid-novice-03', 'cyber_grid-pro-01']) {
+    const tr = trackOf(getRecipe(id)), plan = terrainOf(tr, spec), kit = CITY.scenery;
+    assert.equal(plan.sea, null);
+    let worst = 0;
+    for (let i = 0; i < FRAME_COUNT; i += 5) {
+      const f = tr.frames[i], h = plan.heightAt(f.position.x, f.position.z), out = plan.heightAt(f.position.x + 70 * f.binormal.x, f.position.z + 70 * f.binormal.z);
+      assert.ok(f.position.y - h > spec.drop - 60 && f.position.y - out > spec.drop - 60, `the level lies far under the road (${(f.position.y - h).toFixed(0)} m at frame ${i})`);
+      worst = Math.max(worst, Math.abs(h - (plan.datumAt(f.position.x, f.position.z) - TERRAIN.datumDrop - spec.drop)));
+    }
+    assert.ok(worst < 1e-6, 'it is the road\'s own level less the drop, with nothing fitted to it');
+    const made = createTerrain({ track: tr, def: CITY });
+    assert.equal(made.group.children.length, 0, 'nothing is drawn of it');
+    assert.equal(made.plan, plan); assert.equal(made.y, plan.heightAt);
+    made.dispose();
+    const list = planScenery(tr, kit, 1, plan.heightAt), tall = list.filter((p) => { const info = MODEL_INFO[p.prop]; return p.y + info.size[1] * p.scale > plan.datumAt(p.x, p.z) + 20; });
+    assert.ok(list.length >= 120, `a city's worth of towers (${list.length})`);
+    // every block near the road keeps its tower; further out the kit thins them (kit.near, kit.thin)
+    const all = planScenery(tr, { ...kit, near: undefined }, 1, plan.heightAt), keyOf = (p) => p.x + ',' + p.z, kept = new Set(list.map(keyOf));
+    let nearAll = 0, nearKept = 0, farAll = 0, farKept = 0;
+    const toRoad = (x, z) => { let best = Infinity; for (let j = 0; j < FRAME_COUNT; j += 4) best = Math.min(best, Math.hypot(tr.frames[j].position.x - x, tr.frames[j].position.z - z)); return best; };
+    for (const p of all) { const d = toRoad(p.x, p.z); if (d <= kit.near) { nearAll++; if (kept.has(keyOf(p))) nearKept++; } else if (d >= 2 * kit.near) { farAll++; if (kept.has(keyOf(p))) farKept++; } }
+    assert.ok(nearAll > 10 && nearKept === nearAll, `near the road every tower stays (${nearKept} of ${nearAll})`);
+    assert.ok(farAll > 20 && farKept < 0.6 * farAll && farKept > 0.1 * farAll, `far from it they thin out (${farKept} of ${farAll})`);
+    for (const p of list) { const h = plan.heightAt(p.x, p.z); assert.ok(p.y <= h + 1e-9 && p.y > h - 25, `each on the level where it stands, its foot never in the air (${(h - p.y).toFixed(1)} m)`); }
+    assert.ok(tall.length > 0.5 * list.length, `most rise past the road (${tall.length} of ${list.length})`);
+    for (const q of planPiers(tr, buildRings(tr), plan.heightAt)) assert.ok(q.height > hz.top + hz.depth - 40, 'piers go down into the haze');
+  }
+});
+
+test('haze: one set of uniforms, set by the theme and moved with the camera; a patched shader fades to the haze, a light to nothing', () => {
+  const shader = () => ({ uniforms: {}, vertexShader: 'void main() {\n#include <project_vertex>\n}', fragmentShader: 'void main() {\n#include <fog_fragment>\n}' });
+  const a = shader(), b = shader();
+  hazePatch(a); hazePatch(b, true);
+  assert.equal(a.uniforms.uHazeTop, b.uniforms.uHazeTop, 'shared');
+  assert.ok(a.vertexShader.includes('vHazeY = dot( viewMatrix[ 1 ].xyz, mvPosition.xyz ) + cameraPosition.y;'));
+  assert.ok(a.fragmentShader.indexOf('uHazeColor, uHazeMax') < a.fragmentShader.indexOf('#include <fog_fragment>') && a.fragmentShader.includes('#include <fog_fragment>'), 'before the fog, which stays');
+  assert.ok(b.fragmentShader.includes('vec3( 0.0 ), uHazeMax'));
+  setHaze(null);
+  assert.equal(a.uniforms.uHazeMax.value, 0); assert.equal(hazeTopAt(0, 0), null);
+  setHaze({ top: 24, depth: 90, max: 1, color: 0x55465f }, (x, z) => 100 + x);
+  assert.equal(a.uniforms.uHazeMax.value, 1); assert.equal(a.uniforms.uHazeDepth.value, 90); assert.equal(a.uniforms.uHazeColor.value.getHex(), 0x55465f);
+  followHaze({ position: { x: 5, y: 999, z: 0 } });
+  assert.equal(a.uniforms.uHazeTop.value, 81, 'the road\'s level at the camera less the top');
+  assert.equal(hazeTopAt(5, 0), 81);
+  setHaze({ top: 24, depth: 90, max: 1, color: 0 }, null);
+  assert.equal(a.uniforms.uHazeMax.value, 0, 'no level, no haze');
+  setHaze(null);
+  for (const def of Object.values(THEME_DEFS)) assert.ok(!def.haze || (def.terrain && def.terrain.hidden), `${def.id}: haze goes with a hidden level`);
 });
