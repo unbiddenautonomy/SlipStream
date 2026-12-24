@@ -21,10 +21,10 @@ const types = (r) => r.events.map((e) => e.type);
 const of = (r, type) => r.events.filter((e) => e.type === type);
 const run = (race, secs, input = null, onStep = null) => { const ev = []; for (let k = 0; k < Math.round(secs / DT); k++) { race.step(input); race.drainEvents((e) => ev.push(e)); if (onStep) onStep(k); } return ev; };
 
-test('contract sets 7 and 10: version 9, two appended events, the damage field, barricades break by default', () => {
+test('contract sets 7 and 10: version 9, three appended events, the damage field, barricades break by default', () => {
   assert.equal(CONTRACT_VERSION, 9);
-  assert.deepEqual(Object.values(RACE_EVENTS).slice(35), ['impact', 'obstacle_break']);
-  assert.equal(createRacerState(0).damage, 0);
+  assert.deepEqual(Object.values(RACE_EVENTS).slice(35), ['impact', 'obstacle_break', 'spin']);
+  assert.ok(createRacerState(0).damage === 0 && createRacerState(0).spinTimer === 0);
   assert.equal(createRaceConfig().breakables, true);
 });
 
@@ -145,7 +145,7 @@ test('applyHeavyHit says what it did, and a hit without an impact keeps the kind
 // ------------------------------------------------------------------------------------------------ barricades that go down
 const again = ({ race, car, aux, row }, x, lead = 12) => {      // the same car once more, in front of the row
   aux.s = row.s - lead + Math.round((aux.s - row.s) / race.track.length + 1) * race.track.length;
-  car.x = x; car.speed = 90; car.invulnTimer = 0; aux.psiV = 0; aux.spinVis = 0; aux.spinVel = 0; race.solids.place(0);
+  car.x = x; car.speed = 90; car.invulnTimer = 0; aux.psiV = 0; aux.spinVis = 0; aux.spinVel = 0; race.place(0);
 };
 
 test('standingIntervals: a barrier without the barricades that are down; everything else as blocked', () => {
@@ -207,7 +207,7 @@ test('a broken barrier never rises in front of a close car, nor under one', () =
   run(race, 0.2);
   const until = race.brokenUntil[0], L = race.track.length;
   // park the car 200 m before it: it stays down, a second at a time
-  const park = (metres) => { aux.s = row.s - metres + L; car.speed = 0; car.x = 12; race.solids.place(0); };
+  const park = (metres) => { aux.s = row.s - metres + L; car.speed = 0; car.x = 12; race.place(0); };
   const hold = createInputState(); hold.brake = 1;
   park(200);
   run(race, I.BREAK_TIME + 3, hold, () => { car.speed = 0; });

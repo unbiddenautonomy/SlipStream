@@ -552,13 +552,13 @@ function toggleSetting(name, on, off) {
 
 // render interpolation (06 section 6.1): the pose before and after the latest step
 const POSE_KEYS = ['t', 'x', 'y', 'heading', 'pitch', 'roll', 'suspension'];
-const PLAYER_KEYS = ['speed', 'vx', 'vy', 'yawSlip', 'boostTimer', 'steer', 'barrelTimer', 'boundary'];
+const PLAYER_KEYS = ['speed', 'vx', 'vy', 'yawSlip', 'boostTimer', 'steer', 'barrelTimer', 'boundary', 'spinTimer'];
 const newPose = () => ({ t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0 });
 const view = {
   track: null, time: 0, cameraMode: 'CHASE', hidePlayer: false, alpha: 1,
   prev: [], racers: [],
   ghost: null, ghostPrev: newPose(), ghostCur: newPose(), ghostOut: newPose(), ghostWas: false, storedBestLap: null,
-  player: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0, speed: 0, vx: 0, yawSlip: 0, boostTimer: 0, vy: 0, steer: 0, barrelTimer: 0, boundary: 0, jet: false },
+  player: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0, speed: 0, vx: 0, yawSlip: 0, boostTimer: 0, vy: 0, steer: 0, barrelTimer: 0, boundary: 0, spinTimer: 0, jet: false },
   corridor: null, speedScale: 1,                      // a jet race: the race's per-track data (tk.jet) for the camera
 };
 function poseOf(r, out) {
@@ -578,7 +578,7 @@ function interpolate(alpha) {
     const p = view.prev[i], r = rs[i], v = view.racers[i];
     v.t = wrap01(p.t + deltaT(p.t, r.t) * alpha);
     v.x = p.x + (r.x - p.x) * alpha; v.y = p.y + (r.y - p.y) * alpha;
-    v.heading = p.heading + (racerHeading(r) - p.heading) * alpha;
+    v.heading = shortRoll(p.heading, racerHeading(r), alpha);                                       // the short way round: a car can spin
     v.pitch = p.pitch + (r.pitch - p.pitch) * alpha; v.roll = shortRoll(p.roll, r.roll, alpha);   // a barrel roll ends with a 2π step
     v.suspension = p.suspension + (r.suspension - p.suspension) * alpha;
   }
@@ -589,7 +589,7 @@ function interpolate(alpha) {
     const c = poseOf(g.state, view.ghostCur), p = view.ghostWas ? view.ghostPrev : c, v = view.ghostOut;
     v.t = wrap01(p.t + deltaT(p.t, c.t) * alpha);
     v.x = p.x + (c.x - p.x) * alpha; v.y = p.y + (c.y - p.y) * alpha;
-    v.heading = p.heading + (c.heading - p.heading) * alpha; v.pitch = p.pitch + (c.pitch - p.pitch) * alpha;
+    v.heading = shortRoll(p.heading, c.heading, alpha); v.pitch = p.pitch + (c.pitch - p.pitch) * alpha;
     v.roll = g.state.vehicleType === 'jet' ? shortRoll(p.roll, c.roll, alpha) : 0; v.suspension = 0;   // a jet ghost replays its roll
     view.ghost = v;
   }

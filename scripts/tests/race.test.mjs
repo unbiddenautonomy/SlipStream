@@ -45,6 +45,7 @@ function place(race, id, s, init = {}) {
   const a = race.aux[id], c = race.racers[id];
   a.s = s; a.lastGroundS = s; c.t = wrap01(s / race.track.length);
   Object.assign(c, init);
+  race.place(id);
 }
 /** Step and collect the events. */
 function run(race, steps, input = null, onStep) {
@@ -163,18 +164,18 @@ function sideBySide(cfg = {}) {
   stub(race);
   toGo(race);
   const vx = 3, psi = Math.asin(vx / 50);
-  place(race, 0, 250, { speed: 50, x: -0.5 }); race.aux[0].psiV = psi;
-  place(race, 1, 250, { speed: 50, x: 0.5 }); race.aux[1].psiV = -psi;
+  place(race, 0, 250, { speed: 50, x: -0.95 }); race.aux[0].psiV = psi;
+  place(race, 1, 250, { speed: 50, x: 0.95 }); race.aux[1].psiV = -psi;
   return race;
 }
 
-test('bumps: side by side the cars separate and exchange lateral speed with restitution 0.3', () => {
+test('bumps: side by side the cars part and leave each other, slower than they met', () => {
   const race = sideBySide();
   const events = run(race, 1);
   const [a, b] = race.racers;
-  assert.ok(Math.abs(a.vx - -0.9) < 1e-9 && Math.abs(b.vx - 0.9) < 1e-9, `vx ${a.vx} ${b.vx}`);
-  assert.ok(Math.abs((b.vx - a.vx) / 6 - 0.3) < 1e-9);
-  assert.ok(a.x < -0.5 && b.x > 0.5, 'pushed apart');
+  const va = a.vx + race.aux[0].kickX, vb = b.vx + race.aux[1].kickX;                                  // sideways: the path and the knock
+  assert.ok(Math.abs(va + vb) < 1e-9 && vb - va > 0 && vb - va <= TUNING.contact.E_LAT * 6 + 1e-9, `vx ${va} ${vb}`);
+  assert.ok(b.x - a.x >= TUNING.bump.WID - 1e-6, 'out of each other');
   assert.equal(ofType(events, 'bump').length, 1);
   assert.equal(a.flowMultiplier, 1); assert.equal(ofType(events, 'flow_reset').length, 0);
 });
@@ -183,8 +184,8 @@ test('bumps: with masses 2400 and 1200 the lighter car receives twice the change
   const race = sideBySide({ playerSpec: createVehicleSpec({ mass: 2400 }) });
   run(race, 1);
   const [a, b] = race.racers;
-  const dA = Math.abs(a.vx - 3), dB = Math.abs(b.vx - -3);
-  assert.ok(Math.abs(dB - 2 * dA) < 1e-9, `changes ${dA} ${dB}`);
+  const dA = Math.abs(a.vx + race.aux[0].kickX - 3), dB = Math.abs(b.vx + race.aux[1].kickX - -3);
+  assert.ok(dA > 1 && Math.abs(dB - 2 * dA) < 0.02, `changes ${dA} ${dB}`);
 });
 
 test('bumps: nose to tail the rear car loses speed and the front car gains it', () => {
@@ -196,18 +197,19 @@ test('bumps: nose to tail the rear car loses speed and the front car gains it', 
   const [rear, front] = race.racers;
   assert.ok(rear.speed < 60 && front.speed > 50, `${rear.speed} ${front.speed}`);
   assert.ok(Math.abs(rear.speed + front.speed - 110) < 1e-9, 'equal masses: momentum kept');
-  assert.ok(Math.abs(front.speed - rear.speed - 0.2 * 10) < 1e-9, 'restitution 0.2');
+  assert.ok(Math.abs(front.speed - rear.speed - TUNING.contact.E_LONG * 10) < 1e-9, 'a tenth of the closing speed comes back');
   assert.equal(ofType(events, 'bump').length, 1);
 });
 
-test('bumps: one event per pair per 0.5 s however long the contact lasts', () => {
+test('bumps: one event a contact, however long it lasts; race.rub tells that it goes on', () => {
   const race = makeRace(novice(), { aiCount: 1 });
-  stub(race, (c) => { c.x = c.id === 0 ? -0.5 : 0.5; });
+  stub(race, (c, a, dt) => { a.psiV = c.id === 0 ? 0.02 : -0.02; a.kickX = 0; c.yawSlip = 0; c.x += c.speed * Math.sin(a.psiV) * dt; });        // they keep leaning on each other
   toGo(race);
-  place(race, 0, 250, { speed: 50 }); place(race, 1, 250, { speed: 50 });
-  const bumps = ofType(run(race, 144), 'bump');
-  assert.equal(bumps.length, 3);
-  for (let k = 1; k < bumps.length; k++) assert.ok(bumps[k].time - bumps[k - 1].time >= 0.5 - 1e-9);
+  place(race, 0, 250, { speed: 50, x: -0.9 }); place(race, 1, 250, { speed: 50, x: 0.9 });
+  let rubbing = 0;
+  const bumps = ofType(run(race, 144, null, () => { if (race.rub[0].time === race.time && race.rub[1].time === race.time) rubbing++; }), 'bump');
+  assert.equal(bumps.length, 1);
+  assert.ok(rubbing > 100, `${rubbing} of 144 steps`);
 });
 
 // ------------------------------------------------------------------------------------------------ obstacle rows
@@ -329,7 +331,7 @@ test('heavy hits: an active Aegis blocks a hit, in Limp Mode too, and loses 1.5 
 // ------------------------------------------------------------------------------------------------ on the road
 const BOOST_PAD_S = 616.65;       // novice-01: boost pad at x 0
 
-test('on the road: a crest hop takes pads, gives and receives slipstream and bumps; a ramp jump does none of these', () => {
+test('on the road: a crest hop takes pads, gives and receives slipstream; a ramp jump does neither; cars touch at the same height', () => {
   const air = (hopIds) => (c, a) => { c.isAirborne = hopIds !== null; a.hop = hopIds !== null && hopIds.includes(c.id); };
   // pads
   for (const [mode, want] of [[[0], 1], [[], 0]]) {
@@ -346,11 +348,12 @@ test('on the road: a crest hop takes pads, gives and receives slipstream and bum
     run(race, 60);
     assert.equal(race.racers[0].slipstream > 0, drafts, `slipstream, hop ${mode}`);
   }
-  // bumps
-  for (const [mode, want] of [[[0, 1], 1], [[0], 0]]) {
+  // bumps: whoever is at the same height touches, a car in a jump passes over one on the road
+  for (const [mode, y, want] of [[[0, 1], 0, 1], [[0], 3, 0]]) {
     const race = makeRace(novice(), { aiCount: 1 });
     stub(race, air(mode)); toGo(race);
     place(race, 0, 250, { speed: 50, x: -0.5 }); place(race, 1, 250, { speed: 50, x: 0.5 });
+    race.aux[0].psiV = 0.05; race.racers[0].y = y;
     assert.equal(ofType(run(race, 1), 'bump').length, want, `bump, hop ${mode}`);
   }
 });

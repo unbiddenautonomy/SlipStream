@@ -1,11 +1,12 @@
 // src/engine/solids.js — cars against the obstacle rows (contact pass; before it race.js tested the car's centre on the row
 // line, once, and let it drive on). Car races only: jets keep jetElements.js.
 //
-// createSolids(race, { wreck }) -> { step(dt), place(id), holds(id, dt), clearOf(s), overlap(id) }
+// createSolids(race, { wreck }) -> { step(dt), place(id), holds(id, dt), clearOf(s), against(id), overlap(id) }
 //   step      after the solver and the car contacts: every car against the rows near it, near misses, barricades that rise
 //   place     a car was put somewhere (grid, reset): forget what it touched, find its next row
 //   holds     true while the car is a wreck in front of an obstacle: the race takes its controls and, at the end, resets it
 //   clearOf   the arc position of a reset, moved past a row it would stand in or in front of
+//   against   true while a car stands against a solid: it gives no way to another car
 //   overlap   metres a car is inside a solid (0: outside), for the checks
 //
 // A solid's footprint is the model's. The touch is swept (contact.js), so it is the car's nose that stops at the face and
@@ -14,14 +15,14 @@
 //                     off and moves to the open side. With less than GLANCE of its front: it slides off the corner.
 //   barricades        those the car touches go down and it drives on, slower.
 //   laser, ring       energy: the nose in the beam costs speed and charge; nothing pushes.
-import { RACE_EVENTS, wrap01 } from '../contracts.js';
+import { RACE_EVENTS } from '../contracts.js';
 import { sample } from './carPhysics.js';
 import { clamp, lerp } from './prng.js';
 import { nextRowAfter, rowAfter, blockedIntervals, standingIntervals, panelCount } from './obstacles.js';
 import { addFlow } from './flowEnergy.js';
 import { HEAVY, applyHeavyHit } from './combat.js';
 import { impactGeometry, impactKeep, applyCarImpact, turnPath } from './impact.js';
-import { createBody, createTouch, touch } from './contact.js';
+import { createBody, createTouch, touch, poseBody } from './contact.js';
 import { TUNING } from './tuning.js';
 
 const S = TUNING.solid, I = TUNING.impact, HT = TUNING.hit, C = TUNING.car, FL = TUNING.flow, B = TUNING.bump;
@@ -49,24 +50,19 @@ export function createSolids(race, { wreck }) {
   for (const r of tk.rows) for (const d of r.defs) { rowSOf[d.id] = r.s; if (d.kind === 'crusher') crushers.push({ def: d, W: r.W }); }
   const wasDown = new Uint8Array(track.obstacles.length);
   // per car: its body, the row it last passed, and what it is doing against an obstacle
-  const cars = racers.map(() => ({
-    body: createBody(), lastK: -1, lastS: -Infinity,
+  const cars = racers.map((_, id) => ({
+    body: race.bodies[id], lastK: -1, lastS: -Infinity,
     metS: NaN, metT: -Infinity,                    // the row it last touched, and when
     slide: 0, slideV: 0, slideGoal: 0, slideLambda: 0, slideX: 0, slideEnd: 0,     // moving to the open side: sign, m/s, until x is past slideX or s past slideEnd
     stuck: 0, pinned: false,
   }));
   const box = createBody(), hit = createTouch(), rest = createTouch(), iv = [0, 0, 0, 0], iw = [0, 0, 0, 0], geo = { square: 0, side: 1 };
 
-  function pose(id) {                              // the body of a car from its public pose: heading = path + slip
-    const b = cars[id].body, h = aux[id].psiV + racers[id].yawSlip;
-    b.s = aux[id].s; b.x = racers[id].x; b.cos = Math.cos(h); b.sin = Math.sin(h);
-  }
-  function keepPose(id) { const b = cars[id].body; b.s0 = b.s; b.x0 = b.x; b.cos0 = b.cos; b.sin0 = b.sin; }
+  const pose = (id) => poseBody(cars[id].body, racers[id], aux[id]);
   function place(id) {
     const m = cars[id], r = nextRowAfter(tk, aux[id].s);
     aux[id].nextRowK = r.k; aux[id].nextRowS = r.s;
     m.lastK = -1; m.lastS = -Infinity; m.metS = NaN; m.metT = -Infinity; m.slide = 0; m.slideV = 0; m.stuck = 0; m.pinned = false;
-    m.body.hl = HALF_L; m.body.hw = HALF_W; pose(id); keepPose(id);
   }
   for (let id = 0; id < n; id++) place(id);
 
@@ -341,11 +337,9 @@ export function createSolids(race, { wreck }) {
         const nx = rowAfter(tk, a.nextRowK, a.nextRowS); a.nextRowK = nx.k; a.nextRowS = nx.s;
         if (missed && !a.falling && !c.finished) nearMiss(id, row);
       }
-      c.t = wrap01(a.s / L); c.vx = c.speed * Math.sin(a.psiV);
       // a car that cannot get off a solid is handed to the drone
       if (env.time - m.metT < S.FRESH && c.speed <= S.PRESS_V && a.crashT === 0) { m.stuck += dt; if (m.stuck > S.STUCK && !c.finished) { m.stuck = 0; wreck(c, 'crash'); continue; } }
       else if (env.time - m.metT > 1) m.stuck = 0;
-      pose(id); keepPose(id);
     }
     for (let k = 0; k < crushers.length; k++) { const q = crushers[k]; wasDown[q.def.id] = blockedIntervals(q.def, q.W, env.time, iv); }
   }
@@ -379,5 +373,6 @@ export function createSolids(race, { wreck }) {
     }
     return deep;
   }
-  return { step, place, holds, clearOf, overlap };
+  const against = (id) => cars[id].metT === env.time;
+  return { step, place, holds, clearOf, against, overlap };
 }

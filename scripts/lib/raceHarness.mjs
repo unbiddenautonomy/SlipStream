@@ -17,6 +17,7 @@ const OBSTACLE_KIND = new Set(OBSTACLE_KINDS);
 const JET_ONLY = new Set(['barrel_roll', 'deflect', 'ring', 'boundary']);   // Stage 4: a car race never emits these
 const J = TUNING.jet;
 const TIME_LIMIT_PER_LAP = 140;
+const INSIDE = 0.05;                              // m a car may be inside a solid or another car after a step
 
 /**
  * @param {object} track
@@ -110,7 +111,11 @@ export function runRace(track, opts = {}) {
       if (race.jetRace) {
         if (!(r.y >= J.HARD_DOWN - 0.5 && r.y <= J.HARD_UP + 0.5)) fail(`racer ${i}: jet height ${r.y}`);
         if (!(r.barrelTimer >= 0 && r.barrelTimer <= J.ROLL_TIME + 1e-9 && r.barrelCooldown >= 0 && r.barrelCooldown <= J.ROLL_COOLDOWN + 1e-9 && r.boundary >= 0)) fail(`racer ${i}: roll or boundary state out of range`);
-      } else if (r.barrelTimer !== 0 || r.barrelCooldown !== 0 || r.boundary !== 0) fail(`racer ${i}: a car carries jet state`);
+      } else {
+        if (r.barrelTimer !== 0 || r.barrelCooldown !== 0 || r.boundary !== 0) fail(`racer ${i}: a car carries jet state`);
+        if (race.solids.overlap(i) > INSIDE) fail(`racer ${i}: ${race.solids.overlap(i).toFixed(3)} m inside a solid`);
+        for (let j = i + 1; j < n; j++) if (race.contacts.overlap(i, j) > INSIDE) fail(`racer ${i}: ${race.contacts.overlap(i, j).toFixed(3)} m inside racer ${j}`);
+      }
       if (r.rank >= 1 && r.rank <= n) ranks[r.rank - 1]++;
       if (r.progress < progress[i]) fail(`racer ${i}: progress went from ${progress[i]} to ${r.progress}`);
       progress[i] = r.progress;

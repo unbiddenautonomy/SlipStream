@@ -223,8 +223,8 @@ export const RACE_EVENTS = Object.freeze({
   OVERDRIVE_ON: 'overdrive_on',
   OVERDRIVE_OFF: 'overdrive_off',
   WALL_SCRAPE: 'wall_scrape', // value: lateral impact speed in m/s
-  BUMP: 'bump', // otherId: the other racer
-  HIT: 'hit', // value: capacitor points drained, detail: ObstacleKind | WeaponId, otherId: attacker id or -1
+  BUMP: 'bump', // two racers touch. otherId: the other racer, value: closing speed in m/s (0 between jets), detail (set 10, cars): 'rub' | 'knock' | 'crash'
+  HIT: 'hit', // value: capacitor points drained, detail: ObstacleKind | WeaponId | 'car' (set 10: a crash with another car), otherId: attacker id or -1
   SHIELD_BLOCK: 'shield_block', // detail: what was blocked
   LIMP_ENTER: 'limp_enter',
   LIMP_EXIT: 'limp_exit',
@@ -250,6 +250,8 @@ export const RACE_EVENTS = Object.freeze({
   // --- contract set 7 (impacts) ---
   IMPACT: 'impact', // a car hit an obstacle and the hit landed. value: side * squareness (sign: the side the car is thrown to, + is right; size 0.01..1, 1 = head on), detail: obstacle kind
   OBSTACLE_BREAK: 'obstacle_break', // racerId drove through barricades. value: the obstacle's id (race.panelsDown[id]: which are down, race.brokenUntil[id]: the race time all stand again), detail: obstacle kind
+  // --- contract set 10 (contacts) ---
+  SPIN: 'spin', // another car hit it so that it spins once round (state.spinTimer). value: -1 left, 1 right
 });
 
 /**
@@ -695,6 +697,8 @@ export function validateObstacleDef(def) {
  * @property {number} launchRev          Start-boost rev meter during the countdown, 0..1.3.
  * @property {number} rank               Race position 1..8.
  * @property {number} progress           Laps completed plus t. Monotonic. Used for ranking.
+ * @property {number} spinTimer          Contract set 10. Seconds left of a spin after a contact with another car; the body turns once
+ *                                      round (yawSlip) and faces forward again at 0. Nobody drives it meanwhile. Always 0 for a jet.
  * --- contract set 5 (jets; a car leaves all three at 0) ---
  * @property {number} barrelTimer        Seconds left of the active barrel roll. Above 0 the jet deflects bolts and seekers.
  * @property {number} barrelCooldown     Seconds until the next barrel roll can start.
@@ -748,6 +752,7 @@ export function createRacerState(id, init = {}) {
     suspension: 0,
     stunTimer: 0,
     damage: 0,
+    spinTimer: 0,
     empTimer: 0,
     invulnTimer: 0,
     respawnTimer: 0,

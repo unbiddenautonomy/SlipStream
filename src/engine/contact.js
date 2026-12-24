@@ -14,8 +14,8 @@ export const createBody = () => ({
   s0: 0, x0: 0, cos0: 1, sin0: 0,                // a step earlier
   cutL: 0, cutW: 0,                              // corners cut off: this much of the half-length and of the half-width
 });
-/** What `touch` writes: the unit normal (ns, nx) out of `b` toward `a`, the depth along it, the point (s, x), `share`. */
-export const createTouch = () => ({ ns: 0, nx: 0, depth: 0, s: 0, x: 0, share: 0 });
+/** What `touch` writes: the unit normal (ns, nx) out of `b` toward `a`, the depth along it, the point (s, x), `share`, `swept`. */
+export const createTouch = () => ({ ns: 0, nx: 0, depth: 0, s: 0, x: 0, share: 0, swept: false });
 
 /** Half-extent of a box of heading (cos, sin) along the unit axis (ns, nx). */
 function extent(b, cos, sin, ns, nx) {
@@ -23,6 +23,14 @@ function extent(b, cos, sin, ns, nx) {
   if (b.cutL === 0) return b.hl * l + b.hw * w;
   return Math.max(b.hl * l + (b.hw - b.cutW) * w, (b.hl - b.cutL) * l + b.hw * w);
 }
+
+/** The body of a car from its public pose: heading = path + slip. */
+export function poseBody(b, racer, aux) {
+  const h = aux.psiV + racer.yawSlip;
+  b.s = aux.s; b.x = racer.x; b.cos = Math.cos(h); b.sin = Math.sin(h);
+}
+/** The step is over: the next one sweeps from here. */
+export function keepBody(b) { b.s0 = b.s; b.x0 = b.x; b.cos0 = b.cos; b.sin0 = b.sin; }
 
 let bestT = 0, bestNs = 0, bestNx = 0, bestDepth = 0, bestSwept = false;
 /** One candidate axis: false when the bodies are apart along it, else it competes for the face they met at. */
@@ -61,7 +69,7 @@ function edgeSpan(b, ns, nx, out) {
 /**
  * Whether `a` and `b` overlap now; if so writes the touch into `out`: the face they met at (a normal pointing at `a`), how
  * far to move `a` along it to be clear, the point, and `share`, the width in metres that lies in front of each other
- * across the normal (0 for corner to corner). A cut-cornered `b` must stand along the road (cos 1).
+ * across the normal (0 for corner to corner), and whether they were apart a step earlier (`swept`). A cut-cornered `b` must stand along the road (cos 1).
  */
 export function touch(a, b, out) {
   bestDepth = 0;
@@ -72,7 +80,7 @@ export function touch(a, b, out) {
     if (!axis(a, b, ns, nx) || !axis(a, b, ns, -nx)) return false;
   }
   const ns = bestNs, nx = bestNx;
-  out.ns = ns; out.nx = nx; out.depth = bestDepth;
+  out.ns = ns; out.nx = nx; out.depth = bestDepth; out.swept = bestSwept;
   const ts = -nx, tx = ns;
   const wa = extent(a, a.cos, a.sin, ts, tx), wb = extent(b, b.cos, b.sin, ts, tx);
   out.share = clamp(wa + wb - Math.abs((a.s - b.s) * ts + (a.x - b.x) * tx), 0, 2 * Math.min(wa, wb));

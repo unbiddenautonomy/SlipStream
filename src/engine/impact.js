@@ -77,6 +77,21 @@ export function stepKick(aux, dt) {
   if (Math.abs(aux.kickX) < I.KICK_REST) aux.kickX = 0;
 }
 
+/** A car is hit so that it spins: once round, by itself, facing forward again after SPIN_TIME. False when it already does or just did. */
+export function startSpin(racer, aux, dir) {
+  if (racer.spinTimer > 0 || aux.spinSafe > 0 || racer.isAirborne) return false;
+  racer.spinTimer = I.SPIN_TIME; aux.spinDir = dir; aux.spinSafe = I.SPIN_TIME + I.SPIN_SAFE;
+  return true;
+}
+/** One step of a spin: the angle the body has turned, in (-pi, pi]; 0 when it does not spin. Fast at first, it comes to rest facing on. */
+export function stepSpinOut(racer, aux, dt) {
+  if (aux.spinSafe > 0) aux.spinSafe = Math.max(0, aux.spinSafe - dt);
+  if (racer.spinTimer <= 0) return 0;
+  racer.spinTimer = Math.max(0, racer.spinTimer - dt);
+  const a = 2 * Math.PI * (1 - Math.pow(racer.spinTimer / I.SPIN_TIME, I.SPIN_EASE));
+  return aux.spinDir * (a > Math.PI ? a - 2 * Math.PI : a);
+}
+
 /** One step of the fishtail's spring. Leaves both fields at exactly 0 when nothing ever kicked them. */
 export function stepSpin(aux, dt) {
   if (aux.spinVis === 0 && aux.spinVel === 0) return 0;

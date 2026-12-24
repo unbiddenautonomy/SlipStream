@@ -8,6 +8,7 @@ import { createRace } from '../../src/engine/race.js';
 import { TUNING } from '../../src/engine/tuning.js';
 import { humanRace } from '../lib/rivalChecks.mjs';
 import { runRace } from '../lib/raceHarness.mjs';
+import { pairRig, SITE_S } from '../lib/impactChecks.mjs';
 
 const track = (id) => buildTrack(getRecipe(id));
 const A = TUNING.ai, lerp = (a, b, k) => a + (b - a) * k;
@@ -56,4 +57,25 @@ test('a scripted average driver races the pack: not last on Pro, first on Rookie
   const pro = humanRace(t, { driver: 'average', skill: 0.6, raceSeed: 1 }), rookie = humanRace(t, { driver: 'average', skill: 0.3, raceSeed: 1 });
   assert.ok(pro.finite && rookie.finite && pro.rank < 8, `Pro ${pro.rank}`); assert.ok(rookie.rank <= 3, `Rookie ${rookie.rank}`);
   assert.ok(pro.hits + pro.scrapes + pro.wrecks > 0, 'and sees them crash');
+});
+
+test('a rival passes a car that stands on its line, without touching it', () => {
+  for (const skill of [0, 0.6]) for (const x of [-6, 0, 5]) {
+    const race = pairRig(), c = race.racers[1], a = race.aux[1], p = race.racers[0], A = race.aux[0], s = SITE_S(race);
+    a.ai.skill = skill; a.s = s - 160; c.x = x + 0.5; c.speed = 85; a.psiV = 0; race.place(1);
+    A.s = s; p.x = x; p.speed = 0; race.place(0);
+    let touched = false, slowest = Infinity;
+    while (a.s < s + 10 && race.time < 6) { race.step(null); p.speed = 0; slowest = Math.min(slowest, c.speed); race.drainEvents((e) => { if (e.type === 'bump') touched = true; }); }
+    assert.ok(!touched && a.s >= s + 10 && slowest > 60, `skill ${skill}, x ${x}: ${touched} ${slowest}`);
+  }
+});
+
+test('a row noticed late: LATE seconds before it, not never', () => {
+  const race = start(track('solar_ruins-hyper-02'), 0), M = A.MISTAKE, late = new Set(); let rows = 0, last = [];
+  for (let k = 0; k < 120 * 40; k++) {
+    race.step(createInputState()); race.drainEvents(() => {});
+    for (let id = 1; id < 8; id++) { const g = race.aux[id].ai; if (last[id] !== g.missS) { last[id] = g.missS; rows++; if (g.miss) late.add(g.late); else assert.equal(g.late, 0); } }
+  }
+  assert.ok(late.size > 3 && late.size < rows / 2, `${late.size} of ${rows}`);
+  for (const s of late) assert.ok(s >= M.LATE[0] && s <= M.LATE[1] && s < A.OBS_LOOK_T);
 });

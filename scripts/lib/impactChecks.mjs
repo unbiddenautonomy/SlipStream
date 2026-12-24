@@ -1,5 +1,5 @@
 // scripts/lib/impactChecks.mjs — the impact pass's measurements: one car against one obstacle on a flat straight
-// (the rig), a crusher that closes on a car, a driver who aims at every obstacle of a circuit (the rammer), and the
+// (the rig), a crusher that closes on a car, two cars that meet, a driver who aims at every obstacle of a circuit (the rammer), and the
 // `impact` validation check.
 // Used by scripts/tests/impact.test.mjs and scripts/validate.mjs.
 import { createRaceConfig, createInputState, FIXED_DT } from '../../src/contracts.js';
@@ -34,7 +34,7 @@ export function rigRace({ kind = 'pylon', lane = 0, widthRatio = 0.14, lead = 12
   blockedIntervals(track.obstacles[0], row.W, 0, iv);
   const car = race.racers[0], aux = race.aux[0];
   aux.s = row.s - lead; aux.lastGroundS = aux.s; car.t = (aux.s / track.length) % 1; car.speed = speed; car.x = x;
-  race.solids.place(0);
+  race.place(0);
   return { race, car, aux, row, lo: iv[0], hi: iv[1], track };
 }
 
@@ -93,6 +93,46 @@ export function closingRuns({ speeds = [15, 40, 90], secs = 4 } = {}) {
     if (car.respawnTimer > 0 || !(car.speed > 10)) out.lost++;
   }
   return out;
+}
+
+// ------------------------------------------------------------------------------------------------ two cars
+/** The arc position of the rig's straight. */
+export const SITE_S = (race) => (RIG_SITE.frame / race.track.frames.length) * race.track.length;
+/** A race on the rig's circuit with no obstacle in it, just after GO: car 0 is the player, the others are rivals. */
+export function pairRig({ aiCount = 1, massB = null } = {}) {
+  const base = rigBase(), race = createRace({ ...base, pads: [], obstacles: [] }, createRaceConfig({ laps: 3, aiCount, raceSeed: 1 }), { playerAutopilot: false });
+  while (race.time < -1.5 * DT) race.step(null);
+  race.drainEvents(() => {});
+  if (massB) race.aux[1].spec.mass = massB;
+  return race;
+}
+/**
+ * Car A (the player, full throttle) meets car B: B starts `ds` metres ahead and `dx` to the right, speeds vA and vB, paths
+ * psiA and psiB. Returns the first contact (`bump`), the events, and for each car its velocity before and after it, how far
+ * it was pushed, the most its body turned (`yaw`), the slowest it went, the deepest its nose dipped, the damage.
+ */
+export function meet({ vA = 80, vB = 80, dx = 0, ds = 0, psiA = 0, psiB = 0, massB = null, secs = 2 } = {}) {
+  const race = pairRig({ massB }), site = SITE_S(race) + 10, input = createInputState();      // past the end of the split before the site
+  input.throttle = 1;
+  const at = (id, s, x, v, psi) => { const c = race.racers[id], a = race.aux[id]; a.s = s; a.lastGroundS = s; c.x = x; c.speed = v; a.psiV = psi; a.beta = 0; c.yawSlip = 0; race.place(id); };
+  at(0, site, -dx / 2, vA, psiA); at(1, site + ds, dx / 2, vB, psiB);
+  const vel = (id) => { const c = race.racers[id], a = race.aux[id]; return [c.speed * Math.cos(a.psiV) + a.kickS, c.speed * Math.sin(a.psiV) + a.kickX]; };
+  const cars = [0, 1].map(() => ({ before: null, after: null, pushed: 0, yaw: 0, vMin: Infinity, dip: 0, damage: 0, lost: 0 })), events = [];
+  let bump = null, x0 = null, deep = 0;
+  for (let k = 0; k < Math.round(secs / DT); k++) {
+    const v = [vel(0), vel(1)], xs = [race.racers[0].x, race.racers[1].x];
+    race.step(input);
+    race.drainEvents((e) => { events.push(e); if (e.type === 'bump' && !bump) bump = e; });
+    deep = Math.max(deep, race.contacts.overlap(0, 1));
+    if (!bump) continue;
+    if (!x0) { x0 = xs; cars.forEach((c, id) => { c.before = v[id]; c.after = vel(id); c.lost = v[id][0] - c.after[0]; }); }
+    cars.forEach((c, id) => {
+      const r = race.racers[id];
+      c.pushed = Math.max(c.pushed, (r.x - x0[id]) * (id ? 1 : -1) * (Math.sign(dx) || 1)); c.yaw = Math.max(c.yaw, Math.abs(r.yawSlip));
+      c.vMin = Math.min(c.vMin, r.speed); c.dip = Math.min(c.dip, r.suspension); c.damage = Math.max(c.damage, r.damage);
+    });
+  }
+  return { race, events, bump, deep, a: cars[0], b: cars[1] };
 }
 
 // ------------------------------------------------------------------------------------------------ the rammer
@@ -169,7 +209,19 @@ export function impactCheck({ tracks, limits: R, metric }) {
     metric('deepest a car was inside a solid after a step (m): the rig, the closing crusher', `${f(deep, 3)}, ${f(shut.deep, 3)}`, Math.max(deep, shut.deep) <= R.deep, `<= ${R.deep}`, 'hard'),
     metric('laser: thrown aside (m), seconds lost', `${f(beam.r.thrown, 1)}, ${f(beam.lost)}`, beam.r.thrown < 0.05 && beam.lost <= R.beamLost, `0.0, <= ${R.beamLost}`, 'hard'),
   );
-  // 2. the rammer
+  // 2. two cars
+  const rub = meet({ dx: 2.2, psiA: 0.03 }), slam = meet({ dx: 2.4, psiA: 0.15 }), tap = meet({ vA: 84, dx: 2.2, ds: 3.2, psiA: 0.07 }), pit = meet({ vA: 84, dx: 2.4, ds: 3.4, psiA: 0.12 });
+  const shunt = meet({ vA: 85, vB: 70, ds: 6 }), wreck = meet({ vA: 90, vB: 5, ds: 12 }), other = meet({ dx: -2.4, psiA: -0.15 });
+  const count = (r, type) => r.events.filter((e) => e.type === type).length, deg = (v) => (v * 180) / Math.PI, all = [rub, slam, tap, pit, shunt, wreck];
+  metrics.push(
+    metric('two cars: a rub pushes (m), costs (m/s)', `${f(rub.b.pushed)}, ${f(Math.max(rub.a.lost, rub.b.lost))}`, rub.b.pushed < R.rub[0] && Math.max(rub.a.lost, rub.b.lost) < R.rub[1], `< ${R.rub[0]}, < ${R.rub[1]}`, 'hard'),
+    metric('  a slam at 12 m/s pushes (m); the same from the other side differs by (m)', `${f(slam.b.pushed)}, ${f(Math.abs(slam.b.pushed - other.b.pushed), 2)}`, within(slam.b.pushed, R.slam) && Math.abs(slam.b.pushed - other.b.pushed) < 0.25, `${band(R.slam)}, < 0.25`, 'hard'),
+    metric('  a nose on the tail: degrees it swings; harder: spins', `${f(deg(tap.b.yaw), 1)}, ${count(pit, 'spin')}`, within(deg(tap.b.yaw), R.tap) && count(tap, 'spin') === 0 && count(pit, 'spin') === 1, `${band(R.tap)}, 1`, 'hard'),
+    metric('  a rear-end at 15 m/s: the front car gains, the rear one loses (m/s)', `${f(-shunt.b.lost, 1)}, ${f(shunt.a.lost, 1)}`, within(-shunt.b.lost, R.shunt) && within(shunt.a.lost, R.shunt) && count(shunt, 'hit') === 0, `${band(R.shunt)} each`, 'hard'),
+    metric('  into a car that stands, at 90 m/s: speed after it (m/s), hits', `${f(wreck.a.after[0], 0)}, ${count(wreck, 'hit')}`, within(wreck.a.after[0], R.ram) && count(wreck, 'hit') === 2, `${band(R.ram)}, 2`, 'hard'),
+    metric('  deepest two cars were inside each other after a step (m)', f(Math.max(...all.map((r) => r.deep)), 3), Math.max(...all.map((r) => r.deep)) <= R.deep, `<= ${R.deep}`, 'hard'),
+  );
+  // 3. the rammer
   const sample = tracks.filter((_, k) => k % R.every === 0);
   const sum = { impacts: 0, breaks: 0, limp: 0, limpWrecks: 0, crashes: 0, wrecks: 0, maxStep: 0, deep: 0, nonFinite: 0, unfinished: 0, backNear: 0, airMax: 0 };
   sample.forEach(({ recipe, track }, k) => {

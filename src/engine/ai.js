@@ -96,12 +96,12 @@ const IV = new Float64Array(256);       // blocked intervals, (lo, hi) pairs sor
 const FREE = new Float64Array(256);     // free gaps, (lo, hi) pairs
 const PADS = [-A.OBS_TIME_PAD, 0, A.OBS_TIME_PAD];
 
-/** Step 5: choose a lateral target that passes the next obstacle row ahead; sets ai.rowV. Returns the target x. */
-function avoidObstacles(state, aux, tk, xT, time) {
+/** Step 5: choose a lateral target that passes the next obstacle row ahead; sets ai.rowV. `late`: a row noticed only that many seconds before it. Returns the target x. */
+function avoidObstacles(state, aux, tk, xT, time, late) {
   const ai = aux.ai, { L, rows } = tk, v = state.speed, x = state.x;
   ai.rowV = Infinity;
   if (!rows.length) return xT;
-  const look = clamp(A.OBS_LOOK_T * v, A.OBS_LOOK_MIN, A.OBS_LOOK_MAX);
+  const look = late > 0 ? late * v : clamp(A.OBS_LOOK_T * v, A.OBS_LOOK_MIN, A.OBS_LOOK_MAX);
   const sNow = ((aux.s % L) + L) % L;
   let best = null, bestD = Infinity;
   for (let k = 0; k < rows.length; k++) { const r = rows[k], d = (((r.s - sNow) % L) + L) % L; if (d < bestD && d <= look) { bestD = d; best = r; } }
@@ -167,6 +167,7 @@ export function aiDrive(state, aux, tk, time, cfg, out) {
   // 2. game-layer pad targets
   if (cfg.padTarget) xT = cfg.padTarget(xT, i0, iLA);
   const others = cfg.others;
+  let slowV = Infinity;
   if (others) {
     const racers = others.racers, oaux = others.aux;
     // 3. traffic: pass the nearest car ahead on our line that is not pulling away, on the side we are already on
@@ -186,6 +187,23 @@ export function aiDrive(state, aux, tk, time, cfg, out) {
       const side = (pref > 0 ? roomR : roomL) >= 0 ? pref : (pref > 0 ? roomL : roomR) >= 0 ? -pref : 0;
       if (side) xT = bx + side * A.TRAFFIC_SIDE;
     }
+    // 3b. a car much slower than us ahead (it spins, it crashed, the drone just set it down): early to one side, and no
+    // faster than that move takes
+    const H = A.HAZARD, look = lerp(H.LOOK[0], H.LOOK[1], ai.skill);
+    let slow = -1, tMin = look;
+    for (let j = 0; j < racers.length; j++) {
+      const o = racers[j], closing = v - o.speed;
+      if (o === state || !inPlay(o) || closing < H.CLOSING || (o.branch && state.branch && o.branch !== state.branch)) continue;
+      const d = (((oaux[j].s - s) % L) + L) % L, t = (d - H.ROOM) / closing;
+      if (d < L / 2 && t < tMin && o.x > Math.min(x, xT) - H.SIDE && o.x < Math.max(x, xT) + H.SIDE) { slow = j; tMin = t; }
+    }
+    if (slow >= 0) {
+      const o = racers[slow], lim = sample(tk.W, oaux[slow].s / ds) / 2 - C.CAR_HALF - A.EDGE_MARGIN;
+      const pref = x >= o.x ? 1 : -1, side = pref * o.x + H.SIDE <= lim ? pref : -pref;
+      xT = o.x + side * H.SIDE;
+      const need = Math.max(0, H.SIDE - A.EDGE_MARGIN - side * (x - o.x)), a = A.OBS_A_FRAC * (aux.aG || A.AG_DEFAULT);
+      if (need > 0) slowV = o.speed + rowSpeed(Math.max(1, tMin * (v - o.speed)), need, a, Math.max(0, v * Math.sin(aux.psiV) * side));
+    }
     // 4. never steer into a car that is alongside
     for (let j = 0; j < racers.length; j++) {
       const o = racers[j];
@@ -197,7 +215,7 @@ export function aiDrive(state, aux, tk, time, cfg, out) {
   }
   // 5. obstacles
   ai.rowV = Infinity;
-  if (cfg.avoid) xT = avoidObstacles(state, aux, tk, xT, time);
+  if (cfg.avoid) xT = avoidObstacles(state, aux, tk, xT, time, cfg.late);
   // 6. forks: commit to a branch before the fork, on the side the car is already on
   const dSplit = tk.toSplit[i0];
   if (dSplit > Math.max(A.SPLIT_DECIDE_MIN, A.SPLIT_DECIDE_T * v)) ai.aiBranch = 0;
@@ -237,7 +255,7 @@ export function aiDrive(state, aux, tk, time, cfg, out) {
   out.steer = clamp((kFF * v * v + C.G_LAT * exY) / aG + A.HEADING_GAIN * (psiDes - aux.psiV) - A.PSI_DAMP * aux.psiV, -1, 1);
   out.throttle = 1; out.brake = 0; out.airBrake = false; out.pitch = 0;
   // 8. speed
-  const vT = Math.min(sample(ai.vs, (s + A.SPEED_LEAD * v) / ds) * ai.over, ai.rowV);
+  const vT = Math.min(sample(ai.vs, (s + A.SPEED_LEAD * v) / ds) * ai.over, ai.rowV, slowV);
   if (v > vT + 1.0) { out.throttle = 0; out.brake = clamp((v - vT) / A.BRAKE_BAND, 0, 1); }
   // 9. understeer guard: steering saturated and still sliding to the outside -> shed speed (not in a corner taken too fast:
   // that car runs wide and leans on the rail)
@@ -298,7 +316,7 @@ export function create(race) {
     data.effort = rival ? lerp(A.EFFORT_MIN, 1, skill) : 1; a.handicap = data.effort;
     data.corner = 0; data.edge = false;                      // the corner and the open edge the mistakes were last drawn for (rule 8)
     data.lineBias = lineBias; data.atFinishedPace = !rival;
-    data.missS = -Infinity; data.miss = false;              // row misses (rule 2)
+    data.missS = -Infinity; data.miss = false; data.late = 0;              // row misses (rule 2)
     data.overdrive = false;                                  // Overdrive held (rule 3)
     data.stuckTime = 0;                                      // stuck detection (rule 6)
     data.react = lerp(A.REACT[0], A.REACT[1], skill);        // weapons (rule 4)
@@ -367,12 +385,15 @@ export function drive(race, id, out) {
   const dt = FIXED_DT, time = race.time - dt;               // the clock before this step's increment
   const finished = c.finished;
   if (finished && !g.atFinishedPace) toFinishedPace(race, id);
-  // rule 2: a new row ahead draws whether this rival misses it
-  if (a.nextRowS !== g.missS) { g.missS = a.nextRowS; g.miss = a.nextRowK >= 0 && g.rng() < slipChance(race, id, A.MISTAKE.ROW); }
+  // rule 2: a new row ahead draws whether this rival notices it late (a jet: whether it misses it)
+  if (a.nextRowS !== g.missS) {
+    g.missS = a.nextRowS; g.miss = a.nextRowK >= 0 && g.rng() < slipChance(race, id, A.MISTAKE.ROW);
+    g.late = g.miss && !a.jet ? lerp(A.MISTAKE.LATE[0], A.MISTAKE.LATE[1], g.rng()) : 0;
+  }
   // rule 8: mistakes in corners and on open edges, in play only
   if (!finished && !a.jet && c.respawnTimer === 0) mistakes(race, id);
   const cfg = DRIVE_CFG;
-  cfg.drift = g.skill >= A.DRIFT_SKILL_MIN; cfg.avoid = !g.miss; cfg.others = g.others; cfg.padTarget = finished ? null : g.padTarget;
+  cfg.drift = g.skill >= A.DRIFT_SKILL_MIN; cfg.avoid = !a.jet || !g.miss; cfg.late = g.late; cfg.others = g.others; cfg.padTarget = finished ? null : g.padTarget;
   if (a.jet) {
     // rule 2 in the air: a new plane ahead draws whether this rival misses its hazard
     if (a.jet.nextPlaneS !== g.planeS) { g.planeS = a.jet.nextPlaneS; g.missAir = a.jet.nextPlaneK >= 0 && g.rng() < slipChance(race, id, A.MISTAKE.ROW); }
@@ -418,7 +439,7 @@ export function drive(race, id, out) {
   } else g.stuckTime = 0;
   return out;
 }
-const DRIVE_CFG = { drift: true, avoid: true, others: null, padTarget: null, avoidAir: true, rings: false, elements: null };
+const DRIVE_CFG = { drift: true, avoid: true, late: 0, others: null, padTarget: null, avoidAir: true, rings: false, elements: null };
 
 // ------------------------------------------------------------------------------------------------ rule 4: weapons
 const BLOCK_HALF = TUNING.combat.BLOCK_HALF;
