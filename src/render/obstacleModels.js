@@ -7,7 +7,7 @@
 // obstacleModelParts(def, W, time, skin, out, at?) -> n    pure: writes n instances, MSTRIDE numbers each
 // keepsPart(kind, role, skin) -> boolean   which of obstaclePose's parts still draw over a modelled kind
 // partExtent(out, o) -> [lo, hi, bottom]   an instance's extent across the road and its lowest point (frame metres)
-// createObstacleModels({ track, def }) -> { group, ready(kind), setObstacles(shown, frames), update(tau, brokenUntil?), setLook(def), dispose() }
+// createObstacleModels({ track, def }) -> { group, ready(kind), setObstacles(shown, frames), update(tau, brokenUntil?, panelsDown?), setLook(def), dispose() }
 //
 // Presentation only, like obstacleSkins.js: every instance is posed from obstaclePose's own parts and the engine's
 // blocked intervals, and fitted inside the footprint the box parts had, so whatever stands on the road below car height
@@ -15,7 +15,7 @@
 // x across the road (the frame's binormal), y up from the surface, z forward along the road. A modelled piece faces a
 // driver with its -z side, so it is drawn with local x along -binormal and local z along the tangent (a turn, not a mirror).
 import { Group, InstancedMesh, Matrix4, MeshBasicMaterial } from 'three';
-import { blockedIntervals } from '../engine/obstacles.js';
+import { blockedIntervals, panelCount } from '../engine/obstacles.js';
 import { GEO, ROLE, STRIDE, MAX_PARTS, POSE, FLAG, obstacleParts } from './obstaclePose.js';
 import { modelShape, MODEL_SURFACES } from './modelKit.js';
 import { surfaceMaterial } from './scenery.js';
@@ -100,7 +100,7 @@ export function obstacleModelParts(def, W, time, skin, out, at = 0) {
       break;
     }
     case 'barrier_low': {                             // striped barricades side by side across the barrier
-      const unit = B.barricade_slats[1] - B.barricade_slats[0], n = Math.max(1, Math.round(2 * h / unit)), sx = 2 * h / (n * unit);
+      const unit = B.barricade_slats[1] - B.barricade_slats[0], n = panelCount(2 * h), sx = 2 * h / (n * unit);
       for (let i = 0; i < n; i++) put(PIECE.barricade_slats, c - h + (i + 0.5) * 2 * h / n, 0, 0, sx, M.barricadeHeight, 1);
       break;
     }
@@ -202,12 +202,12 @@ export function createObstacleModels({ track, def }) {
     ready(kind) { return !!readyKind[kind]; },
     /** The obstacles obstacleSkins shows, with its frame cache (CACHE numbers each). */
     setObstacles(list, cache) { shown = list; frames = cache; },
-    /** Poses every shown obstacle at obstacle time `tau`; one broken until a later time (race.brokenUntil, by id) is not drawn. */
-    update(tau, brokenUntil = null) {
+    /** Poses every shown obstacle at obstacle time `tau`, without the barricades that are down then (race.brokenUntil and race.panelsDown, by id). */
+    update(tau, brokenUntil = null, panelsDown = null) {
       count.fill(0);
       const skin = look.roadSkin;
       for (let i = 0; i < shown.length; i++) {
-        if (brokenUntil && brokenUntil[shown[i].id] > tau) continue;
+        const gone = brokenUntil && brokenUntil[shown[i].id] > tau ? (panelsDown ? panelsDown[shown[i].id] : ~0) : 0;      // a bit per barricade, from the left
         if (!readyKind[shown[i].kind]) continue;
         const c = i * CACHE, W = frames[c + 12];
         const px = frames[c], py = frames[c + 1], pz = frames[c + 2];
@@ -217,7 +217,7 @@ export function createObstacleModels({ track, def }) {
         const n = obstacleModelParts(shown[i], W, tau, skin, out);
         for (let p = 0; p < n; p++) {
           const o = p * MSTRIDE, piece = out[o], im = meshes[piece];
-          if (!im) continue;
+          if (!im || (gone & (1 << p))) continue;
           const x = out[o + 1], y = out[o + 2], z = out[o + 3], sx = out[o + 4], sy = out[o + 5], sz = out[o + 6], yaw = out[o + 7];
           // the piece's axes in the world: local x along -binormal and local z along the tangent, turned by yaw about the normal
           const cy = Math.cos(yaw), sn = Math.sin(yaw);

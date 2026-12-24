@@ -1,6 +1,6 @@
 // src/render/obstacleSkins.js — the obstacles as instanced parts (Stage 2, 6.6).
 //
-// createObstacleSkins({ track, def }) -> { group, parts, setObstacles(defs, skip?), update(tau, brokenUntil?), setLook(def), dispose() }
+// createObstacleSkins({ track, def }) -> { group, parts, setObstacles(defs, skip?), update(tau, brokenUntil?, panelsDown?), setLook(def), dispose() }
 //
 // Five InstancedMeshes: BOX body and PRISM body (lit metal, bloom-guarded), BOX glow and PRISM glow (unlit emitters whose
 // level is the instance colour) and the WALL curtain. Every part comes from obstaclePose.obstacleParts, which poses it
@@ -105,9 +105,10 @@ export function createObstacleSkins({ track, def }) {
 
   /**
    * Poses every shown obstacle at obstacle time `tau` (the race time, or the Studio's). `brokenUntil` is
-   * race.brokenUntil: an obstacle that is down at `tau` (only with config.breakables) is not drawn.
+   * race.brokenUntil and `panelsDown` race.panelsDown: an obstacle with a barricade down at `tau` loses its light curtain,
+   * and without its model (the plain boxes) all of it; the modelled barricades go one by one.
    */
-  function update(tau, brokenUntil = null) {
+  function update(tau, brokenUntil = null, panelsDown = null) {
     count.fill(0);
     parts = 0;
     for (let i = 0; i < shown.length; i++) {
@@ -141,7 +142,7 @@ export function createObstacleSkins({ track, def }) {
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
     }
     field.uniforms.uTime.value = tau;
-    models.update(tau, brokenUntil);
+    models.update(tau, brokenUntil, panelsDown);
   }
 
   return {

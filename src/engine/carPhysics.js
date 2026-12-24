@@ -9,7 +9,7 @@ import { RACE_EVENTS, wrap01 } from '../contracts.js';
 import { clamp, lerp } from './prng.js';
 import { tilt } from './trackProfile.js';
 import { prepRows, MIN_SPACING } from './obstacles.js';
-import { stepSpin } from './impact.js';
+import { stepSpin, stepKick } from './impact.js';
 import { TUNING } from './tuning.js';
 
 const C = TUNING.car;
@@ -249,8 +249,9 @@ function step(state, input, env, dt) {
 
   // 9. integrate position
   aux.psiV = clamp(aux.psiV, -C.PSI_MAX, C.PSI_MAX);
-  state.x += state.speed * Math.sin(aux.psiV) * dt;
-  aux.s += sdot * dt;
+  state.x += (state.speed * Math.sin(aux.psiV) + aux.kickX) * dt;       // contact pass: plus the knock of a contact (0 otherwise)
+  aux.s += (sdot + aux.kickS) * dt;
+  if (aux.kickS !== 0 || aux.kickX !== 0) stepKick(aux, dt);
 
   // 10. boost timer
   if (state.boostTimer > 0) { state.boostTimer -= dt; if (state.boostTimer <= 0) { state.boostTimer = 0; state.boostPower = 0; } }
@@ -272,12 +273,12 @@ function step(state, input, env, dt) {
   } else if (!aux.falling && (state.x > hi || state.x < lo)) {            // a car already falling is not caught by a rail
     const side = state.x > hi ? 1 : -1, pen = side > 0 ? state.x - hi : lo - state.x;
     state.x = side > 0 ? hi : lo;
-    if (state.isAirborne) { if (Math.sin(aux.psiV) * side > 0) aux.psiV = 0; }
+    if (state.isAirborne) { if (Math.sin(aux.psiV) * side > 0) aux.psiV = 0; if (aux.kickX * side > 0) aux.kickX = 0; }
     else {
       // The rail only costs speed while the car presses on it. `closing` is the car's own speed into the rail,
       // `pen / dt` the same seen from a rail that moves in (a narrowing road). A car that runs along the rail with
       // nothing pushing it there is not scraping.
-      const closing = Math.max(0, state.speed * Math.sin(aux.psiV) * side), press = Math.max(closing, pen / dt);
+      const closing = Math.max(0, (state.speed * Math.sin(aux.psiV) + aux.kickX) * side), press = Math.max(closing, pen / dt);
       if (press > C.WALL_TOUCH) {
         state.isScraping = true;
         state.speed = Math.max(0, state.speed - C.WALL_IMPACT_LOSS * closing - C.WALL_DECEL * Math.min(1, press / C.WALL_PRESS_REF) * dt);
@@ -286,6 +287,7 @@ function step(state, input, env, dt) {
       }
       // a real impact leaves the rail again with a little of its closing speed; a graze just stops closing
       if (closing > 0) aux.psiV = closing > C.WALL_GRAZE ? -side * Math.asin(Math.min(C.WALL_REBOUND * closing, C.WALL_REBOUND_MAX) / Math.max(state.speed, C.V_MIN_DYN)) : 0;
+      if (aux.kickX * side > 0) aux.kickX = 0;
       if (aux.beta * side > 0) aux.beta = 0;      // the body turns along the rail, so a released stick leaves it
     }
   }

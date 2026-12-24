@@ -115,35 +115,66 @@ const hit = {
   },
 };
 
-// ------------------------------------------------------------------------------------------------ impacts (impact pass)
-// What a car does when it hits an obstacle row (engine/impact.js). `square` is the share of the car's front that met
-// the obstacle: 0 for a clipped corner, 1 for head on. hit.BY_KIND keeps the drain and the stun of each kind.
+// ------------------------------------------------------------------------------------------------ impacts (impact pass, contact pass)
+// What a car does when it meets an obstacle (engine/solids.js finds the touch, engine/impact.js answers it). `square` is
+// the share of the car's front that met the obstacle: 0 for a clipped corner, 1 for head on. hit.BY_KIND keeps the drain
+// and the stun of each kind.
 const impact = {
   KEEP_CLIP: 0.88,              // share of its speed a car keeps after a clipped corner; BY_KIND.keep is the share head on
   BY_KIND: {
-    // keep: share of its speed head on. shove: x SHOVE_*. hop: x HOP_VY. breaks: goes down when hit, only in a race
-    // with config.breakables (off by default). damage: added to racer.damage head on.
-    pylon:       { keep: 0.34, shove: 1.0, hop: 0, breaks: true, damage: 0.30 },     // a post: glance off it or stop against it
-    barrier_low: { keep: 0.42, shove: 0.4, hop: 1, breaks: true, damage: 0.25 },     // a low wall: up and over
-    crusher:     { keep: 0.25, shove: 0.5, hop: 0, breaks: false, damage: 0.45 },    // the jaws close on the car
-    laser_sweep: { keep: 0.80, shove: 0, hop: 0, breaks: false, damage: 0.15 },      // energy: nothing to bounce off
-    pulse_ring:  { keep: 0.72, shove: 0, hop: 0, breaks: false, damage: 0.20 },
+    // solid: nothing drives through it (keep: what a car that slides off its corner with half its front keeps, by GLANCE).
+    // breaks: goes down where a car drives into it. shove: x SHOVE_*. damage: added to racer.damage head on.
+    pylon:       { solid: true, keep: 0.30, shove: 1.0, breaks: false, damage: 0.40 },     // a turret on a concrete island
+    barrier_low: { solid: true, keep: 0.50, shove: 0.4, breaks: true, damage: 0.25 },      // barricades: a car ploughs through
+    crusher:     { solid: true, keep: 0.30, shove: 1.0, breaks: false, damage: 0.45 },     // a wall while it is down
+    laser_sweep: { solid: false, keep: 0.80, shove: 0, breaks: false, damage: 0.15 },      // energy: nothing to bounce off
+    pulse_ring:  { solid: false, keep: 0.72, shove: 0, breaks: false, damage: 0.20 },
   },
-  V_FLOOR: 14,                  // m/s: a hit never leaves a car slower than this (it drives out of every crash)
+  V_FLOOR: 14,                  // m/s: a glancing or energy hit never leaves a car slower than this
   SHOVE_CLIP: 7.5, SHOVE_SQUARE: 3.0,       // m/s sideways, away from the obstacle
   PSI_KICK_MAX: 0.35,           // rad: the most a shove turns the car's path
   YAW_KICK: 4.0, YAW_SQUARE: 0.4,           // rad/s into the fishtail for a clip; the share of it head on
   YAW_OMEGA: 9, YAW_ZETA: 0.32, YAW_MAX: 0.6, YAW_REST: 0.0005,   // the fishtail's spring (rad/s, damping, cap, rest)
   SUSP_KICK: 2.2, SUSP_CLIP: 0.3,           // m/s into the suspension head on (the nose dives); the share of it for a clip
-  HOP_VY: 4.2, HOP_SQUARE_MIN: 0.3,         // m/s up over a low barrier head on; no hop for less than this squareness
-  BREAK_TIME: 7,                // s a broken obstacle stays down (config.breakables)
+  // the knock: a velocity a contact adds to the car's own drive, spent against the road (1/s, and the speed it ends at)
+  KICK_LAMBDA: 4, KICK_REST: 0.05,
+  BREAK_TIME: 7,                // s a broken barricade stays down
   // it is back only when no car is close: REARM_LEAD before its time the race looks REARM_CLEAR metres back along the
   // road, and with a car there it stays down REARM_RETRY longer. The last REARM_LEAD seconds are for showing it rise.
-  REARM_LEAD: 1, REARM_CLEAR: 300, REARM_RETRY: 1,
+  REARM_LEAD: 1, REARM_CLEAR: 300, REARM_RETRY: 1, REARM_ON: 10,   // REARM_ON: metres past it a car still stands in its place
   DAMAGE_CLIP: 0.4,             // share of a kind's damage for a clipped corner
   DAMAGE_OTHER: 0.2,            // a weapon or an aerial hazard
   DAMAGE_WALL_MIN: 8, DAMAGE_WALL_K: 0.004, // a rail: per m/s of closing speed above the minimum
   REPAIR_DELAY: 4, REPAIR_RATE: 0.05,       // s without a hit, then damage repaired per second
+};
+
+// ------------------------------------------------------------------------------------------------ solids (contact pass)
+const solid = {
+  // footprints of the models drawn there (render/obstacleModels.js; solids.test.mjs holds the two together), metres along
+  // the road before and behind the row line, and high; a turret's grow with its width: shares of it, with the island's cut corners
+  FOOT: {
+    pylon: { len: 2.5 / 3.2, cutL: 0.8 / 3.2, cutW: 0.8 / 3.2, height: 2.66 / 3.2 },
+    barrier_low: { front: 0.62, back: 1.45, height: 1.7 },
+    crusher: { front: 1.0, back: 1.0, height: 5 },
+  },
+  REACH: 8,                     // m: a row further away than this touches nobody
+  FRESH: 0.3,                   // s without touching it before the same obstacle is a new hit
+  GLANCE: 0.5,                  // less than this share of the front on it: the car slides off the corner
+  SLIDE_V: 18,                  // m/s sideways off a corner, until the car is past it
+  CRASH_V: 45,                  // m/s straight into a solid: a crash the drone has to clear. Slower: it bounces off
+  CRASH_HOLD: 0.9,              // s the wreck is seen before the drone takes it
+  CRASH_KICK: 0.16, CRASH_YAW: 9,           // share of the speed it is thrown back with; rad/s of turn for a hit at the front's end
+  PIN_HOLD: 0.45,               // s under a crusher
+  BOUNCE: 0.3, BOUNCE_MAX: 12,  // share of the speed a bounce returns, m/s at most
+  PRESS_V: 3,                   // m/s: what is left of the drive of a car that leans on a face
+  DODGE_V: 9, DODGE_LAMBDA: 7,  // m/s and 1/s: after a bounce the car moves to the open side by itself
+  CLEAR: 0.15,                  // m beside the obstacle at which it stops doing so
+  STUCK: 2.5,                   // s against a solid until the drone comes
+  NIP: 1.2, NIP_SIDE: 0.6, NIP_KICK: 8,     // m of a car under a closing crusher that still slip out; m/s with which they do
+  RESPAWN_BEFORE: 40, RESPAWN_AFTER: 14,    // m: a reset in front of a row is moved past it
+  // where the drone may set a car down: other cars at least ROOM metres away along the road (plus LEAD seconds of their
+  // closing speed behind it) or a place STEP metres aside, EDGE metres off the rail; taken: WAIT seconds, then again
+  RESPAWN_ROOM: 6, RESPAWN_LEAD: 0.35, RESPAWN_STEP: 3, RESPAWN_PLACES: 6, RESPAWN_EDGE: 1.6, RESPAWN_WAIT: 0.1,
 };
 
 // ------------------------------------------------------------------------------------------------ combat (05 §5.8)
@@ -315,4 +346,4 @@ const input = {
   TAP_HOLD: 0.2,                 // s: the first of the two must be let go this soon, so holding a turn and tapping again is no roll
 };
 
-export const TUNING = deepFreeze({ car, flow, energy, boost: boosts, launch, slip, bump, hit, impact, combat, race, ai, camera, audio, input, jet, jetAi });
+export const TUNING = deepFreeze({ car, flow, energy, boost: boosts, launch, slip, bump, hit, impact, solid, combat, race, ai, camera, audio, input, jet, jetAi });

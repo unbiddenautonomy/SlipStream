@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 8;
+export const CONTRACT_VERSION = 9;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -228,7 +228,7 @@ export const RACE_EVENTS = Object.freeze({
   SHIELD_BLOCK: 'shield_block', // detail: what was blocked
   LIMP_ENTER: 'limp_enter',
   LIMP_EXIT: 'limp_exit',
-  WRECK: 'wreck', // detail: 'limp_hit' | 'gap' | 'abyss' | 'manual' | 'corridor' (set 5: a jet past the hard ceiling)
+  WRECK: 'wreck', // detail: 'limp_hit' | 'gap' | 'abyss' | 'manual' | 'corridor' (set 5: a jet past the hard ceiling) | 'crash' (set 10: a car stopped by an obstacle)
   RESPAWN: 'respawn',
   JUMP_LAUNCH: 'jump_launch', // value: launch vertical speed in m/s (0 for a crest hop), detail: '' ramp | 'crest' crest hop
   JUMP_LAND: 'jump_land', // value: impact speed in m/s, detail: 'perfect' | 'clean' | 'hard' | 'hop' (end of a crest hop)
@@ -249,7 +249,7 @@ export const RACE_EVENTS = Object.freeze({
   BOUNDARY: 'boundary', // value: 1 on leaving the flight corridor, 0 on returning
   // --- contract set 7 (impacts) ---
   IMPACT: 'impact', // a car hit an obstacle and the hit landed. value: side * squareness (sign: the side the car is thrown to, + is right; size 0.01..1, 1 = head on), detail: obstacle kind
-  OBSTACLE_BREAK: 'obstacle_break', // only with config.breakables: racerId drove into a breakable obstacle. value: the obstacle's id (race.brokenUntil[id] is the race time it is back), detail: obstacle kind
+  OBSTACLE_BREAK: 'obstacle_break', // racerId drove through barricades. value: the obstacle's id (race.panelsDown[id]: which are down, race.brokenUntil[id]: the race time all stand again), detail: obstacle kind
 });
 
 /**
@@ -983,9 +983,9 @@ export function validateTrackRecipe(recipe) {
  *                                   Never affects the track.
  * @property {boolean} crestHops     true (default): a car can leave the road briefly over a sharp crest.
  *                                   false keeps every car on the road over crests.
- * @property {boolean} breakables    Contract set 7. false (default): every obstacle stays standing when a car hits it.
- *                                   true: the kinds marked `breaks` in TUNING.impact.BY_KIND (pylon, barrier_low) go down
- *                                   for TUNING.impact.BREAK_TIME when a car drives into them.
+ * @property {boolean} breakables    Contract set 7, true by default since set 10: the kinds marked `breaks` in
+ *                                   TUNING.impact.BY_KIND (the barricades of barrier_low) go down where a car drives into
+ *                                   them, for TUNING.impact.BREAK_TIME. false: they are as solid as a turret.
  * @property {VehicleSpec[]} [rivalSpecs]  Contract set 4, optional. rivalSpecs[k] is the spec of racer k + 1. A missing
  *                                   list or entry means the default car. Each given spec must be valid.
  * @property {PartLoadout[]} [loadouts]    Contract set 4, optional. loadouts[id] is the build racer `id` shows (0 = the
@@ -1015,7 +1015,7 @@ export function createRaceConfig(init = {}) {
     playerSpec: createVehicleSpec(),
     raceSeed: 0,
     crestHops: true,
-    breakables: false,
+    breakables: true,
   };
   return Object.assign(config, init);
 }

@@ -25,6 +25,7 @@ import { hideInCorridor, restoreHidden, meshesOf } from './jetCorridor.js';
 import { createShipRig } from './shipRig.js';
 import { createCarTrails } from './carTrails.js';
 import { createCombatVfx } from './combatVfx.js';
+import { createDebris } from './debris.js';
 import { createCockpitVisor, CAR_VISOR, JET_VISOR } from './cockpitVisor.js';
 import { createPitchLadder } from './jetLadder.js';
 import { createTipRibbons } from './jetTips.js';
@@ -57,7 +58,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
   const ladder = createPitchLadder({ camera });          // Stage 4: the jet canopy's pitch ladder, created once
   const target = { id: -1, distance: 0, kind: 0 };
 
-  let track = null, hooks = null, prep = null, rings = null, road = null, furniture = null, obstacles = null, signs = null, landmarks = null, ships = null, trails = null, vfx = null;
+  let track = null, hooks = null, prep = null, rings = null, road = null, furniture = null, obstacles = null, signs = null, landmarks = null, ships = null, trails = null, vfx = null, debris = null;
   let jetSkins = null, jetData = null, jetHidden = null;   // Stage 4: the jet race's skins, plan and hidden scenery
   let shipsMarked = 0;                                     // racers' models already flagged for the sun's shadows (markShips)
   let tips = null;                                    // Stage 4: wingtip vapour, in a jet race instead of the car trails
@@ -118,7 +119,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     const active = new Set(obstacleDefs.map((d) => d.id));
     for (const [id, o] of obstacleOverrides) o.visible = active.has(id);
   }
-  /** A theme's own obstacle is hidden while the breaking switch has it down, as the kit's are. */
+  /** A theme's own obstacle is one object: hidden while any of it is down. */
   function hideBrokenOverrides(brokenUntil, tau) {
     for (let i = 0; i < obstacleDefs.length; i++) {
       const id = obstacleDefs[i].id, o = obstacleOverrides.get(id);
@@ -169,6 +170,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     if (signs) { signs.dispose(); signs = null; }
     if (landmarks) { landmarks.dispose(); landmarks = null; }
     if (vfx) { vfx.dispose(); vfx = null; }
+    if (debris) { debris.dispose(); debris = null; }
     if (trails) { trails.dispose(); trails = null; }
     if (tips) { tips.dispose(); tips = null; }
     visor.setLayout(CAR_VISOR);
@@ -206,6 +208,8 @@ export function createWorldScene({ pipeline, themes, camera }) {
     vfx = createCombatVfx({ track, prep, def, camera, lights: points, ships, quality: profile });
     vfx.setReducedMotion(reducedMotion);
     scene.add(vfx.group);
+    debris = createDebris({ track });
+    scene.add(debris.group);
     jetSkins = createJetElementSkins({ track, def, quality: profile.id });
     scene.add(jetSkins.group);
     visor.setLook(def); ladder.setLook(def);
@@ -278,8 +282,8 @@ export function createWorldScene({ pipeline, themes, camera }) {
       clock = (clock + dt) % CLOCK_WRAP;
       const tau = race ? race.time : studioTime;
       if (road) road.update(clock, tau);
-      if (obstacles) obstacles.update(tau, race ? race.brokenUntil : null);
-      if (race && race.config.breakables && obstacleOverrides.size) hideBrokenOverrides(race.brokenUntil, tau);
+      if (obstacles) obstacles.update(tau, race ? race.brokenUntil : null, race ? race.panelsDown : null);
+      if (race && obstacleOverrides.size) hideBrokenOverrides(race.brokenUntil, tau);
       if (signs) signs.update(clock);
       if (landmarks) landmarks.update(clock);
       if (ships) ships.update(race, view, dt);
@@ -288,6 +292,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
       if (trails) trails.update(race, view, dt);
       if (tips) tips.update(race, view, dt);
       if (vfx) vfx.update(race, view, dt);
+      if (debris) debris.update(race, dt);
       if (jetSkins) jetSkins.update(race, view, dt);
       const player = race && race.racers ? race.racers[0] : null;
       if (player && firstPerson && track) pickTarget(race.racers, player, track.length, target, !!race.jetRace);
@@ -306,7 +311,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     },
     setFirstPerson(on) { firstPerson = !!on; if (ships) ships.setFirstPerson(firstPerson); visor.setVisible(firstPerson); ladder.setVisible(firstPerson && !!jetData); },
     setReducedMotion(on) { reducedMotion = !!on; if (vfx) vfx.setReducedMotion(reducedMotion); visor.setReducedMotion(reducedMotion); },
-    onEvent(e) { if (vfx) vfx.onEvent(e); if (jetSkins) jetSkins.onEvent(e); if (jetData) ladder.onEvent(e); },
+    onEvent(e) { if (vfx) vfx.onEvent(e); if (debris) debris.onEvent(e); if (jetSkins) jetSkins.onEvent(e); if (jetData) ladder.onEvent(e); },
     info() {
       const r = pipeline.renderer.info;
       return { geometries: r.memory.geometries, textures: r.memory.textures, programs: r.programs ? r.programs.length : 0, obstaclePartCount: obstacles ? obstacles.parts : 0, landmarkPartCount: landmarks ? landmarks.stats.parts : 0 };
@@ -321,6 +326,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     get landmarks() { return landmarks; },
     get ships() { return ships; },
     get vfx() { return vfx; },
+    get debris() { return debris; },
     get visor() { return visor; },
     get ladder() { return ladder; },
     get tips() { return tips; },

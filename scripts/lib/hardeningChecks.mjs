@@ -144,8 +144,8 @@ export function seamsCheck({ tracks, limits: R, metric }) {
 /** Random stick for `laps` laps. Returns what no step may do, counted. */
 export function fuzzRun(track, seed, { jet = false, laps = 2, mode = 'speed', sgf = 0.5 } = {}) {
   const rng = mulberry32((seed * 7919 + track.recipe.seed) >>> 0);
-  const out = { steps: 0, nonFinite: 0, back: 0, jumpX: 0, jumpY: 0, worst: 0, fast: 0, bounds: 0, finished: false, wrecks: 0 };
-  let hold = 0, px = 0, py = 0, pt = 0, prevResp = 0;
+  const out = { steps: 0, nonFinite: 0, back: 0, jumpX: 0, jumpY: 0, worst: 0, fast: 0, bounds: 0, finished: false, wrecks: 0, knockBack: 0, still: 0 };
+  let hold = 0, px = 0, py = 0, pt = 0, prevResp = 0, still = 0;
   const spec = jet ? createJetSpec() : createVehicleSpec({ surfaceGripFactor: sgf });
   const { race } = drive(track, (i) => {
     if (--hold > 0) return;
@@ -153,7 +153,7 @@ export function fuzzRun(track, seed, { jet = false, laps = 2, mode = 'speed', sg
     i.steer = rng() < 0.3 ? 0 : rng() * 2 - 1; i.throttle = rng() < 0.85 ? 1 : 0; i.brake = rng() < 0.08 ? 1 : 0;
     i.airBrake = rng() < 0.15; i.overdrive = rng() < 0.3; i.pitch = rng() * 2 - 1; i.fire = rng() < 0.2; i.absorb = rng() < 0.1;
     i.roll = jet && rng() < 0.15 ? (rng() < 0.5 ? -1 : 1) : 0;
-  }, { jet, spec, laps, mode, maxTime: 300, onStep: (me, r, ev) => {
+  }, { jet, spec, laps, mode, maxTime: 420, onStep: (me, r, ev) => {
     out.steps++;
     for (const k of ['t', 'x', 'y', 'vx', 'vy', 'speed', 'roll', 'pitch', 'capacitor']) if (!Number.isFinite(me[k])) out.nonFinite++;
     for (const e of ev) if (e.type === 'wreck') out.wrecks++;
@@ -161,10 +161,12 @@ export function fuzzRun(track, seed, { jet = false, laps = 2, mode = 'speed', sg
     if (!resp && r.time > 0.5) {
       const dx = Math.abs(me.x - px), dy = jet ? Math.abs(me.y - py) : 0; let d = me.t - pt; if (d < -0.5) d += 1;
       if (dx > 1) out.jumpX++; if (dy > 1) out.jumpY++; out.worst = Math.max(out.worst, dx, dy);
-      if (d < -1e-9) out.back++;
+      // a car is only ever moved back by the knock of an obstacle it just drove into
+      if (d < -1e-9) { if (!jet && r.time - r.contact[0].time < 4) out.knockBack = Math.max(out.knockBack, -d * track.length); else out.back++; }
       if (me.speed > 220) out.fast++;
       if (jet && !(me.y >= -5.5 && me.y <= 55.5)) out.bounds++;
     }
+    if (r.time > 3) { still = me.speed < 5 ? still + DT : 0; out.still = Math.max(out.still, still); }
     px = me.x; py = me.y; pt = me.t;
   } });
   out.finished = !!race.results;
@@ -229,7 +231,7 @@ export function bridgeFall(track, within = Infinity) {
 export function feelCheck({ tracks, limits: R, metric, flags = {} }) {
   const metrics = [], lines = [];
   const every = flags.full ? Math.max(1, R.every >> 1) : R.every;
-  const sum = (a, b) => { for (const k of Object.keys(b)) if (typeof b[k] === 'number') a[k] = k === 'worst' ? Math.max(a[k] || 0, b[k]) : (a[k] || 0) + b[k]; return a; };
+  const sum = (a, b) => { for (const k of Object.keys(b)) if (typeof b[k] === 'number') a[k] = ['worst', 'still', 'knockBack'].includes(k) ? Math.max(a[k] || 0, b[k]) : (a[k] || 0) + b[k]; return a; };
   const car = {}, jet = {}; let carRuns = 0, jetRuns = 0, carDone = 0, jetDone = 0;
   tracks.forEach(({ track }, k) => {
     if (k % every !== 0) return;
@@ -247,6 +249,8 @@ export function feelCheck({ tracks, limits: R, metric, flags = {} }) {
   metrics.push(
     metric(`car, random stick: steps that break a rule (${car.steps} steps, ${carRuns} races)`, bad(car), bad(car) === 0, 0, 'hard', '0'),
     metric('  largest sideways move of one step (m)', car.worst.toFixed(2), car.worst <= 1, 1, 'hard', '0.28'),
+    metric('  largest move back of one step, off an obstacle (m)', car.knockBack.toFixed(2), car.knockBack <= R.knockBack, R.knockBack, 'hard', '0.13'),
+    metric('  longest standstill (s)', car.still.toFixed(1), car.still <= R.still, R.still, 'hard', '2.6'),
     metric('  races finished', `${carDone} of ${carRuns}`, carDone === carRuns, 'all', 'hard'),
     metric(`jet, random stick: steps that break a rule (${jet.steps} steps, ${jetRuns} races)`, bad(jet), bad(jet) === 0, 0, 'hard', '0'),
     metric('  largest move of one step, sideways or up (m)', jet.worst.toFixed(2), jet.worst <= 1, 1, 'hard', '0.6'),

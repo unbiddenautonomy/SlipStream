@@ -9,7 +9,7 @@
 import { RACE_EVENTS, WEAPONS } from '../contracts.js';
 import { mulberry32, hash32, weightedIndex, clamp } from './prng.js';
 import { frameIdx, sample } from './carPhysics.js';
-import { nextRowAfter, rowAfter, blockedIntervals } from './obstacles.js';
+import { nextRowAfter, rowAfter, standingIntervals } from './obstacles.js';
 import { resetFlow, enterLimp, onRoad } from './flowEnergy.js';
 import { jetRowHit, jetHazardHit } from './jetElements.js';
 import { deckHeight } from './jetPhysics.js';
@@ -203,11 +203,10 @@ const NEAR = { d: 0, kind: '' };
 
 const iv = [0, 0, 0, 0];
 /** The obstacle of a row that blocks a line of half-width `half` at x and time, or null (the car's row test, 05 §5.6). */
-export function rowBlocker(row, x, time, half, brokenUntil = null) {
+export function rowBlocker(row, x, time, half, brokenUntil = null, panelsDown = null) {
   for (let d = 0; d < row.byLane.length; d++) {
     const def = row.byLane[d];
-    if (brokenUntil && brokenUntil[def.id] > time) continue;        // broken: it blocks nothing until it is back
-    const m = blockedIntervals(def, row.W, time, iv);
+    const m = standingIntervals(def, row.W, time, brokenUntil, panelsDown, iv);      // barricades that are down block nothing
     for (let k = 0; k < m; k++) if (x + half > iv[2 * k] && x - half < iv[2 * k + 1]) return def;
   }
   return null;
@@ -279,7 +278,7 @@ export function step(race, inputs, dt) {
     if (p.kind !== 'SHOCK_MINE' && p.nextRowK >= 0 && p.s >= p.nextRowS) {
       const row = tk.rows[p.nextRowK];
       const nx = rowAfter(tk, p.nextRowK, p.nextRowS); p.nextRowK = nx.k; p.nextRowS = nx.s;
-      const block = jetRace ? jetRowHit(row, time, p.x, p.y, CB.BLOCK_HALF, J.PROJ_HALF, NEAR) : rowBlocker(row, p.x, time, CB.BLOCK_HALF, race.brokenUntil);
+      const block = jetRace ? jetRowHit(row, time, p.x, p.y, CB.BLOCK_HALF, J.PROJ_HALF, NEAR) : rowBlocker(row, p.x, time, CB.BLOCK_HALF, race.brokenUntil, race.panelsDown);
       if (block) { env.emit(EV.PROJECTILE_BLOCK, p.ownerId, block.id, p.kind, -1); p.active = false; continue; }
     }
     // racers
