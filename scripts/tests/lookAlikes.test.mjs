@@ -73,7 +73,7 @@ test('real grids: no look-alikes are left, single race or daily, and the specs a
   const base = completeVehicleSpec(createVehicleSpec()), builds = allBuilds();
   let met = 0, repainted = 0;
   for (let n = 0; n < 640; n++) {
-    const player = sanitizeLoadout({ ...DEFAULT_LOADOUT, parts: builds[n % 16], liveryId: LIVERY_IDS[(n * 7) % LIVERY_IDS.length] }), daily = n % 4 === 0;
+    const player = sanitizeLoadout({ ...DEFAULT_LOADOUT, parts: builds[n % builds.length], liveryId: LIVERY_IDS[(n * 7) % LIVERY_IDS.length] }), daily = n % 4 === 0;
     const grid = [player, ...rivalLoadouts({ seed: 1000 + n, raceSeed: n, count: 7, player: rivalBasis(player, daily) })], out = settleGrid(grid, n);
     if (twinsOf(grid, 0).length) met++;
     repainted += out.filter((l, k) => l !== grid[k]).length;
@@ -84,12 +84,12 @@ test('real grids: no look-alikes are left, single race or daily, and the specs a
     assert.ok(picks.length >= 7 && picks.every((id) => STARTER.livery.includes(id)), `${picks.length} choices`);
     for (const id of picks) assert.deepEqual(twinsOf([repaint(player, id), ...grid.slice(1)], 0), []);
   }
-  assert.ok(met > 30 && repainted > met, `the rule has work to do: ${met} players, ${repainted} rivals`);
+  assert.ok(met > 5 && repainted > met, `the rule has work to do, less of it with four body shapes than with two: ${met} players, ${repainted} rivals`);
 });
 
 test('a metallic pick is not asked about again: no rival is ever dealt one', () => {
   for (const id of METALLIC_IDS) for (let n = 0; n < 60; n++) {
-    const player = repaint(sanitizeLoadout({ ...DEFAULT_LOADOUT, parts: allBuilds()[n % 16] }), id);
+    const player = repaint(sanitizeLoadout({ ...DEFAULT_LOADOUT, parts: allBuilds()[(n * 7) % allBuilds().length] }), id);
     for (const daily of [false, true]) assert.deepEqual(twinsOf([player, ...rivalLoadouts({ seed: n, raceSeed: 3, count: 7, player: rivalBasis(player, daily) })], 0), []);
   }
 });

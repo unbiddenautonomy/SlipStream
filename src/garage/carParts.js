@@ -6,10 +6,16 @@
 // only together with `npm run validate -- --balance` (section 8.3).
 //
 // The catalog is the modelled cars and their own parts (carFiles.js): the white hypercar, which is the default build,
-// and the green prototype. The white car's four keep the ids and the numbers they had as code-drawn parts. The green
-// car's four carry the numbers of the retired Dart Mk1, Mag Claws, Overdrive Turbine and Tri-Wing Downforce, which were
-// balanced against them. The other code-drawn parts of the first catalog (Titan Rig, Drift Slicks, Slipstream Siphon,
-// Low-Drag Fin) are retired with those: a stored build that names one loads with the default part of the slot.
+// the green prototype, the silver streamliner and the blue roadster. The white car's four keep the ids and the numbers
+// they had as code-drawn parts. The green car's four carry the numbers of the retired Dart Mk1, Mag Claws, Overdrive
+// Turbine and Tri-Wing Downforce, which were balanced against them on the first tracks. The other eight were set by
+// measurement on the winding circuits of grammar version 2 (`--balance`), each inside the range the white and green
+// parts span there: the silver car's chassis, reactor and tail started from Titan Rig, Slipstream Siphon and Low-Drag
+// Fin (as one car that takes nothing else those were slow, so the chassis launches harder, the reactor adds top speed
+// and the tail makes downforce instead of shedding it), the blue car's wheels from Drift Slicks (less grip: on slow
+// corners their tyre-led grip and quick drift boost were worth 1.5% of a lap).
+// The silver reactor and tail keep the top speed of the fastest build (x 1.01 x 1.025) under DESIGN_SPEED_FLOOR.
+// A stored build that names a retired id loads with the default part of the slot.
 import { VEHICLE_SPEC_RANGES, VEHICLE_SPEC_OPTIONAL_RANGES, CAR_PART_SLOTS, CAR_KIT_SLOTS, CAR_KIT_REMOVABLE, KIT_STOCK, KIT_NONE } from '../contracts.js';
 
 /** The four slots whose parts change the spec. Body kit and look slots (contract set 8) never reach resolveSpec. */
@@ -19,21 +25,29 @@ export const PARTS = Object.freeze({
   // ---- chassis
   interceptor_v8: { slot: 'chassis', name: 'Vesper GT', mul: {} },
   basilisk_xp: { slot: 'chassis', name: 'Basilisk XP', mul: { mass: 0.82, lateralGrip: 1.03, capacitorMax: 0.80, limpDuration: 1.10 } },
+  argent_lt: { slot: 'chassis', name: 'Argent LT', ownOnly: ['reactor', 'wing'], mul: { mass: 1.25, capacitorMax: 1.35, wallScrapeDrain: 0.60, accel: 0.97 } },
+  riptide_rs: { slot: 'chassis', name: 'Riptide RS', mul: { mass: 0.90, accel: 1.03, airBrakeTurnRate: 1.10, capacitorMax: 0.90 } },
   // ---- mag-wheels
-  hybrid_tread: { slot: 'wheels', name: 'Halo Spokes', set: { surfaceGripFactor: 0.50 }, mul: { lateralGrip: 1.01, driftChargeRate: 1.10, landingStability: 1.15 } },
-  vortex_blades: { slot: 'wheels', name: 'Vortex Blades', set: { surfaceGripFactor: 0.30 }, mul: { lateralGrip: 1.16, bankedGrip: 1.28, driftChargeRate: 0.85 } },
+  hybrid_tread: { slot: 'wheels', of: 'interceptor_v8', name: 'Halo Spokes', set: { surfaceGripFactor: 0.50 }, mul: { lateralGrip: 1.01, driftChargeRate: 1.10, landingStability: 1.15 } },
+  vortex_blades: { slot: 'wheels', of: 'basilisk_xp', name: 'Vortex Blades', set: { surfaceGripFactor: 0.30 }, mul: { lateralGrip: 1.16, bankedGrip: 1.28, driftChargeRate: 0.85 } },
+  aero_discs: { slot: 'wheels', of: 'argent_lt', name: 'Aero Discs', set: { surfaceGripFactor: 0.50 }, mul: { highSpeedGrip: 1.08, aerodynamicDrag: 0.90, driftChargeRate: 0.95 } },
+  drift_forged: { slot: 'wheels', of: 'riptide_rs', name: 'Drift Forged', set: { surfaceGripFactor: 0.70 }, mul: { lateralGrip: 0.895, driftChargeRate: 1.35, maxSlipAngle: 1.20, highSpeedGrip: 0.90 } },
   // ---- reactor core
-  capacitor_bank: { slot: 'reactor', name: 'Gemini Core', mul: { passiveRecharge: 1.35, limpDuration: 0.65, topSpeed: 1.005 } },
-  hex_drive: { slot: 'reactor', name: 'Hex Drive', mul: { topSpeed: 1.015, overdriveSpeedBonus: 1.18, overdriveDrain: 1.15 } },
+  capacitor_bank: { slot: 'reactor', of: 'interceptor_v8', name: 'Gemini Core', mul: { passiveRecharge: 1.35, limpDuration: 0.65, topSpeed: 1.005 } },
+  hex_drive: { slot: 'reactor', of: 'basilisk_xp', name: 'Hex Drive', mul: { topSpeed: 1.015, overdriveSpeedBonus: 1.18, overdriveDrain: 1.15 } },
+  triport_siphon: { slot: 'reactor', of: 'argent_lt', ownOnly: true, name: 'Tri-Port Siphon', mul: { siphonGain: 2.2, padRecharge: 1.20, driftScrub: 0.80, topSpeed: 1.01 } },
+  quad_pulse: { slot: 'reactor', of: 'riptide_rs', name: 'Quad Pulse', mul: { overdriveDrain: 0.85, overdriveSpeedBonus: 0.97, padRecharge: 1.10, topSpeed: 1.005 } },
   // ---- aero wings
-  active_canards: { slot: 'wing', name: 'Active Wing', mul: { airBrakeTurnRate: 1.35, airPitchAuthority: 1.40, flowComboGain: 1.15 } },
-  swan_neck_wing: { slot: 'wing', name: 'Swan-Neck Wing', mul: { magDownforce: 1.14, landingBoost: 1.40, topSpeed: 0.97 } },
+  active_canards: { slot: 'wing', of: 'interceptor_v8', name: 'Active Wing', mul: { airBrakeTurnRate: 1.35, airPitchAuthority: 1.40, flowComboGain: 1.15 } },
+  swan_neck_wing: { slot: 'wing', of: 'basilisk_xp', name: 'Swan-Neck Wing', mul: { magDownforce: 1.14, landingBoost: 1.40, topSpeed: 0.97 } },
+  longtail_fin: { slot: 'wing', of: 'argent_lt', ownOnly: true, name: 'Longtail Fin', mul: { topSpeed: 1.025, aerodynamicDrag: 0.85, airPitchAuthority: 0.85, magDownforce: 1.05, highSpeedGrip: 1.05 } },
+  clubsport_wing: { slot: 'wing', of: 'riptide_rs', name: 'Clubsport Wing', mul: { magDownforce: 1.06, highSpeedGrip: 1.03, topSpeed: 0.98 } },
 });
 export const PART_IDS = Object.freeze(Object.keys(PARTS));
 /** The code-drawn parts of the first catalog that are no longer offered. Stage 5 pays back what a save spent on one (progression.js). */
 export const RETIRED_PART_IDS = Object.freeze(['dart_mk1', 'titan_rig', 'drift_slicks', 'mag_claws', 'overdrive_turbine', 'slipstream_siphon', 'low_drag_fin', 'tri_wing_downforce']);
 /** Display-only: the share of the downforce the aero lab draws on the front axle, per aero kit. No effect on physics. */
-export const AERO_BALANCE = Object.freeze({ active_canards: 0.51, swan_neck_wing: 0.40 });
+export const AERO_BALANCE = Object.freeze({ active_canards: 0.51, swan_neck_wing: 0.40, longtail_fin: 0.47, clubsport_wing: 0.44 });
 /**
  * Body kit pieces (contract set 8) follow one body's skin, so they are listed per chassis: KITS[chassisId][slot] is the
  * list of piece ids that chassis offers for the slot, its own piece ('stock') first. A slot a chassis does not list
@@ -48,6 +62,8 @@ export const KITS = Object.freeze({
   // the modelled cars (carFiles.js). A generated stand-in has the diffuser alone and ignores the other slots.
   interceptor_v8: MODELLED_KIT,
   basilisk_xp: MODELLED_KIT,
+  argent_lt: MODELLED_KIT,
+  riptide_rs: Object.freeze({ splitter: BOTH, skirts: BOTH, diffuser: BOTH, vents: FIXED, cover: FIXED }),      // an open car: no roof, so no roof scoop
 });
 /** The kit list of a chassis read from a file that KITS does not know (tests, a car being tried out): what CAR_KIT_REMOVABLE allows. */
 export const kitOfPieces = (names) => Object.fromEntries(CAR_KIT_SLOTS.filter((s) => names.includes(s)).map((s) => [s, CAR_KIT_REMOVABLE.includes(s) ? BOTH : FIXED]));
@@ -65,6 +81,49 @@ export function sanitizeKit(raw, chassisId, table = KITS) {
 export const partsOf = (slot) => PART_IDS.filter((id) => PARTS[id].slot === slot);
 export const DEFAULT_PARTS = Object.freeze({ chassis: 'interceptor_v8', wheels: 'hybrid_tread', reactor: 'capacitor_bank', wing: 'active_canards' });
 
+/**
+ * What fits what (contracts CAR_OWN_ONLY). A wheel set, a reactor or a wing names the chassis it was made for (`of`).
+ * It goes on every chassis, unless
+ *   the chassis lists its slot in `ownOnly: [slot, ...]` (the car takes only its own part there), or
+ *   the part has `ownOnly: true` (the part goes only on its own car);
+ * on its own chassis a part always fits. The two flags repeat the `own_only` properties of the model files; a test
+ * compares them. A part without `of` belongs to no car and fits wherever a slot is open. Every chassis must have a part
+ * that fits in every slot (a test checks the table).
+ */
+export function fits(chassisId, partId, table = PARTS) {
+  const c = table[chassisId], p = table[partId];
+  if (!c || c.slot !== 'chassis' || !p) return false;
+  if (p.slot === 'chassis') return partId === chassisId;
+  return p.of === chassisId || (!(c.ownOnly || []).includes(p.slot) && p.ownOnly !== true);
+}
+/** The parts of a slot that go on a chassis, in table order: what the garage offers. For 'chassis': every chassis. */
+export const partsFor = (chassisId, slot, table = PARTS) => Object.keys(table).filter((id) => table[id].slot === slot && (slot === 'chassis' || fits(chassisId, id, table)));
+/** The part of a slot that was made for a chassis, or null. */
+export const ownPart = (chassisId, slot, table = PARTS) => Object.keys(table).find((id) => table[id].slot === slot && table[id].of === chassisId) || null;
+/**
+ * The chassis a part comes with, or null. A part is not sold on its own when it goes only on its own chassis, or when
+ * its chassis takes nothing else in the slot: without it that car could not be built, so whoever has the chassis has
+ * the part (progression.js prices the chassis for them).
+ */
+export function comesWith(partId, table = PARTS) {
+  const p = table[partId], c = p && p.slot !== 'chassis' && table[p.of];
+  return c && c.slot === 'chassis' && (p.ownOnly === true || (c.ownOnly || []).includes(p.slot)) ? p.of : null;
+}
+/** The parts that come with a chassis, in table order. */
+export const partsWith = (chassisId, table = PARTS) => Object.keys(table).filter((id) => comesWith(id, table) === chassisId);
+/** The part a chassis falls back to in a slot: the default part where it fits, else the chassis' own, else the first that fits. */
+export function fallbackPart(chassisId, slot, table = PARTS) {
+  if (slot === 'chassis') return DEFAULT_PARTS.chassis;
+  return fits(chassisId, DEFAULT_PARTS[slot], table) ? DEFAULT_PARTS[slot] : ownPart(chassisId, slot, table) || partsFor(chassisId, slot, table)[0] || DEFAULT_PARTS[slot];
+}
+/** A parts map whose every part fits its chassis: one that does not gives way to fallbackPart. An unknown chassis changes nothing. */
+export function fitParts(parts, table = PARTS) {
+  const out = { ...parts }, c = table[parts.chassis];
+  if (!c || c.slot !== 'chassis') return out;
+  for (const slot of SLOTS) if (slot !== 'chassis' && table[out[slot]] && !fits(out.chassis, out[slot], table)) out[slot] = fallbackPart(out.chassis, slot, table);
+  return out;
+}
+
 const RANGES = Object.freeze({ ...VEHICLE_SPEC_RANGES, ...VEHICLE_SPEC_OPTIONAL_RANGES });
 
 /**
@@ -79,10 +138,10 @@ export function resolveSpec(parts, base, table = PARTS) {
   for (const k of Object.keys(RANGES)) if (typeof out[k] === 'number') out[k] = Math.min(RANGES[k][1], Math.max(RANGES[k][0], out[k]));
   return out;
 }
-/** Every build (one part per slot; 2 x 2 x 2 x 2 = 16 today) in a fixed order. */
+/** Every build whose parts fit its chassis, in a fixed order: one part per slot (3 cars x 4 wheel sets x 3 reactors x 3 wings, and the silver car's 4 wheel sets: 112 today). */
 export function allBuilds(table = PARTS) {
   const ids = (slot) => Object.keys(table).filter((id) => table[id].slot === slot); const out = [];
-  for (const chassis of ids('chassis')) for (const wheels of ids('wheels')) for (const reactor of ids('reactor')) for (const wing of ids('wing')) out.push({ chassis, wheels, reactor, wing });
+  for (const chassis of ids('chassis')) for (const wheels of ids('wheels')) for (const reactor of ids('reactor')) for (const wing of ids('wing')) if ([wheels, reactor, wing].every((id) => fits(chassis, id, table))) out.push({ chassis, wheels, reactor, wing });
   return out;
 }
 /**

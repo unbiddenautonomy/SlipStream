@@ -84,11 +84,19 @@ test('raceAward: Flow, clean, ring and Combat bonuses, their caps and the cap on
 });
 
 // ------------------------------------------------------------------------------------------------ unlocks and state
-test('unlocks: 19 priced things, the starter build and the Novice jet tier free, Sandbox opens all', () => {
-  assert.equal(UNLOCKS.length, 19);
-  assert.equal(UNLOCKS.reduce((a, u) => a + u.price, 0), 75500);
-  assert.deepEqual(['part', 'livery', 'glow', 'jetTier'].map((k) => UNLOCKS.filter((u) => u.kind === k).length), [4, 7, 5, 3]);      // the green prototype and its wheels, reactor and wing; the white car is the starter build
+test('unlocks: 25 priced things, the starter build and the Novice jet tier free, Sandbox opens all', () => {
+  assert.equal(UNLOCKS.length, 25);
+  assert.equal(UNLOCKS.reduce((a, u) => a + u.price, 0), 95500);
+  assert.deepEqual(['part', 'livery', 'glow', 'jetTier'].map((k) => UNLOCKS.filter((u) => u.kind === k).length), [10, 7, 5, 3]);      // the green, silver and blue cars and their parts, less the silver car's reactor and tail; the white car is the starter build
   let s = createProgressionState();
+  // a part that comes with its car is not sold apart: the car costs one part price more for each, and owning it unlocks them
+  assert.deepEqual(['basilisk_xp', 'riptide_rs', 'aero_discs', 'argent_lt', 'triport_siphon', 'longtail_fin'].map((id) => priceOf('part', id)), [2500, 2500, 2500, 7500, 0, 0]);
+  assert.deepEqual(['argent_lt', 'triport_siphon', 'longtail_fin', 'aero_discs'].map((id) => isUnlocked(s, 'part', id)), [false, false, false, false]);
+  assert.equal(buyUnlock(addCredits(s, 9000), 'part', 'triport_siphon').reason, 'unknown');
+  const silver = buyUnlock(addCredits(s, 9000), 'part', 'argent_lt');
+  assert.ok(silver.ok); assert.equal(silver.state.credits, 1500); assert.deepEqual(silver.state.owned.part, ['argent_lt']);
+  assert.deepEqual(['argent_lt', 'triport_siphon', 'longtail_fin', 'aero_discs'].map((id) => isUnlocked(silver.state, 'part', id)), [true, true, true, false]);
+  assert.deepEqual(migrateProgression({ ...silver.state, owned: { ...silver.state.owned, part: ['argent_lt', 'longtail_fin'] } }).owned.part, ['argent_lt'], 'a save cannot own what is not sold');
   for (const kind of ['part', 'livery', 'glow']) for (const id of STARTER[kind]) { assert.equal(priceOf(kind, id), 0); assert.equal(isUnlocked(s, kind, id), true); }
   assert.equal(isUnlocked(s, 'part', 'basilisk_xp'), false);
   assert.equal(isUnlocked(s, 'theme', 'solar_ruins'), true);

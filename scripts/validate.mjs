@@ -134,13 +134,13 @@ export const LIMITS = Object.freeze({
   },
   garage: {                     // Stage 3: the part table, the rivals' builds, one solver lap per build on four tracks
     topSpeed: 104.0375,         // soft: the design speed (carParts.fastestTopSpeed: never under the fastest build of the first catalog); main.js passes it as designTopSpeed
-    builds: 16, rivalRaces: 320,   // hard: two parts in each of four slots; grids drawn, the player's build walking through every build 20 times
+    builds: 112, rivalRaces: 1120,   // hard: every build that fits (carParts.allBuilds); grids drawn, the player's build walking through every build 10 times
     lapTracks: [3, 41, 79, 116], pace: 0.9,   // one catalog track per theme and tier
     falls: 0, wallSeconds: 1.0, spreadMax: 4.0,   // soft
-    ref: { wall: '0', spread: '1.82' },
+    ref: { wall: '0', spread: '3.78' },      // 3.76 with the white and green cars alone; 1.82 on the tracks of grammar version 1
   },
   cars: {                       // Stage 3: every part and every build as geometry, both detail levels, and their streamlines
-    builds: 16, clipMax: 0.001, groundMin: 0.005, flowRatioMin: 1.01,   // hard (reference 0.0000 / 0.0004 m, 0.008 m, 1.0150)
+    builds: 112, clipMax: 0.001, groundMin: 0.005, flowRatioMin: 1.01,   // hard (reference 0.0000 / 0.0004 m, 0.008 m, 1.0150)
     trisHigh: 42000, trisLow: 18000, meshes: 24,                         // soft (reference 39,108, 16,674; 23)
     kitTrisHigh: 230000, kitTrisLow: 95000,                              // soft (reference 212,020, 87,316)
   },
@@ -153,7 +153,7 @@ export const LIMITS = Object.freeze({
     lapCircuits: [69, 81], lapCourses: [58, 76], vMax: 185, deflectPct: [5, 30],                  // soft
   },
   meta: {                       // Stage 5: medal times, Daily Challenges, share codes, cups and the pace of the economy
-    tracks: 150, cups: 16, unlocks: 19, unlockTotal: 75500,              // hard
+    tracks: 150, cups: 16, unlocks: 25, unlockTotal: 95500,              // hard
     sampleEvery: 4,                                                      // reference laps on every 4th circuit and every 2nd jet course (all with --full)
     aceBand: [0.91, 1.07], aceMean: [0.98, 1.02],                        // soft: Ace time / solo reference lap (0.918 to 1.055 on all 270 pairs)
     year: 2028, dayEvery: 3, jetShare: [0.2, 0.46],                      // every 3rd day of a leap year (all 366 with --full)
@@ -165,8 +165,11 @@ export const LIMITS = Object.freeze({
     trackEvery: 3, trialLaps: 3,              // 40 tracks, laps 2 and 3 timed
     falls: 0, wallSeconds: 6, spreadMax: 3.0, fastestMin: -3.0, slowestMax: 0.75, slotGapMax: 1.0,   // soft
     packSeeds: 9, packSeed: 5, packLaps: 2, packSkill: 0.8, packMode: 'speed', placeBand: [3.7, 5.3],   // soft
-    ref: { wall: '0.15', spread: '1.11', fastest: '-1.97', slowest: '-0.86', slotGap: '0.50', placeBest: '4.13', placeWorst: '4.86',
-      fastestBuild: 'basilisk_xp + hybrid_tread + hex_drive + active_canards', slowestBuild: 'interceptor_v8 + hybrid_tread + capacitor_bank + swan_neck_wing' },
+    // Measured on the circuits of grammar version 2. Spread, fastest and slot gap are over their limits there, and were
+    // with the white and green cars alone (3.53, -4.05, 2.23): the Swan-Neck Wing against the Active Wing, whose numbers
+    // were set on the faster tracks of version 1 (then 1.11, -1.97, 0.50). The limits stand until those two are retuned.
+    ref: { wall: '2.04', spread: '3.60', fastest: '-4.12', slowest: '-0.52', slotGap: '2.21', placeBest: '4.12', placeWorst: '4.89',
+      fastestBuild: 'basilisk_xp + aero_discs + hex_drive + swan_neck_wing', slowestBuild: 'interceptor_v8 + vortex_blades + quad_pulse + active_canards' },
   },
   // Physics fingerprints, one row per Node major. The solver uses Math.sin, cos and exp, which repeat exactly on one
   // engine and are not promised to across engines: a fingerprint is hard on a major that has a row and a report on any

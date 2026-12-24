@@ -24,7 +24,7 @@
 // garage keeps the focus inside it. While the focus is outside the root the caller handles the same actions through
 // the input module (main.js, prompt section 6.15).
 import { createVehicleSpec, CAR_KIT_SLOTS } from '../contracts.js';
-import { PARTS, SLOTS, partsOf, resolveSpec, kitOptions, sanitizeKit, KIT_LABEL, KIT_PIECES } from './carParts.js';
+import { PARTS, SLOTS, partsFor, fitParts, resolveSpec, kitOptions, sanitizeKit, KIT_LABEL, KIT_PIECES } from './carParts.js';
 import { statRanges, compareStats, traits, partEffects, PART_TEXT, SLOT_LABEL } from './garageStats.js';
 import { LIVERIES, GLOWS, LIVERY_IDS, GLOW_IDS, LOOKS, LOOK_SLOTS, LOOK_LABEL, looksOf, sanitizeLook } from './loadouts.js';
 import { creditsText } from '../ui/awardView.js';
@@ -41,16 +41,17 @@ const TAB_LABEL = { ...SLOT_LABEL, body: 'Body', livery: 'Paint', glow: 'Glow' }
 /** The slots each tab lists, one titled section each. A tab that is not here lists the slot of its own name. */
 const SECTIONS = Object.freeze({ wheels: ['wheels', 'rims'], body: CAR_KIT_SLOTS, livery: ['livery', 'finish', 'accent', 'decal', 'tint'], glow: ['glow', 'trail'] });
 const SECTION_LABEL = { wheels: 'Wheel set', livery: 'Colours', glow: 'Glow colour', ...LOOK_LABEL, ...KIT_LABEL };
+const OWN_NOUN = { wheels: 'wheels', reactor: 'reactor', wing: 'wing' };
 const isLook = (slot) => LOOK_SLOTS.includes(slot), isKit = (slot) => CAR_KIT_SLOTS.includes(slot);
 const KIND = { chassis: 'part', wheels: 'part', reactor: 'part', wing: 'part', livery: 'livery', glow: 'glow' };      // looks and body kit pieces are free
 const css = (n) => '#' + n.toString(16).padStart(6, '0');
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-const itemsOf = (loadout, slot) => (slot === 'livery' ? LIVERY_IDS : slot === 'glow' ? GLOW_IDS : isLook(slot) ? looksOf(slot) : isKit(slot) ? kitOptions(loadout.parts.chassis, slot) : partsOf(slot));
+const itemsOf = (loadout, slot) => (slot === 'livery' ? LIVERY_IDS : slot === 'glow' ? GLOW_IDS : isLook(slot) ? looksOf(slot) : isKit(slot) ? kitOptions(loadout.parts.chassis, slot) : partsFor(loadout.parts.chassis, slot));      // only what fits the fitted chassis
 const current = (loadout, slot) => (slot === 'livery' ? loadout.liveryId : slot === 'glow' ? loadout.glowId : isLook(slot) ? sanitizeLook(loadout.look)[slot]
   : isKit(slot) ? sanitizeKit(loadout.kit, loadout.parts.chassis)[slot] : loadout.parts[slot]);
-/** The loadout with one item changed: a part, a paint, a glow, a look or a body kit piece. */
+/** The loadout with one item changed: a part, a paint, a glow, a look or a body kit piece. Another chassis takes along the parts that fit it and swaps the rest for ones that do. */
 export const withItem = (loadout, slot, id) => (slot === 'livery' ? { ...loadout, liveryId: id } : slot === 'glow' ? { ...loadout, glowId: id }
-  : isLook(slot) ? { ...loadout, look: { ...loadout.look, [slot]: id } } : isKit(slot) ? { ...loadout, kit: { ...loadout.kit, [slot]: id } } : { ...loadout, parts: { ...loadout.parts, [slot]: id } });
+  : isLook(slot) ? { ...loadout, look: { ...loadout.look, [slot]: id } } : isKit(slot) ? { ...loadout, kit: { ...loadout.kit, [slot]: id } } : { ...loadout, parts: fitParts({ ...loadout.parts, [slot]: id }) });
 const nameOf = (slot, id) => (slot === 'livery' ? LIVERIES[id].name : slot === 'glow' ? GLOWS[id].name : isLook(slot) ? LOOKS[slot][id].name : isKit(slot) ? KIT_PIECES[id] || id : PARTS[id].name);
 /** The background of a card's colour dot: what the look does to this build, not to a neutral car. */
 function swatchOf(loadout, slot, id) {
@@ -162,7 +163,10 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
     if (!slots.length) list.append(el('p', 'g-text', 'This chassis has no separate body pieces.'));
     for (const slot of slots) {
       if (slots.length > 1 || isKit(slot)) list.append(el('h2', 'g-section', SECTION_LABEL[slot]));
-      for (const id of itemsOf(state.equipped, slot)) list.append(card(slot, id));
+      const ids = itemsOf(state.equipped, slot);
+      for (const id of ids) list.append(card(slot, id));
+      // a car that takes only its own part in a slot (carParts.fits) says so, or a list of one card looks like a fault
+      if (OWN_NOUN[slot] && ids.length === 1) list.append(el('p', 'g-text', `The ${PARTS[state.equipped.parts.chassis].name} takes only its own ${OWN_NOUN[slot]}.`));
     }
     list.scrollTop = top;
     if (focused) [...list.querySelectorAll('.g-card')].find((c) => c.dataset.slot === focused.slot && c.dataset.id === focused.id)?.focus({ preventScroll: true });

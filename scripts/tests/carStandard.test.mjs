@@ -6,7 +6,7 @@ import { Group, Object3D, Mesh, BoxGeometry, CylinderGeometry, MeshStandardMater
 import { CAR_MOUNTS, CAR_MOUNT_IDS, CAR_LOOK_SLOTS, CAR_KIT_SLOTS, CAR_MATERIALS, CAR_PART_NODES, CAR_FOOTPRINT, carMaterialRole } from '../../src/contracts.js';
 import { createCarKit, buildCarModel } from '../../src/garage/carAssembler.js';
 import { MATERIAL_SURFACE, SURF, createCarMaterial, setLivery } from '../../src/garage/carMaterial.js';
-import { DEFAULT_PARTS, KITS, GENERATED_KIT, KIT_LABEL, allBuilds, kitOptions, sanitizeKit } from '../../src/garage/carParts.js';
+import { PARTS, DEFAULT_PARTS, KITS, GENERATED_KIT, KIT_LABEL, allBuilds, kitOptions, sanitizeKit } from '../../src/garage/carParts.js';
 import { DEFAULT_LOADOUT, DEFAULT_LOOK, LIVERIES, GLOWS, LOOKS, LOOK_LABEL, liveryOf, glowOf, paintOf, trailOf, sanitizeLook, sanitizeLoadout, sameLoadout, rivalLoadouts } from '../../src/garage/loadouts.js';
 import { readChassis, adoptChassis, adoptChassisFar, adoptedChassis, dropChassis, readPart, adoptPart, adoptPartFar, adoptedPart, dropPart, partKind } from '../../src/garage/partStandard.js';
 import { CHASSIS_FILES, CHASSIS_FAR_FILES, PART_FILES, PART_FAR_FILES, carFiles } from '../../src/garage/carFiles.js';
@@ -187,6 +187,21 @@ test('part files: what breaks the standard is rejected or named', () => {
   assert.throws(() => readPart('chassis', whiteCar()), /no part files/);
 });
 
+test('own_only: a mount marker keeps a slot to the car\'s own part, a part node keeps the part to its own car, and a wrong value is rejected', () => {
+  const only = (car, names, v = 1) => { for (const n of names) car.getObjectByName(n).userData.own_only = v; return car; };
+  assert.deepEqual(readChassis(whiteCar()).chassis.ownOnly, [], 'without the property every part goes on the car');
+  assert.deepEqual(readChassis(only(whiteCar(), ['mount_wing', 'mount_reactor'])).chassis.ownOnly, ['reactor', 'wing']);
+  assert.deepEqual(readChassis(only(whiteCar(), ['mount_wheel_fl', 'mount_wheel_fr', 'mount_wheel_rl', 'mount_wheel_rr'], true)).chassis.ownOnly, ['wheels']);
+  assert.deepEqual(readChassis(only(whiteCar(), ['mount_wing'], 0)).chassis.ownOnly, [], '0 is the same as leaving it out');
+  assert.match(readChassis(only(whiteCar(), ['mount_wheel_fl', 'mount_wheel_fr'])).issues.errors.join(), /all four or on none/);
+  assert.match(readChassis(only(whiteCar(), ['mount_wing'], 'yes')).issues.errors.join(), /mount_wing: own_only must be 1 or true/);
+  for (const slot of Object.keys(FILES)) {
+    assert.equal(readPart(slot, FILES[slot]()).part.ownOnly, false, slot);
+    assert.equal(readPart(slot, only(FILES[slot](), [CAR_PART_NODES[slot]])).part.ownOnly, true, slot);
+    const bad = readPart(slot, only(FILES[slot](), [CAR_PART_NODES[slot]], 'wing')); assert.equal(bad.part, null); assert.match(bad.issues.errors.join(), /own_only must be 1 or true/);
+  }
+});
+
 test('part files: fitted on a saved chassis and on every generated one, scaled to the seats, mirrored, and the generated part stays behind GEN', () => {
   const ids = { wheels: 'mag_claws', reactor: 'overdrive_turbine', wing: 'tri_wing_downforce' }, livery = paintOf(DEFAULT_LOADOUT);
   assert.ok(adoptChassis('test_white', whiteCar()).chassis); for (const slot of Object.keys(ids)) assert.ok(adoptPart(slot, ids[slot], FILES[slot]()).part, slot);
@@ -234,13 +249,18 @@ test('every shipped chassis file passes the standard, and KITS lists exactly its
   assert.ok(Object.keys(CHASSIS_FAR_FILES).every((id) => CHASSIS_FILES[id]), 'a reduced copy belongs to a chassis file');
   for (const slot of Object.keys(PART_FILES)) {
     assert.ok(Object.keys(PART_FAR_FILES[slot]).every((id) => PART_FILES[slot][id]), 'a reduced copy belongs to a part file');
-    for (const [id, file] of Object.entries(PART_FILES[slot])) { assert.ok(allBuilds().some((b) => b[slot] === id), `${slot} ${id} is a part of the game`); const r = readPart(slot, await shipped(file)); assert.deepEqual(r.issues.errors, [], file); }
+    for (const [id, file] of Object.entries(PART_FILES[slot])) {
+      assert.ok(allBuilds().some((b) => b[slot] === id), `${slot} ${id} is a part of the game`); const r = readPart(slot, await shipped(file)); assert.deepEqual(r.issues.errors, [], file);
+      assert.equal(r.part.ownOnly, PARTS[id].ownOnly === true, `${id}: PARTS.ownOnly and the file's own_only`); assert.ok(CHASSIS_FILES[PARTS[id].of], `${id}: made for a chassis that has a file`);
+    }
   }
   for (const [id, file] of Object.entries(CHASSIS_FILES)) {
     const { chassis: c, issues } = readChassis(await shipped(file));
     assert.deepEqual(issues.errors, [], file);
     assert.deepEqual(Object.keys(c.pieces).filter((k) => k !== 'body').sort(), Object.keys(KITS[id]).sort(), `${id}: KITS and the file's kit_ nodes`);
-    assert.deepEqual(Object.keys(c.mounts).sort(), [...CAR_MOUNT_IDS].sort(), `${id}: every marker`);
+    const have = Object.keys(c.mounts);      // the spare roof, nose and side pads may be missing (the roadster has no roof)
+    assert.ok(have.every((m) => CAR_MOUNT_IDS.includes(m)) && CAR_MOUNT_IDS.every((m) => have.includes(m) || (!CAR_MOUNTS[m].required && !m.startsWith('trail_'))), `${id}: every marker a car needs, ${have}`);
+    assert.deepEqual(c.ownOnly, PARTS[id].ownOnly || [], `${id}: PARTS.ownOnly and the own_only of the file's mount markers`);
     let tris = 0; for (const g of [...Object.values(c.pieces), ...c.panes.map((p) => p.geo)]) tris += g.index.count / 3;
     assert.ok(tris < 300000, `${id}: ${tris} triangles`);
     for (const m of ['wheel_fr', 'wheel_rr']) { assert.ok(c.seats[m].radius <= 0.40 && c.seats[m].width <= CAR_MOUNTS[m].seat.width, `${id}: ${m} is a wheel the game can fill`); assert.ok(c.mounts[m][0] + c.seats[m].width / 2 < 1.0); assert.ok(c.mounts[m][1] - c.seats[m].radius > CAR_FOOTPRINT.road - 0.05, `${id}: the wheel in ${m} reaches the road without lifting the body off it`); }
