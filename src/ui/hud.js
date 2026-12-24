@@ -11,17 +11,16 @@
 // Stage 4 (prompt 8.7), shown only in a jet race: the altitude bar (CHASE view; the ladder has it in first person), the
 // boundary warning (after 0.15 s outside the corridor, on the side crossed), the roll indicator in place of the drift
 // readout (ready, cooling, unavailable; VORTEX during the burst), the ring counter of the lap, the jet's keys in the pause
-// menu, and the toasts ring, deflect and wreck:corridor.
+// menu, and the toast wreck:corridor.
 // Stage 5 (prompt 8.3, 8.4): setMedals(times) shows, in a standard race, the next medal time above this race's best lap
 // under the lap timer, and a short line at the end of a lap that earns a better medal; the results screen shows the award
 // of metaGame.lastSummary() (awardView.js). setConcealed(on) hides the race HUD for Photo Mode without resetting it.
-// Hardening pass (prompt 9.2): a wreck toast names its cause (WRECK_CAUSES, car or jet), the lap toast shows the
-// difference to the best lap known before it (lapDeltaText), and setHold(text) shows the resume hold's 3, 2, 1.
-// Impact pass: no word for what the car itself shows. A car that drives into an obstacle, falls into a gap or drives off
-// the edge gets no toast; a weapon hit, a shield block, Limp Mode, OUT OF BOUNDS and everything of a jet keep theirs.
+// Hardening pass (prompt 9.2): the lap toast shows the difference to the best lap known before it (lapDeltaText), and
+// setHold(text) shows the resume hold's 3, 2, 1.
+// Race text pass: the only pop-ups while driving are the lap time (with its difference and a better medal, on one line),
+// FINAL LAP and OUT OF BOUNDS. The Flow number pulses when it changes; the drift and slipstream readouts show only in use.
 import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
-import { JE } from '../engine/jetElements.js';
 import { medalFor } from '../meta/progression.js';
 import { controlRows, drawRows } from './controlsCard.js';
 import { renderAward, renderCupSummary, renderDailySummary, dailyBestLine, MEDAL_NAMES } from './awardView.js';
@@ -35,9 +34,10 @@ const DRIFT_MAX = 2.4, DRIFT_TIERS = [0.9, 2.0];
 const MAP_SIZE = 180, MAP_PAD = 10;
 const MISSILE_WARN = 150;                       // m: the seeker warning
 const SEEKER_LOCK = 320, BOLT_REACH = 140, BOLT_ACROSS = 1.5;   // reticle states (06 section 6.5)
+const SLIP_SHOW = 0.05;                         // tow strength from which the slipstream readout shows
+const FLOW_PULSE = 0.5;                         // s the Flow number pulses after a change
 const nowS = () => performance.now() / 1000;
 const J = TUNING.jet;
-const OBSTACLE_HITS = TUNING.impact.BY_KIND;       // the kinds a car answers with an impact
 const BOUNDARY_SHOW = 0.15;                    // s outside the corridor before the warning shows (a brush does not flicker)
 /** The pause menu's items: Resume, Restart, Quit, and in a jet race the four jet settings (prompt 8.9) with their state. */
 export const PAUSE_ITEMS = Object.freeze([['Resume', 'resume'], ['Restart', 'restart'], ['Quit to Studio', 'quit']]);
@@ -83,36 +83,18 @@ export function formatTime(s) {
 const hex = (n) => '#' + (n >>> 0).toString(16).padStart(6, '0');
 const hex8 = (n) => (n >>> 0).toString(16).padStart(8, '0');
 
+// Race text rule: a pop-up says only what nothing else on the screen says. What the car, the sparks, the sound or a readout
+// already show gets no words: tows, drift boosts, landings, near misses, Flow, hits, wrecks, pickups, rings.
 const TOASTS = {
-  launch_result: (e) => ({ perfect: 'PERFECT START', good: 'GOOD START', stall: 'STALL' })[e.detail],
-  jump_land: (e) => ({ perfect: 'PERFECT LANDING', clean: 'CLEAN LANDING', hard: 'HARD LANDING' })[e.detail],
-  near_miss: () => 'NEAR MISS',
-  drift_release: (e) => (e.value === 2 ? 'SUPER TURBO' : e.value === 1 ? 'TURBO' : null),
-  flow_up: (e) => `FLOW ×${e.value}`,
-  flow_reset: () => 'FLOW LOST',
-  slipstream: (e) => (e.value === 1 ? 'SLIPSTREAM' : null),
-  hit: (e, ctx) => (!ctx.jet && OBSTACLE_HITS[e.detail] ? null : 'HIT'),   // a car that drives into an obstacle shows it by itself (impact pass)
-  shield_block: () => 'BLOCKED',
-  limp_enter: () => 'SYSTEM LIMP',
-  wreck: (e, ctx) => { const c = WRECK_CAUSES[e.detail], t = c ? c[ctx.jet ? 1 : 0] : null; return t === '' ? null : t || 'WRECKED'; },
-  ring: () => `+${JE.RING_CHARGE} %`,
-  deflect: () => 'DEFLECTED',
-  lap: (e, ctx) => { const d = lapDeltaText(e.value, ctx.lapRef); return d ? `${formatTime(e.value)}  ${d}` : formatTime(e.value); },
-  weapon_pickup: (e) => e.detail.replace(/_/g, ' '),
-  projectile_block: () => 'SHOT BLOCKED',
+  wreck: (e) => WRECK_CAUSES[e.detail] || null,
+  lap: (e, ctx) => {
+    const d = lapDeltaText(e.value, ctx.lapRef);
+    return [formatTime(e.value), d, ctx.medal].filter(Boolean).join('  ');
+  },
 };
 
-/**
- * What a wreck toast names (hardening prompt 9.2 b), [car, jet] by the event's detail; null where it does not occur,
- * '' where the fall itself shows it and no word is put on the screen (impact pass: a car into a gap or off the edge).
- */
-export const WRECK_CAUSES = Object.freeze({
-  gap: Object.freeze(['', 'TOO LOW']),
-  abyss: Object.freeze(['', 'WRECKED']),
-  corridor: Object.freeze(['OUT OF BOUNDS', 'OUT OF BOUNDS']),
-  limp_hit: Object.freeze(['WRECKED', 'WRECKED']),
-  manual: Object.freeze(['RESET', 'RESET']),
-});
+/** What a wreck toast names, by the event's detail: only the cause a driver cannot see. */
+export const WRECK_CAUSES = Object.freeze({ corridor: 'OUT OF BOUNDS' });
 /**
  * The difference of a lap to the best lap known before it (hardening prompt 9.2 c): '−0.412' when faster, '+0.394' when
  * slower (a true minus sign, three decimals), '' with no reference.
@@ -125,7 +107,7 @@ export function lapDeltaText(lapSeconds, referenceSeconds) {
 
 /**
  * The toast the HUD shows for an event, or null: only the player's (racer 0) events toast.
- * ctx: { jet: the player flies a jet, lapRef: the best lap known before this one (s) or null }
+ * ctx: { lapRef: the best lap known before this one (s) or null, medal: the better medal this lap earned or '' }
  */
 export function toastFor(e, ctx = {}) {
   if (e.racerId !== 0) return null;
@@ -155,7 +137,7 @@ export function createHud(root, handlers = {}) {
   const tr = el('div', 'hud-tr');
   const times = el('div', 'times', tr);
   const row = (label) => { const r = el('div', 'trow', times); el('span', 'tlabel', r, label); return el('span', 'tval', r, formatTime(null)); };
-  const tLap = row('LAP'), tBest = row('BEST'), tTotal = row('TOTAL');
+  const tLap = row('LAP'), tBest = row('BEST');
   const medalEl = el('div', 'medal-target hidden', tr, '');
   let medalTimes = null, raceMedal = -1, lastSummary = null;
   const map = el('canvas', 'minimap', tr);
@@ -170,7 +152,7 @@ export function createHud(root, handlers = {}) {
   const flowBar = bar(flowRow, 'flow-bar');
   // bottom left: Capacitor and drift
   const bl = el('div', 'hud-bl');
-  const capLabel = el('div', 'label', bl, 'CAPACITOR');
+  const capLabel = el('div', 'label cap-label', bl, '');
   const capBar = bar(bl, 'cap-bar');
   const driftLabel = el('div', 'label', bl, 'DRIFT');
   const driftBar = bar(bl, 'drift-bar');
@@ -185,7 +167,7 @@ export function createHud(root, handlers = {}) {
   // bottom right: weapon slot (Combat mode, slice 9) and slipstream
   const br = el('div', 'hud-br');
   const weaponEl = el('div', 'weapon hidden', br, '');
-  el('div', 'label', br, 'SLIPSTREAM');
+  const slipLabel = el('div', 'label', br, 'SLIPSTREAM');
   const slipBar = bar(br, 'slip-bar');
   // centre: countdown, rev meter, toasts, reticle
   const centre = el('div', 'hud-centre');
@@ -202,7 +184,8 @@ export function createHud(root, handlers = {}) {
   const altCeil = el('div', 'alt-ceil', altEl), altFloor = el('div', 'alt-floor', altEl), altCaret = el('div', 'alt-caret', altEl);
   const altVal = el('div', 'alt-val', altEl, '0');
   const edgeEl = el('div', 'edge hidden', hud), edgeText = el('div', 'edge-text', edgeEl, 'LEAVING CORRIDOR');
-  const missileEl = el('div', 'missile hidden', hud, 'MISSILE');
+  const missileEl = el('div', 'missile hidden', hud, '!');
+  missileEl.setAttribute('role', 'img'); missileEl.setAttribute('aria-label', 'Missile');
   // debug overlay
   const debugEl = el('div', 'debug hidden', root);
   const parts = { speed: [speedEl, unitEl], flow: [flowRow], capacitor: [capLabel, capBar.b], weapon: [weaponEl] };
@@ -212,8 +195,9 @@ export function createHud(root, handlers = {}) {
   const pauseEl = el('div', 'menu pause hidden', root);
   const resultsEl = el('div', 'menu results hidden', root);
 
+  let lastFlow = 0, flowUp = false, flowUntil = 0;
   let lastSpeedAt = -1, countUntil = 0, lastLap = -1, toasts = [];
-  let curRace = null, curView = null, raceBestLap = Infinity;          // hardening: the lap toast's reference
+  let curView = null, raceBestLap = Infinity;          // hardening: the lap toast's reference
   let jetShown = false, outsideSince = -1, vortexUntil = 0, ringsLap = 0, ringsLapOf = -1;   // Stage 4
   const shown = new Set();
 
@@ -276,7 +260,7 @@ export function createHud(root, handlers = {}) {
   // ---------------------------------------------------------------------------------------------- per frame
   function update(race, view) {
     if (!race) return;
-    curRace = race; curView = view;
+    curView = view;
     if (race.track !== mapTrack) drawMapBase(race.track);
     const me = race.racers[0], n = race.racers.length, laps = race.config.laps;
     setText(pos, `${me.rank} / ${n}`);
@@ -288,7 +272,6 @@ export function createHud(root, handlers = {}) {
     setText(tLap, formatTime(me.lap >= 1 && !me.finished ? me.lapTime : null));
     const stored = view && Number.isFinite(view.storedBestLap) ? view.storedBestLap : null;   // the track's record (slice 10)
     setText(tBest, formatTime(me.bestLapTime !== null && (stored === null || me.bestLapTime < stored) ? me.bestLapTime : stored));
-    setText(tTotal, formatTime(Math.max(0, me.totalTime)));
     if (medalTimes) {
       const k = me.bestLapTime !== null ? medalFor(me.bestLapTime, medalTimes) : -1, next = k + 1;
       setText(medalEl, next < medalTimes.length ? `${MEDAL_NAMES[next]} ${formatTime(medalTimes[next])}` : `${MEDAL_NAMES[k]} reached`);
@@ -296,21 +279,24 @@ export function createHud(root, handlers = {}) {
     const t = nowS();
     if (t - lastSpeedAt >= 1 / SPEED_HZ) { lastSpeedAt = t; setText(speedEl, String(Math.round(me.speed * 3.6))); }
     setText(flowMul, `×${me.flowMultiplier}`);
+    if (me.flowMultiplier !== lastFlow) { if (lastFlow > 0) { flowUp = me.flowMultiplier > lastFlow; flowUntil = t + FLOW_PULSE; } lastFlow = me.flowMultiplier; }
+    setClass(flowMul, 'up', t < flowUntil && flowUp); setClass(flowMul, 'lost', t < flowUntil && !flowUp);
     setWidth(flowBar.fill, me.flowMultiplier >= 5 ? 1 : me.flowProgress);
     setWidth(capBar.fill, me.capacitor / 100);
     setClass(capBar.b, 'overdrive', me.isOverdrive);
     setClass(capBar.b, 'low', !me.isLimpMode && me.capacitor < 15);
     setClass(capBar.b, 'limp', me.isLimpMode);
-    setText(capLabel, me.isLimpMode ? `SYSTEM LIMP ${me.limpTimer.toFixed(1)}` : me.isOverdrive ? 'OVERDRIVE' : 'CAPACITOR');
+    setText(capLabel, me.isLimpMode ? `SYSTEM LIMP ${me.limpTimer.toFixed(1)}` : '');
     setWidth(driftBar.fill, me.driftDir !== 0 ? me.driftCharge / DRIFT_MAX : 0);
     setClass(pip1, 'on', me.driftDir !== 0 && me.driftTier >= 1);
     setClass(pip2, 'on', me.driftDir !== 0 && me.driftTier >= 2);
-    setText(driftLabel, me.driftDir !== 0 ? `DRIFT T${me.driftTier}` : 'DRIFT');
+    for (const n of driftParts) setClass(n, 'idle', me.driftDir === 0);
     const combat = race.config.mode === 'combat';
     setClass(weaponEl, 'hidden', !combat);
     if (combat) setText(weaponEl, me.aegisTimer > 0 ? `AEGIS ${me.aegisTimer.toFixed(1)}` : me.heldWeapon ? me.heldWeapon.replace(/_/g, ' ') : '—');
     setClass(missileEl, 'hidden', !(combat && race.threatDistance && race.threatDistance(0) < MISSILE_WARN));
     setWidth(slipBar.fill, me.slipstream);
+    setClass(slipLabel, 'idle', me.slipstream < SLIP_SHOW); setClass(slipBar.b, 'idle', me.slipstream < SLIP_SHOW);
     const counting = race.phase === 'grid' || race.phase === 'countdown';
     setClass(revWrap, 'hidden', !counting || race.playerAutopilot);
     if (counting) setWidth(revBar.fill, me.launchRev / REV_MAX);
@@ -403,9 +389,10 @@ export function createHud(root, handlers = {}) {
 
   function onEvent(e) {
     if (e.racerId === 0 && e.type === 'ring') ringsLap++;
-    if (e.racerId === 0 && e.type === 'lap' && medalTimes) {             // Stage 5: a lap that earns a better medal
+    let medal = '';
+    if (e.racerId === 0 && e.type === 'lap' && medalTimes) {             // Stage 5: a lap that earns a better medal, on the lap's own line
       const m = medalFor(e.value, medalTimes);
-      if (m > raceMedal) { raceMedal = m; toast(`${MEDAL_NAMES[m]} lap`); }
+      if (m > raceMedal) { raceMedal = m; medal = MEDAL_NAMES[m]; }
     }
     if (e.racerId === 0 && e.type === 'boost' && e.detail === 'vortex') vortexUntil = nowS() + J.VORTEX.time;
     if (e.type === 'countdown_tick') { setText(countEl, String(e.value)); countUntil = 0; return; }
@@ -417,7 +404,7 @@ export function createHud(root, handlers = {}) {
       lapRef = Number.isFinite(ref) ? ref : null;
       raceBestLap = Math.min(raceBestLap, e.value);
     }
-    toast(toastFor(e, { jet: !!(curRace && curRace.jetRace), lapRef }));
+    toast(toastFor(e, { lapRef, medal }));
   }
 
   // ---------------------------------------------------------------------------------------------- menus
@@ -462,7 +449,7 @@ export function createHud(root, handlers = {}) {
 
   function show(name, data = {}) {
     shown.add(name);
-    if (name === 'race') { hud.classList.remove('hidden'); raceMedal = -1; lastLap = -1; raceBestLap = Infinity; curRace = null; ringsLapOf = -1; vortexUntil = 0; outsideSince = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
+    if (name === 'race') { hud.classList.remove('hidden'); raceMedal = -1; lastLap = -1; lastFlow = 0; flowUntil = 0; raceBestLap = Infinity; ringsLapOf = -1; vortexUntil = 0; outsideSince = -1; toasts.forEach((q) => q.node.remove()); toasts = []; setText(countEl, ''); }
     else if (name === 'pause') {
       menu(pauseEl, 'PAUSED', pauseItems(!!data.jet, data.settings, isTouch()), data.index || 0, 'pause');
       const rows = isTouch() ? controlRows(!!data.jet, data.settings) : data.jet ? JET_KEYS : null;     // Stage 4: the jet's keys; on a phone, the on-screen controls

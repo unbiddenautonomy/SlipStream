@@ -8,7 +8,6 @@ import { recipeV1 as getRecipe } from '../lib/synthTracks.mjs';
 import { fire, grant, threatDistance } from '../../src/engine/combat.js';
 import { createRace } from '../../src/engine/race.js';
 import { TUNING } from '../../src/engine/tuning.js';
-import { toastFor } from '../../src/ui/hud.js';
 
 const DT = FIXED_DT, CB = TUNING.combat;
 let novice01 = null;
@@ -98,8 +97,6 @@ test('obstacles stop shots: a pylon row between the cars stops the bolt there; 3
   assert.equal(ofType(blocked.events, 'hit').length, 0);
   assert.ok(blocked.maxDrop() < 1, 'the target is untouched');
   assert.equal(active(blocked.race).length, 0, 'the bolt is gone');
-  assert.equal(toastFor(pb[0]), 'SHOT BLOCKED', 'the HUD tells the shooter');
-  assert.equal(toastFor({ ...pb[0], racerId: 3 }), null, 'and only the shooter');
   // the shot stops at the row: no further than one step past it
   const fire = ofType(blocked.events, 'weapon_fire')[0];
   const flight = pb[0].time - fire.time, travelled = 3 + 70 * (flight + DT);
@@ -354,7 +351,6 @@ test('a weapon pad grants once into an empty slot in Combat mode and never in Sp
     assert.equal(ofType(events, 'pad', 'weapon').length, 1, mode);
     assert.equal(ofType(events, 'weapon_pickup').length, granted ? 1 : 0, mode);
     assert.equal(race.racers[0].heldWeapon !== null, granted, mode);
-    if (granted) assert.equal(toastFor(ofType(events, 'weapon_pickup')[0]), race.racers[0].heldWeapon.replace(/_/g, ' '));
   }
 });
 

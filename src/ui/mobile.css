@@ -63,7 +63,7 @@
 .compact .hud-centre .rev { width: 180px; margin-top: 4px; }
 .compact .hud-centre .toasts { margin-top: 6px; gap: 2px; }
 .compact .hud-centre .toast { font-size: 15px; }
-.compact .hud .missile { font-size: 20px; }
+.compact .hud .missile { transform: translateX(-50%) scale(0.7); }
 .compact .hud .edge-text { font-size: 14px; }
 
 /* ---- pause and results ---- */

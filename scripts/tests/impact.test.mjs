@@ -295,14 +295,10 @@ test('a jet: its hit is as before (no impact, the kind\'s own speed share); the 
 });
 
 // ------------------------------------------------------------------------------------------------ the words on the screen
-test('no word for what the car shows: an obstacle hit, a gap and the edge are silent; what cannot be seen keeps its word', () => {
-  const t = (type, detail, jet = false) => toastFor({ type, racerId: 0, detail, value: 0 }, { jet });
-  for (const k of OBSTACLE_KINDS) assert.equal(t('hit', k), null, k);
-  for (const k of ['PLASMA_BOLT', 'SEEKER_MISSILE', 'SHOCK_MINE']) assert.equal(t('hit', k), 'HIT', k);
-  for (const k of ['sky_net', 'drone_curtain', 'debris_block', 'shutter', 'PLASMA_BOLT']) assert.equal(t('hit', k, true), 'HIT', k);   // a jet's hit is as before
-  assert.deepEqual([t('wreck', 'gap'), t('wreck', 'abyss'), t('wreck', 'corridor'), t('wreck', 'limp_hit'), t('wreck', 'manual')], [null, null, 'OUT OF BOUNDS', 'WRECKED', 'RESET']);
-  assert.deepEqual([t('wreck', 'gap', true), t('wreck', 'corridor', true)], ['TOO LOW', 'OUT OF BOUNDS']);
-  assert.deepEqual([t('shield_block', 'pylon'), t('limp_enter', ''), t('impact', 'pylon'), t('obstacle_break', 'pylon')], ['BLOCKED', 'SYSTEM LIMP', null, null]);
+test('no pop-up for anything the car, the sparks, the sound or a readout shows', () => {
+  const quiet = ['launch_result', 'jump_land', 'near_miss', 'drift_release', 'flow_up', 'flow_reset', 'slipstream', 'hit', 'shield_block', 'limp_enter',
+    'ring', 'deflect', 'weapon_pickup', 'projectile_block', 'bump', 'impact', 'obstacle_break'];
+  for (const type of quiet) for (const detail of ['', 'perfect', 'pylon', 'PLASMA_BOLT']) assert.equal(toastFor({ type, racerId: 0, detail, value: 2 }), null, `${type} ${detail}`);
   // the events of a real crash on the rig: nothing to read
   assert.deepEqual(crash({ square: 1 }).events.map((e) => toastFor(e)).filter(Boolean), []);
 });
