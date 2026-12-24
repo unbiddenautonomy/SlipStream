@@ -37,6 +37,8 @@
 // The verge set (scrub_*, grass_*, tree_*, rock_*) is dry-country scatter for beside the road: 150 to 310 triangles each, up
 // to 800 for a tree, one surface each (tree_juniper_a has two), nothing alpha-tested or seen only from one side but the
 // leaves on a bush's opaque body. Feet reach 0.05 to 0.25 m under the ground, so they may stand on a slope.
+// The arctic verge set (snow_*, frost_*, floe_*) follows the same rules: 120 to 340 triangles, up to 750 for a tree, one
+// surface each, or two where snow lies on the piece (needles, granite or floe under 'snow'). Its feet reach up to 0.46 m down.
 import { BufferGeometry, Float32BufferAttribute, Matrix3, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -65,6 +67,18 @@ export const MODEL_INFO = Object.freeze({
   butte_a: info('butte_a.glb', 'landform', 'ground', 123.2, [188.9, 127.2, 176.3], 7999, ['strata']),
   canyon_wall_a: info('canyon_wall_a.glb', 'landform', 'ground', 206.4, [405.4, 102.2, 161.8], 12000, ['strata']),
   canyon_wall_b: info('canyon_wall_b.glb', 'landform', 'ground', 151.5, [295.4, 77.4, 146.4], 8999, ['strata']),
+  floe_ridge_a: info('floe_ridge_a.glb', 'rock', 'ground', 2.126, [4.102, 1.769, 2.967], 268, ['floe', 'snow']),
+  floe_ridge_b: info('floe_ridge_b.glb', 'rock', 'ground', 1.796, [3.185, 2.222, 2.673], 219, ['floe', 'snow']),
+  floe_rubble_a: info('floe_rubble_a.glb', 'rock', 'ground', 1.4, [2.069, 0.66, 2.31], 214, ['floe']),
+  floe_rubble_b: info('floe_rubble_b.glb', 'rock', 'ground', 0.921, [1.348, 0.297, 1.699], 210, ['floe']),
+  floe_sheet_a: info('floe_sheet_a.glb', 'rock', 'ground', 3.29, [6.145, 0.864, 4.825], 206, ['floe', 'snow']),
+  floe_sheet_b: info('floe_sheet_b.glb', 'rock', 'ground', 4.821, [8.398, 1.003, 7.256], 238, ['floe', 'snow']),
+  floe_slab_a: info('floe_slab_a.glb', 'rock', 'ground', 1.5, [2.645, 0.889, 2.138], 206, ['floe']),
+  frost_brush_a: info('frost_brush_a.glb', 'plant', 'ground', 1.5, [1.748, 1.518, 1.997], 282, ['bark']),
+  frost_brush_b: info('frost_brush_b.glb', 'plant', 'ground', 1.131, [1.498, 0.951, 1.411], 255, ['bark']),
+  frost_brush_c: info('frost_brush_c.glb', 'plant', 'ground', 2.405, [2.39, 2.473, 2.072], 318, ['bark']),
+  frost_grass_a: info('frost_grass_a.glb', 'plant', 'ground', 0.792, [1.072, 0.813, 1.176], 248, ['foliage']),
+  frost_grass_b: info('frost_grass_b.glb', 'plant', 'ground', 0.693, [1.082, 0.497, 0.99], 236, ['foliage']),
   grass_a: info('grass_a.glb', 'plant', 'ground', 0.83, [1.017, 0.867, 1.108], 290, ['foliage']),
   grass_b: info('grass_b.glb', 'plant', 'ground', 0.638, [1.085, 0.408, 1.017], 292, ['foliage']),
   grass_c: info('grass_c.glb', 'plant', 'ground', 0.537, [0.682, 0.552, 0.701], 188, ['foliage']),
@@ -151,6 +165,17 @@ export const MODEL_INFO = Object.freeze({
   scrub_c: info('scrub_c.glb', 'plant', 'ground', 1.004, [1.438, 0.878, 1.32], 246, ['bark']),
   sea_cliff_a: info('sea_cliff_a.glb', 'landform', 'waterline', 182.2, [325.5, 80.9, 265.8], 11000, ['strata']),
   sea_stack_a: info('sea_stack_a.glb', 'landform', 'waterline', 48.6, [80.5, 58.1, 68.6], 4000, ['strata']),
+  snow_bank_a: info('snow_bank_a.glb', 'rock', 'ground', 1.944, [3.869, 0.851, 1.873], 243, ['snow']),
+  snow_drift_a: info('snow_drift_a.glb', 'rock', 'ground', 3.046, [5.572, 0.744, 3.112], 120, ['snow']),
+  snow_drift_b: info('snow_drift_b.glb', 'rock', 'ground', 3.676, [4.904, 0.445, 3.363], 192, ['snow']),
+  snow_pine_a: info('snow_pine_a.glb', 'plant', 'ground', 10.5, [5.13, 10.75, 5.288], 695, ['needles', 'snow']),
+  snow_pine_b: info('snow_pine_b.glb', 'plant', 'ground', 7.2, [4.65, 7.45, 5.138], 695, ['needles', 'snow']),
+  snow_pine_c: info('snow_pine_c.glb', 'plant', 'ground', 14.502, [4.934, 14.75, 4.941], 749, ['needles', 'snow']),
+  snow_rock_a: info('snow_rock_a.glb', 'rock', 'ground', 1.827, [3.338, 1.35, 2.679], 241, ['granite', 'snow']),
+  snow_rock_b: info('snow_rock_b.glb', 'rock', 'ground', 1.154, [1.935, 0.955, 1.425], 211, ['granite', 'snow']),
+  snow_rock_c: info('snow_rock_c.glb', 'rock', 'ground', 2.035, [3.451, 1.437, 2.314], 245, ['granite', 'snow']),
+  snow_sapling_a: info('snow_sapling_a.glb', 'plant', 'ground', 2.305, [1.444, 2.55, 1.682], 335, ['needles', 'snow']),
+  snow_snag_a: info('snow_snag_a.glb', 'plant', 'ground', 3.964, [3.557, 3.81, 2.624], 644, ['bark']),
   tower_block: info('tower_block.glb', 'building', 'ground', 106, [83.5, 105.9, 53.5], 3294, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'clad', 'steel'], LIGHTS),
   tower_needle: info('tower_needle.glb', 'building', 'ground', 504.9, [69.5, 504.9, 69.5], 5814, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'clad', 'steel'], LIGHTS),
   tower_octa: info('tower_octa.glb', 'building', 'ground', 324.9, [60.8, 324.9, 60.8], 5438, ['curtain', 'concrete', 'slit', 'fin', 'roof', 'steel', 'clad'], LIGHTS),
@@ -194,6 +219,11 @@ export const MODEL_SURFACES = Object.freeze({
   // small pieces beside the road, seen from a few metres: loose rock, the leaf mass of a bush or a small tree
   sandstone: Object.freeze({ kind: 'sandstone', style: Object.freeze({ color: 0xf4efe8, stain: 0xe0b89a, seed: 71 }), env: 0.7 }),
   leafage: Object.freeze({ kind: 'leaves', style: Object.freeze({ color: 0xffffff, gap: 0x5c5640, cells: 15, seed: 72 }), env: 0.5 }),
+  // the same for the cold: spruce boughs, the snow lying on things, broken sea ice, grey rock
+  needles: Object.freeze({ kind: 'leaves', style: Object.freeze({ color: 0xffffff, gap: 0x4a5450, cells: 20, seed: 73 }), env: 0.5 }),
+  snow: Object.freeze({ kind: 'snow', style: Object.freeze({ color: 0xffffff, shade: 0xd3dfec, seed: 74 }), env: 0.8 }),
+  floe: Object.freeze({ kind: 'floe', style: Object.freeze({ ice: 0xa9c4cf, cloud: 0xffffff, seed: 75 }), env: 1.3 }),
+  granite: Object.freeze({ kind: 'sandstone', style: Object.freeze({ color: 0xf0f1f2, stain: 0xc4c6c6, seed: 76 }), env: 0.7 }),
   // a piece with its own baked textures (modelMaterials.js): how much sky it reflects, its glow, a fill light, an edge light
   baked: Object.freeze({ baked: true, env: 1.2, emissive: 1.5, fill: Object.freeze([0xcfc4ff, 0.3]), edge: Object.freeze([0xa9b4ff, 0.35]) }),
 });

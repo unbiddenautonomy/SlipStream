@@ -67,12 +67,15 @@ export function propClearance(prop, p, f) {
 /**
  * Where a ground prop stands on land of height groundAt(x, z): the lowest of nine points under its footprint, sunk a
  * little; null where those points differ by more than STAND.uneven of the prop's height (it would hang over a cliff).
+ * Where the land has a sea at seaY (kit.sea), a 'sea' prop floats on it where all nine points lie STAND.draft under
+ * the water, and a ground prop stands only where all of them are above it.
  */
-export const STAND = Object.freeze({ ring: 0.62, sink: 0.015, uneven: 0.45 });
-function standOn(groundAt, prop, x, z, scale) {
+export const STAND = Object.freeze({ ring: 0.62, sink: 0.015, uneven: 0.45, draft: 2 });
+function standOn(groundAt, prop, x, z, scale, seaY = null) {
   const d = propDims(prop), r = STAND.ring * d.foot * scale;
   let lo = groundAt(x, z), hi = lo;
   for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, y = groundAt(x + Math.cos(a) * r, z + Math.sin(a) * r); if (y < lo) lo = y; if (y > hi) hi = y; }
+  if (seaY !== null) { if (prop.place === 'sea') return hi < seaY - STAND.draft ? seaY : null; if (lo < seaY) return null; }
   return hi - lo > STAND.uneven * d.height * scale ? null : lo - STAND.sink * d.height * scale;
 }
 
@@ -81,7 +84,8 @@ function standOn(groundAt, prop, x, z, scale) {
  * place 'ground' stands the prop on the kit's ground (kitGroundY), 'sea' floats it at that level; otherwise it hangs at
  * yMin..yMax from the nearest road point. Props keep SCATTER.clearance from the road and do not overlap each other.
  * With `groundAt` (the theme has land: terrain.js) a ground prop stands on the land instead: on the lowest point under
- * its footprint, so no corner floats, and not at all where the land under it is too uneven to carry it.
+ * its footprint, so no corner floats, and not at all where the land under it is too uneven to carry it. A kit with
+ * `sea: true` has water at its ground level wherever the land dips under it: 'sea' props float there and nowhere else.
  * `rank` in [0, 1) says at which density a prop appears: the plan at density d is the plan at 1 filtered by rank < d,
  * because every rule (clearance, overlap) is applied to the full candidate list before the rank filter.
  */
@@ -92,6 +96,7 @@ export function planScenery(track, kit, density, groundAt = null) {
   x0 -= S.margin; x1 += S.margin; z0 -= S.margin; z1 += S.margin;
   const nx = Math.ceil((x1 - x0) / cell), nz = Math.ceil((z1 - z0) / cell), kept = [];
   const near = kit.props.filter((p) => !p.far), wSum = near.reduce((a, p) => a + p.weight, 0), groundY = kitGroundY(track, kit);
+  const seaY = groundAt && kit.sea ? groundY : null;                          // land with a sea: the kit's ground level is the water's
   for (let cz = 0; cz < nz; cz++) for (let cx = 0; cx < nx; cx++) {
     const r1 = rng(), r2 = rng(), r3 = rng(), r4 = rng(), r5 = rng(), r6 = rng();
     const rank = r1 / kit.fill;
@@ -104,7 +109,7 @@ export function planScenery(track, kit, density, groundAt = null) {
     for (const p of near) { w -= p.weight; if (w <= 0) { prop = p; break; } }
     const scale = prop.sMin + (prop.sMax - prop.sMin) * r5 * r5;
     let py = placedOnGround(prop) ? groundY : F[bj].position.y + prop.yMin + (prop.yMax - prop.yMin) * r6;
-    if (groundAt && placedOnGround(prop)) { py = standOn(groundAt, prop, px, pz, scale); if (py === null) continue; }
+    if (groundAt && placedOnGround(prop)) { py = standOn(groundAt, prop, px, pz, scale, seaY); if (py === null) continue; }
     const tilt = placedOnGround(prop) ? 0 : (prop.tilt || 0);
     const p = { prop: prop.id, x: px, y: py, z: pz, scale, yaw: 2 * Math.PI * ((r5 * 7.13) % 1), tiltX: (r2 - 0.5) * tilt, tiltZ: (r3 - 0.5) * tilt, rank };
     let ok = true;
@@ -128,7 +133,7 @@ export function planScenery(track, kit, density, groundAt = null) {
       const a = 2 * Math.PI * (k + r2) / prop.count, d = reachOut + prop.dMin + (prop.dMax - prop.dMin) * r3;
       const p = { prop: prop.id, x: cxm + Math.cos(a) * d, y: groundY, z: czm + Math.sin(a) * d, scale: prop.sMin + (prop.sMax - prop.sMin) * r4, yaw: 2 * Math.PI * r5, tiltX: 0, tiltZ: 0, rank: r1 };
       let ok = true;
-      if (groundAt) { const y = standOn(groundAt, prop, p.x, p.z, p.scale); if (y === null) ok = false; else p.y = y; }
+      if (groundAt) { const y = standOn(groundAt, prop, p.x, p.z, p.scale, seaY); if (y === null) ok = false; else p.y = y; }
       for (let j = 0; j < N && ok; j += S.frameStride) if (propClearance(prop, p, F[j]) < S.clearance) ok = false;
       const foot = propDims(prop).foot * p.scale;
       for (const q of kept) if (ok && Math.hypot(q.p.x - p.x, q.p.z - p.z) < 0.85 * (foot + q.foot)) ok = false;

@@ -17,23 +17,28 @@ import { TUNING } from '../../src/engine/tuning.js';
 import { THEME_DEFS } from '../../src/themes/themeManager.js';
 import { LANDSCAPE, TERRAIN, terrainOf } from '../../src/render/terrain.js';
 import { COVER, coverModels, coverRange, planCover } from '../../src/render/groundCover.js';
+import { STAND, kitGroundY, planScenery } from '../../src/render/scenery.js';
 import { MODEL_INFO } from '../../src/render/modelKit.js';
 import { buildRings } from '../../src/render/roadProfile.js';
 import { FURNITURE, planPiers } from '../../src/render/roadFurniture.js';
 import { SUN_SHADOW, createSunShadow, shadowable } from '../../src/render/sunShadow.js';
 import { PHONE_LOW, QUALITY_PROFILES } from '../../src/render/quality.js';
 
-const DESERT = THEME_DEFS.solar_ruins, SPEC = DESERT.terrain;
+const DESERT = THEME_DEFS.solar_ruins, SPEC = DESERT.terrain, ARCTIC = THEME_DEFS.arctic_overdrive;
 // two new circuits that cross themselves, one old desert layout, and an old layout with forks and gaps in another world
 const TRACKS = [getRecipe('solar_ruins-novice-02'), getRecipe('solar_ruins-pro-01'), recipeV1('solar_ruins-novice-01'), recipeV1('arctic_overdrive-hyper-01')];
+// the arctic's own land: a circuit with a long bridge over the sea, and the old layout with forks and gaps
+const ARCTIC_TRACKS = [getRecipe('arctic_overdrive-novice-03'), recipeV1('arctic_overdrive-hyper-01')];
 const built = new Map();
 const trackOf = (rec) => { if (!built.has(rec)) built.set(rec, buildTrack(rec)); return built.get(rec); };
 const level = (f) => f.profileType === 'open' && !f.isGap && f.normal.y >= TERRAIN.levelUp && Math.hypot(f.tangent.x, f.tangent.z) >= TERRAIN.levelRun;
 
-test('terrain: the desert asks for land the code knows, pieces the kit has, and shadows the quality levels can give', () => {
-  assert.equal(typeof LANDSCAPE[SPEC.kind], 'function');
-  assert.equal(DESERT.sunShadow, true);
-  for (const g of DESERT.cover.groups) for (const id of g.ids) assert.ok(MODEL_INFO[id], `${id} is in the kit`);
+test('terrain: the desert and the arctic ask for land the code knows, pieces the kit has, and shadows the quality levels can give', () => {
+  for (const def of [DESERT, ARCTIC]) {
+    assert.equal(typeof LANDSCAPE[def.terrain.kind], 'function');
+    assert.equal(def.sunShadow, true);
+    for (const g of def.cover.groups) for (const id of g.ids) assert.ok(MODEL_INFO[id], `${id} is in the kit`);
+  }
   assert.deepEqual([QUALITY_PROFILES.LOW.shadowMap, QUALITY_PROFILES.MEDIUM.shadowMap, QUALITY_PROFILES.HIGH.shadowMap, PHONE_LOW.shadowMap], [0, 2048, 4096, 0]);
   for (const id of Object.keys(THEME_DEFS)) if (THEME_DEFS[id].cover) assert.ok(THEME_DEFS[id].terrain, `${id}: plants and rocks need land to stand on`);
 });
@@ -50,9 +55,9 @@ test('terrain: the landscape is finite, repeatable and of a sane height everywhe
   assert.ok(lo > -110 && hi < 170 && hi - lo > 60, `canyons and mesas: ${lo.toFixed(0)} to ${hi.toFixed(0)} m`);
 });
 
-for (const rec of TRACKS) {
-  test(`terrain: ${rec.id}${rec.v === 1 ? ' (old layout)' : ''}: the land stays under the road and leaves a level verge`, () => {
-    const tr = trackOf(rec), plan = terrainOf(tr, SPEC), f = createTrackFrame();
+for (const [rec, spec, world] of [...TRACKS.map((r) => [r, SPEC, 'desert']), ...ARCTIC_TRACKS.map((r) => [r, ARCTIC.terrain, 'arctic'])]) {
+  test(`terrain: ${world} land under ${rec.id}${rec.v === 1 ? ' (old layout)' : ''}: it stays under the road and leaves a level verge`, () => {
+    const tr = trackOf(rec), plan = terrainOf(tr, spec), f = createTrackFrame();
     let worst = Infinity, verge = Infinity, carried = 0, levels = 0;
     for (let i = 0; i < FRAME_COUNT * 2; i++) {
       tr.getFrameAt((i + 0.25) / (FRAME_COUNT * 2), f);                   // between the samples the plan was fitted to
@@ -99,6 +104,42 @@ test('terrain: a car that falls from a jump or an open bridge never meets the la
   }
   assert.ok(checked > 200);
   assert.ok(worst >= TUNING.car.FALL_DEPTH, `the land is deeper than the fall within 36.5 m of the centre line (closest ${worst.toFixed(2)} m, fall ${TUNING.car.FALL_DEPTH} m)`);
+});
+
+test('terrain: the arctic has a sea just under its lowest road; what grows stays dry, icebergs float, the rest stands on land', () => {
+  assert.equal(terrainOf(trackOf(TRACKS[0]), SPEC).sea, null, 'the desert has no sea');
+  let bergs = 0, onLand = 0, floes = 0, banks = 0;
+  for (const rec of [ARCTIC_TRACKS[0], getRecipe('arctic_overdrive-novice-01')]) {
+    const tr = trackOf(rec), spec = ARCTIC.terrain, plan = terrainOf(tr, spec), kit = ARCTIC.scenery, b = plan.bounds;
+    const minY = Math.min(...tr.frames.map((f) => f.position.y));
+    assert.equal(plan.sea, minY - spec.sea);
+    assert.equal(kitGroundY(tr, kit), plan.sea, 'the scenery kit and the sea shader put the water at the same height');
+    assert.equal(ARCTIC.ground.drop, spec.sea);
+    let wet = 0, all = 0;
+    for (let k = 0; k < 900; k++) { const x = b.x0 - 200 + ((k * 7919) % 1000) / 1000 * (b.x1 - b.x0 + 400), z = b.z0 - 200 + ((k * 104729) % 1000) / 1000 * (b.z1 - b.z0 + 400); all++; if (plan.heightAt(x, z) < plan.sea) wet++; }
+    assert.ok(wet / all > 0.02 && wet / all < 0.6, `water shows, and most of the map is land (${(100 * wet / all).toFixed(0)}% under the sea)`);
+    const groups = ARCTIC.cover.groups, rd = (x, z) => plan.roadDist(x, z);
+    for (const p of planCover(plan, ARCTIC.cover, 1)) {
+      const g = groups[p.group];
+      if (g.afloat) { floes++; assert.equal(p.y, plan.sea, 'sea ice lies on the water'); assert.ok(plan.heightAt(p.x, p.z) <= plan.sea - COVER.draft, 'with water under it'); assert.ok(p.lean[0] === 0 && p.lean[1] === 0, 'and lies level'); }
+      else assert.ok(p.y >= plan.sea + COVER.shore, 'nothing grows or lies under the water');
+      if (g.along) {
+        // the piece's long side (its x axis) runs across the way to the road
+        const gx = rd(p.x + 1.5, p.z) - rd(p.x - 1.5, p.z), gz = rd(p.x, p.z + 1.5) - rd(p.x, p.z - 1.5), n = Math.hypot(gx, gz);
+        banks++;
+        if (n > 1e-3) assert.ok(Math.abs((Math.cos(p.yaw) * gx - Math.sin(p.yaw) * gz) / n) < 0.3, 'ploughed snow lies along the road');
+        assert.ok(rd(p.x, p.z) < g.reach && rd(p.x, p.z) >= plan.verge + COVER.clear);
+      }
+    }
+    for (const p of planScenery(tr, kit, 1, plan.heightAt)) {
+      const def = kit.props.find((q) => q.id === p.prop), h = plan.heightAt(p.x, p.z);
+      if (def.place === 'sea') { bergs++; assert.equal(p.y, plan.sea); assert.ok(h < plan.sea - STAND.draft, `${p.prop} floats where there is water under it`); }
+      else if (def.place === 'ground') { onLand++; assert.ok(h >= plan.sea, `${p.prop} stands on land`); }
+    }
+  }
+  assert.ok(bergs >= 2 && onLand >= 2, `icebergs afloat and pieces ashore (${bergs}, ${onLand})`);
+  assert.ok(floes >= 50 && banks >= 20, `broken ice on the water, ploughed snow beside the road (${floes}, ${banks})`);
+  assert.ok(ARCTIC.cover.groups.some((g) => g.afloat) && !DESERT.cover.groups.some((g) => g.afloat), 'only a theme with a sea floats anything');
 });
 
 test('terrain: the plan is pure and cached; a jet race gets a verge as wide as its corridor', () => {

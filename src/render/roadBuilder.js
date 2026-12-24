@@ -75,12 +75,13 @@ export function createRoad({ track, rings, def, assets }) {
   };
 
   const buf = buildRoadBuffers(rings), caps = buildGapCaps(rings), canopy = buildCanopy(rings), median = buildMedian(rings);
-  const glowOf = (d) => d.roadGlow || { deck: deckLevel, rail: GLOW.rail, glass: 1.0 };   // the road skin's levels (roadSkins.js)
+  const glowOf = (d) => ({ deck: deckLevel, rail: GLOW.rail, glass: 1.0, cap: GLOW.gapCap, lip: GLOW.padFar, ...d.roadGlow });   // the road skin's levels (roadSkins.js)
   const deck = litMaterial(assets.deck, def.deck.glow, glowOf(def).deck);
   const trim = litMaterial(assets.trim, def.trim.glow, glowOf(def).rail);
-  const capMat = new MeshBasicMaterial({ color: glowColor(def.palette.gapLip, GLOW.gapCap) });
+  const capMat = new MeshBasicMaterial({ color: glowColor(def.palette.gapLip, glowOf(def).cap) });
   capMat.userData.glow = true;
   const glass = glassMaterial(def, glowOf(def).glass), paintMat = paintMaterial(def);
+  paintMat.uniforms.uLip.value = glowOf(def).lip;
   built.push(deck, trim, capMat, glass, paintMat);
 
   add(geo([['position', buf.deck.position, 3], ['normal', buf.deck.normal, 3], ['uv', buf.deck.uv, 2]], buf.deck.index), deck);
@@ -110,7 +111,7 @@ export function createRoad({ track, rings, def, assets }) {
     setLook(nextDef, nextAssets) {
       setMaps(deck, nextAssets.deck); deck.emissiveIntensity = glowGain(nextDef.deck.glow, glowOf(nextDef).deck); deck.needsUpdate = true;
       setMaps(trim, nextAssets.trim); trim.emissiveIntensity = glowGain(nextDef.trim.glow, glowOf(nextDef).rail); trim.needsUpdate = true;
-      glowColor(nextDef.palette.gapLip, GLOW.gapCap, capMat.color);
+      glowColor(nextDef.palette.gapLip, glowOf(nextDef).cap, capMat.color); paintMat.uniforms.uLip.value = glowOf(nextDef).lip;
       glowColor(nextDef.palette.rail, glowOf(nextDef).glass, glass.uniforms.uColor.value);
       PAINT_COLS.forEach((k, i) => glowColor(k ? nextDef.palette[k] : 0xffffff, 1.0, paintMat.uniforms.uCols.value[i]));
     },
@@ -172,13 +173,13 @@ function paintMaterial(theme) {
   const cols = [theme.palette.boostPad, theme.palette.weaponPad, theme.palette.rechargePad, theme.palette.gapLip, 0xffffff, theme.palette.hazardGlow].map((c) => glowColor(c, 1.0));
   const m = new ShaderMaterial({
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, fog: true,
-    uniforms: { uCols: { value: cols }, uTime: { value: 0 }, uObsTime: { value: 0 }, uGain: { value: GLOW.padFar }, uGainNear: { value: GLOW.padNear }, fogColor: { value: new Color(theme.fog) }, fogDensity: { value: theme.fogDensity } },
+    uniforms: { uCols: { value: cols }, uTime: { value: 0 }, uObsTime: { value: 0 }, uGain: { value: GLOW.padFar }, uGainNear: { value: GLOW.padNear }, uLip: { value: GLOW.padFar }, fogColor: { value: new Color(theme.fog) }, fogDensity: { value: theme.fogDensity } },
     vertexShader: /* glsl */`
       attribute vec2 aLocal; attribute vec2 aSize; attribute float aKind; attribute vec2 aAnim;
       varying vec2 vLocal; varying vec2 vSize; varying float vKind; varying vec2 vAnim; varying float vDepth;
       void main() { vLocal = aLocal; vSize = aSize; vKind = aKind; vAnim = aAnim; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: /* glsl */`
-      uniform vec3 uCols[6]; uniform float uTime; uniform float uObsTime; uniform float uGain; uniform float uGainNear; uniform vec3 fogColor; uniform float fogDensity;
+      uniform vec3 uCols[6]; uniform float uTime; uniform float uObsTime; uniform float uGain; uniform float uGainNear; uniform float uLip; uniform vec3 fogColor; uniform float fogDensity;
       varying vec2 vLocal; varying vec2 vSize; varying float vKind; varying vec2 vAnim; varying float vDepth;
       const float PAINT = ${GLOW.obstaclePaint.toFixed(3)}; const float PAINT_WARN = ${GLOW.obstaclePaintWarn.toFixed(3)};
       void main() {
@@ -192,9 +193,9 @@ function paintMaterial(theme) {
         if (kind == 0) { float c = fract((s - abs(x) * 0.9) / 3.0 - uTime * 2.2); m = smoothstep(0.0, 0.08, c) * (1.0 - smoothstep(0.38, 0.46, c)); }           // boost: chevrons running forward
         else if (kind == 1) { vec2 g = abs(fract(vec2(s, x) / 1.6) - 0.5); m = 1.0 - smoothstep(0.30, 0.36, g.x + g.y); m *= 0.6 + 0.4 * sin(uTime * 4.0); }     // weapon: diamonds
         else if (kind == 2) { float c = fract(s / 4.0 - uTime * 0.6); m = (1.0 - smoothstep(0.10, 0.16, abs(c - 0.5))) * step(abs(x), vSize.y * 0.55); base = 0.16; } // recharge: slow bars
-        else if (kind == 3) { m = step(0.5, fract((s + x) / 1.4)); base = 0.0; border = 0.0; }                                                                    // gap lip: hazard stripes
+        else if (kind == 3) { m = step(0.5, fract((s + x) / 1.4)); base = 0.0; border = 0.0; level = min(gain, uLip); }                                                                    // gap lip: hazard stripes
         else if (kind == 4) { vec2 g = floor(vec2(s / 0.6, x / 0.6)); m = mod(g.x + g.y, 2.0); base = 0.0; border = 0.0; level = ${GLOW.startLine.toFixed(3)}; alpha = 0.85; }             // start line: checker
-        else if (kind == 5) { if (vSize.y - abs(x) > 0.6) discard; m = step(0.5, fract((s + abs(x)) / 1.2)); base = 0.0; border = 0.0; ci = 3; }                  // railless edge: hazard band, 0.6 m
+        else if (kind == 5) { if (vSize.y - abs(x) > 0.6) discard; m = step(0.5, fract((s + abs(x)) / 1.2)); base = 0.0; border = 0.0; ci = 3; level = min(gain, uLip); }                  // railless edge: hazard band, 0.6 m
         else if (kind == 6) { m = 0.0; base = 0.0; border = 1.0 - smoothstep(0.10, 0.16, edge); level = ${GLOW.gridBox.toFixed(3)}; ci = 4; }                                            // grid box: outline
         else {
           // obstacle markings. p is the obstacle's cycle, the same expression the engine uses.

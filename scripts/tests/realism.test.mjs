@@ -44,7 +44,8 @@ test('ground: every theme but open space has one, below the lowest road point by
   for (const id of THEME_IDS) {
     const g = THEME_DEFS[id].ground;
     if (id === 'astral_vortex') { assert.equal(g, null); continue; }
-    assert.ok(g.kind in GROUND.kinds && g.drop > 100, `${id}.ground`);
+    // far below the road, or (a theme with land and a sea: terrain.js) the water the land rises out of, just under the lowest road
+    assert.ok(g.kind in GROUND.kinds && (THEME_DEFS[id].terrain?.sea === g.drop ? g.drop >= 8 : g.drop > 100), `${id}.ground`);
     assert.equal(groundHeight({ frames }, g), -40 - g.drop);
   }
 });
