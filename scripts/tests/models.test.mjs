@@ -73,9 +73,16 @@ test('models: the verge pieces are light enough to scatter by the thousand', () 
   }
 });
 
+test('models: the space debris is light enough to drift by the hundred', () => {
+  const list = files.filter((m) => m.id.startsWith('debris_'));
+  assert.equal(list.length, 8, 'five stones, three with crystals');
+  for (const m of list) { assert.ok(m.tris <= 300, `${m.id}: ${m.tris} triangles`); assert.deepEqual(m.shape.surfaces, ['baked'], `${m.id}: one draw call`); }
+});
+
 test('models: a baked piece carries its four textures inside its own file', () => {
   const baked = files.filter((m) => m.shape.surfaces.includes('baked'));
-  assert.deepEqual(baked.map((m) => m.id), ['asteroid_a', 'asteroid_b', 'asteroid_c', 'asteroid_d', 'quartz_a', 'quartz_b', 'quartz_c']);
+  assert.deepEqual(baked.map((m) => m.id), ['asteroid_a', 'asteroid_b', 'asteroid_c', 'asteroid_d', 'debris_a', 'debris_b', 'debris_c', 'debris_d', 'debris_e',
+    'debris_quartz_a', 'debris_quartz_b', 'debris_quartz_c', 'quartz_a', 'quartz_b', 'quartz_c']);
   for (const { id, json } of baked) {
     const mat = json.materials.find((x) => x.name === 'baked'), pbr = mat.pbrMetallicRoughness;
     for (const t of [pbr.baseColorTexture, pbr.metallicRoughnessTexture, mat.normalTexture, mat.emissiveTexture]) assert.ok(t, `${id}: colour, relief, gloss and glow maps`);

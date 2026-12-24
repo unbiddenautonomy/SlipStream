@@ -14,6 +14,12 @@
 //   thin    too slight or too flat to cast a shadow worth drawing (grass, rubble)
 //   afloat  it floats on the theme's sea (ThemeDef.terrain.sea) where the water is at least COVER.draft deep: broken sea ice
 //   along   it lies along the road instead of facing any way (ploughed snow)
+//   adrift  [below, above]: it stands on nothing; it drifts between those heights about the road's own level, tumbled
+//           any way up (rocks beside a road in open space)
+//   clear   metres it keeps from the road's edge, when that is more than the verge (drifting rocks stay out of a jet's corridor)
+//   range   the share of the usual drawing distance (COVER.far) it is drawn to: less than 1 for a piece of many triangles
+// A piece with textures inside its own file (an asteroid) is drawn with them here too, so a small one adrift beside the
+// road is the same rock as the large ones far off.
 // The plan reads the land only (terrain.js): its height, and its distance to the road, which already knows every
 // stretch of the lap. Nothing stands on the road, on its level verge or under a bridge; in a jet race the verge is the
 // flight corridor's width, so nothing stands in the corridor either.
@@ -23,6 +29,7 @@
 // three.js LOD objects, which the renderer updates from the camera by itself. Presentation only.
 import { Color, Euler, Group, InstancedMesh, LOD, Matrix4, Object3D, Quaternion, Vector3 } from 'three';
 import { MODEL_INFO, MODEL_SURFACES, modelShape } from './modelKit.js';
+import { bakedMaterial } from './modelMaterials.js';
 import { surfaceMaterial } from './scenery.js';
 
 export const COVER = Object.freeze({
@@ -47,8 +54,8 @@ const sstep = (a, b, x) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - 
 /** The kit pieces a cover spec asks for (main.js loads them with the scenery's). */
 export function coverModels(spec) { return spec ? [...new Set(spec.groups.flatMap((g) => g.ids))] : []; }
 
-/** Metres from the camera within which a group's piece is drawn: COVER.far times its radius at the group's mean scale. */
-export function coverRange(id, g) { return COVER.far * MODEL_INFO[id].bound * (g.sMin + (g.sMax - g.sMin) / 3); }
+/** Metres from the camera within which a group's piece is drawn: COVER.far times its radius at the group's mean scale, times the group's `range`. */
+export function coverRange(id, g) { return COVER.far * (g.range ?? 1) * MODEL_INFO[id].bound * (g.sMin + (g.sMax - g.sMin) / 3); }
 
 /**
  * Where everything stands. `rank` in [0, 1) says at which density an instance appears: the plan at density d is the
@@ -67,7 +74,7 @@ export function planCover(plan, spec, density = 1) {
     let r = hash2(i, j, seed + 3), g = null, gi = 0;
     for (; gi < G.length; gi++) {
       const q = G[gi];
-      if (d > q.reach) continue;
+      if (d > q.reach || d < (q.clear ?? 0)) continue;
       const patch = 0.12 + 0.88 * sstep(0.4, 0.62, 0.6 * vnoise(x / q.patch, z / q.patch, seed + 11 * gi + 5) + 0.4 * vnoise(x / (0.31 * q.patch), z / (0.31 * q.patch), seed + 11 * gi + 6));
       const p = q.fill * patch * (1 - sstep(q.full, q.reach, d));
       if (r < p) { g = q; r /= p; break; }
@@ -76,7 +83,9 @@ export function planCover(plan, spec, density = 1) {
     if (!g || r >= density) continue;
     const h = plan.heightAt(x, z);
     let y = h, sx = 0, sz = 0;
-    if (g.afloat) { if (sea === null || h > sea - C.draft) continue; y = sea; }
+    const k2 = hash2(i, j, seed + 9), k3 = hash2(i, j, seed + 10);
+    if (g.adrift) y = plan.datumAt(x, z) + g.adrift[0] + (g.adrift[1] - g.adrift[0]) * k2;
+    else if (g.afloat) { if (sea === null || h > sea - C.draft) continue; y = sea; }
     else {
       sx = (plan.heightAt(x + C.probe, z) - h) / C.probe; sz = (plan.heightAt(x, z + C.probe) - h) / C.probe;
       if (Math.hypot(sx, sz) > g.slope || (sea !== null && h < sea + C.shore)) continue;
@@ -86,7 +95,7 @@ export function planCover(plan, spec, density = 1) {
     const yaw = g.along ? Math.atan2(plan.roadDist(x - C.probe, z) - plan.roadDist(x + C.probe, z), plan.roadDist(x, z - C.probe) - plan.roadDist(x, z + C.probe)) + (turn < 0.5 ? Math.PI : 0) + 0.5 * (turn - 0.5) : 2 * Math.PI * turn;
     out.push({
       id: g.ids[Math.floor(hash2(i, j, seed + 7) * g.ids.length)], x, y, z, scale: g.sMin + (g.sMax - g.sMin) * k * k, yaw,
-      lean: [-Math.atan(sz) * lean, Math.atan(sx) * lean], rank: r, thin: !!g.thin, group: gi,       // about x and about z: up tips toward the ground's normal
+      lean: g.adrift ? [2 * Math.PI * k3, 2 * Math.PI * hash2(i, j, seed + 12)] : [-Math.atan(sz) * lean, Math.atan(sx) * lean], rank: r, thin: !!g.thin, group: gi,   // about x and about z: up tips toward the ground's normal
     });
   }
   return out;
@@ -99,6 +108,12 @@ export function createCover({ plan, spec, density = 1 }) {
   const group = new Group(); group.name = 'groundCover';
   const list = planCover(plan, spec, 1), C = COVER, mats = new Map(), owned = [], sets = [];
   const matOf = (k) => { if (!mats.has(k)) { const m = surfaceMaterial(spec.surfaces?.[k] ?? MODEL_SURFACES[k] ?? MODEL_SURFACES.rock, true); mats.set(k, m); owned.push(m); } return mats.get(k); };
+  // a piece with textures inside its own file: one material per piece, as scenery.js draws it at full size
+  const bakedOf = (id, k, maps) => {
+    const key = id + '|' + k;
+    if (!mats.has(key)) { const m = bakedMaterial(maps, spec.surfaces?.[k] ?? MODEL_SURFACES[k] ?? {}); mats.set(key, m); owned.push(m, ...new Set(Object.values(maps).filter(Boolean))); }
+    return mats.get(key);
+  };
   const by = new Map();                               // square|group|piece -> its instances
   for (const p of list) {
     if (!MODEL_INFO[p.id] || !modelShape(p.id)) continue;                      // a piece whose file has not loaded: left out
@@ -110,7 +125,7 @@ export function createCover({ plan, spec, density = 1 }) {
   const m = new Matrix4(), q = new Quaternion(), e = new Euler(), pv = new Vector3(), sv = new Vector3(), tint = new Color(), mid = new Vector3();
   for (const { far, items: mine } of by.values()) {
     mine.sort((a, b) => a.rank - b.rank);
-    const shape = modelShape(mine[0].id), ml = shape.surfaces.map(matOf);
+    const shape = modelShape(mine[0].id), ml = shape.surfaces.map((k) => (shape.maps?.[k] ? bakedOf(mine[0].id, k, shape.maps[k]) : matOf(k)));
     const im = new InstancedMesh(shape.body, ml.length === 1 ? ml[0] : ml, mine.length);
     mid.set(0, 0, 0); for (const p of mine) { mid.x += p.x; mid.y += p.y; mid.z += p.z; } mid.divideScalar(mine.length);
     let radius = 0;

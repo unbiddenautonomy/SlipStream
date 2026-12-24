@@ -15,7 +15,7 @@ const RULES = [['mesa', 'landform', 'ground'], ['butte', 'landform', 'ground'], 
   ['tower', 'building', 'ground'], ['arcology', 'building', 'ground'], ['tv_tower', 'building', 'ground'], ['pine', 'plant', 'ground'],
   ['scrub', 'plant', 'ground'], ['grass', 'plant', 'ground'], ['tree_', 'plant', 'ground'], ['rock_', 'rock', 'ground'],
   ['snow_pine', 'plant', 'ground'], ['snow_sapling', 'plant', 'ground'], ['snow_snag', 'plant', 'ground'], ['frost_', 'plant', 'ground'], ['snow_', 'rock', 'ground'], ['floe_', 'rock', 'ground'],
-  ['quartz', 'rock', 'ground'], ['asteroid', 'rock', 'centre'], ['boulder', 'rock', 'centre']];
+  ['quartz', 'rock', 'ground'], ['asteroid', 'rock', 'centre'], ['debris', 'rock', 'centre'], ['boulder', 'rock', 'centre']];
 /** Files that hold several pieces, one per node: the kind of their pieces, and the anchor of each (default first). */
 const KITS = { 'roadkit.glb': 'road', 'roadkit2.glb': 'road', 'obstacles.glb': 'obstacle', 'obstacles2.glb': 'obstacle' };
 const DECK = new Set(['pier_cap', 'pier_shaft', 'pier_footing', 'pylon_cap', 'pylon_shaft', 'arch_span']);

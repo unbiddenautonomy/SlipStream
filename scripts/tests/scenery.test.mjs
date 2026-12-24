@@ -38,6 +38,6 @@ test('scenery: every kit radius covers its unit shape by at most 2 cm', () => {
     for (const g of [shape.body, shape.accent]) if (g) g.dispose();
     n++;
   }
-  assert.ok(n >= 1, 'the built-in shape still in a kit (the monolith)');
+  assert.equal(n, 0, 'every kit is modelled pieces now: no built-in shape is placed');
   assert.deepEqual(Object.keys(PROP_SHAPES).sort(), ['antenna', 'arch', 'column', 'crystal', 'iceberg', 'mast', 'mesa', 'monolith', 'orb', 'slab', 'spire', 'tower']);
 });

@@ -22,7 +22,8 @@
 //
 // A piece with the surface 'baked' (asteroids, crystals) was sculpted at about 650 000 vertices and baked onto a light
 // mesh: its colour, relief, gloss and glow textures are inside its .glb, `maps.baked` = { map, normalMap, orm,
-// emissiveMap }, its UVs run 0 to 1, and modelMaterials.js bakedMaterial draws it. No other piece has `maps`.
+// emissiveMap }, its UVs run 0 to 1, and modelMaterials.js bakedMaterial draws it. No other piece has `maps`. debris_* is
+// the same stone and quartz as small broken pieces on 206 to 280 triangles, for drifting by the hundred.
 //
 // anchor says where the origin is: 'ground' (stands on the ground, sinks a few metres into it), 'waterline' (y = 0 is the
 // sea), 'centre' (unit-size rock: scale it up, tumble it), 'road' (road-edge piece for the RIGHT edge: road at -x, +z
@@ -67,6 +68,14 @@ export const MODEL_INFO = Object.freeze({
   butte_a: info('butte_a.glb', 'landform', 'ground', 123.2, [188.9, 127.2, 176.3], 7999, ['strata']),
   canyon_wall_a: info('canyon_wall_a.glb', 'landform', 'ground', 206.4, [405.4, 102.2, 161.8], 12000, ['strata']),
   canyon_wall_b: info('canyon_wall_b.glb', 'landform', 'ground', 151.5, [295.4, 77.4, 146.4], 8999, ['strata']),
+  debris_a: info('debris_a.glb', 'rock', 'centre', 1.088, [1.662, 1.764, 1.703], 280, ['baked']),
+  debris_b: info('debris_b.glb', 'rock', 'centre', 1.058, [1.89, 1.491, 1.635], 280, ['baked']),
+  debris_c: info('debris_c.glb', 'rock', 'centre', 0.974, [1.066, 1.852, 1.048], 280, ['baked']),
+  debris_d: info('debris_d.glb', 'rock', 'centre', 1.052, [1.882, 1.503, 1.465], 280, ['baked']),
+  debris_e: info('debris_e.glb', 'rock', 'centre', 1.14, [1.855, 1.638, 1.375], 280, ['baked']),
+  debris_quartz_a: info('debris_quartz_a.glb', 'rock', 'centre', 0.917, [1.352, 1.715, 0.891], 250, ['baked']),
+  debris_quartz_b: info('debris_quartz_b.glb', 'rock', 'centre', 0.862, [1.103, 1.577, 1.304], 250, ['baked']),
+  debris_quartz_c: info('debris_quartz_c.glb', 'rock', 'centre', 0.941, [1.144, 1.769, 0.783], 206, ['baked']),
   floe_ridge_a: info('floe_ridge_a.glb', 'rock', 'ground', 2.126, [4.102, 1.769, 2.967], 268, ['floe', 'snow']),
   floe_ridge_b: info('floe_ridge_b.glb', 'rock', 'ground', 1.796, [3.185, 2.222, 2.673], 219, ['floe', 'snow']),
   floe_rubble_a: info('floe_rubble_a.glb', 'rock', 'ground', 1.4, [2.069, 0.66, 2.31], 214, ['floe']),
