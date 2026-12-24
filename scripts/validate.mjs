@@ -209,7 +209,10 @@ export const LIMITS = Object.freeze({
     wallKeep: [0.45, 0.55], wallLost: [0.5, 1.3],   // a barricade head on: share of the speed kept, s it costs
     nip: 2.1,                   // m along the road in one step: a car that slips out from under a closing crusher
     beamLost: 0.5,              // s a laser costs at most; it never throws the car
-    deep: 0.05,                 // m a car may be inside a solid after a step
+    deep: 0.05,                 // m a car may be inside a solid, or another car, after a step
+    // two cars: a rub pushes and costs less than (m, m/s); a slam pushes (m); a tap swings the tail (degrees); a rear-end
+    // shifts speed (m/s); what is left of 90 m/s against a car that stands
+    rub: [1.2, 1], slam: [1.2, 3], tap: [3, 20], shunt: [4, 9], ram: [30, 50],
     every: 4, minImpacts: 250, minBreaks: 40,   // the rammer on every 4th circuit
     maxStep: 1, airMax: 1,      // m sideways in one step; s in the air after an impact
   },
@@ -232,9 +235,11 @@ export const LIMITS = Object.freeze({
     // when a fall began to end at the far side (FALL_LIP): before it speed 0xff741a08, combat 0x3d3bde91, fast 0xc64028c2
     // speed, combat and fast re-pinned by the contact pass (solid turrets and crushers, barricades that break): before it
     // speed 0x74d56c30, combat 0x7d4e3f20, fast 0x58a6193a. laps (no row is hit) and the four jet values did not move
-    22: { laps: 0xac1e7147, speed: 0xdb6c8237, combat: 0x75c6c16a, fast: 0x1f486b6b,
+    // speed, combat and fast re-pinned when cars began to hit each other by shape and mass (engine/carContact.js; rivals that
+    // notice a row late, not never): before it speed 0xdb6c8237, combat 0x75c6c16a, fast 0x1f486b6b. laps and jets did not move
+    22: { laps: 0xac1e7147, speed: 0x9076db43, combat: 0x7156108c, fast: 0x6b280e80,
       jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
-    24: { laps: 0xac1e7147, speed: 0xdb6c8237, combat: 0x75c6c16a, fast: 0x1f486b6b,
+    24: { laps: 0xac1e7147, speed: 0x9076db43, combat: 0x7156108c, fast: 0x6b280e80,
       jetSpeed: 0x0e98f684, jetCombat: 0x72d383c6, jetCourseSpeed: 0x786cc2aa, jetCourseCombat: 0x9839f62a },
   },
 });

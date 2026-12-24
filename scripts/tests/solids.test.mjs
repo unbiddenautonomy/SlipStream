@@ -85,7 +85,7 @@ test('less than half the front on it: the car slides off the corner, more slowly
 
 test('the flank of a turret is a rail that ends: a car steering into it slides along and leaves', () => {
   const { race, car, aux, row, hi } = rigRace({ speed: 60, lead: 9, x: 0 });
-  car.x = hi + TUNING.bump.WID / 2 + 0.6; aux.psiV = 0; race.solids.place(0);
+  car.x = hi + TUNING.bump.WID / 2 + 0.6; aux.psiV = 0; race.place(0);
   const input = full(); input.steer = -1;
   const ev = []; let deep = 0, slowest = Infinity;
   for (let k = 0; k < 0.6 / DT; k++) { race.step(input); race.drainEvents((e) => ev.push(e)); deep = Math.max(deep, race.solids.overlap(0)); slowest = Math.min(slowest, car.speed); }

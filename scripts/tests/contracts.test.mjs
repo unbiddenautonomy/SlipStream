@@ -18,9 +18,9 @@ test('enums', () => {
     'countdown_tick', 'go', 'launch_result', 'lap', 'finish', 'boost', 'drift_start', 'drift_tier', 'drift_release', 'drift_cancel',
     'overdrive_on', 'overdrive_off', 'wall_scrape', 'bump', 'hit', 'shield_block', 'limp_enter', 'limp_exit', 'wreck', 'respawn',
     'jump_launch', 'jump_land', 'near_miss', 'flow_up', 'flow_reset', 'pad', 'weapon_pickup', 'weapon_fire', 'absorb', 'slipstream',
-    'projectile_block', 'barrel_roll', 'deflect', 'ring', 'boundary', 'impact', 'obstacle_break',
+    'projectile_block', 'barrel_roll', 'deflect', 'ring', 'boundary', 'impact', 'obstacle_break', 'spin',
   ]);
-  assert.equal(Object.values(RACE_EVENTS).length, 37);
+  assert.equal(Object.values(RACE_EVENTS).length, 38);
   assert.equal(createRaceConfig().crestHops, true);
   assert.deepEqual(KEYMAP.musicToggle, ['KeyN']);
 });

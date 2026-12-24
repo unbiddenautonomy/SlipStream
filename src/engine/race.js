@@ -11,9 +11,11 @@ import {
 import { mulberry32, hash32, randInt } from './prng.js';
 import { carSolver, prepTrack, frameIdx } from './carPhysics.js';
 import { MIN_SPACING, O, activeObstacles, nextRowAfter } from './obstacles.js';
-import { pre, post, slipstream, resetFlow, launchRev, launchGrade, applyLaunch, onRoad } from './flowEnergy.js';
+import { pre, post, slipstream, resetFlow, launchRev, launchGrade, applyLaunch } from './flowEnergy.js';
 import { applyHeavyHit, createCombat, grant, step as combatStep, threatDistance } from './combat.js';
 import { createSolids } from './solids.js';
+import { createCarContacts } from './carContact.js';
+import { createBody, poseBody, keepBody } from './contact.js';
 import { createGhost, ghostStep } from './ghost.js';
 import { create as aiCreate, drive as aiDriveRacer } from './ai.js';
 import { jetSolver, createJetAux, prepJet, resetJet, jetBumps } from './jetPhysics.js';
@@ -33,6 +35,7 @@ export function createAux(spec) {
     spec: completeVehicleSpec(spec),
     // solver
     s: 0, psiV: 0, beta: 0, driftVis: 0, pitchVel: 0, aLat: 0, aG: TUNING.ai.AG_DEFAULT, suspVel: 0, rollVis: 0,
+    spinDir: 0, spinSafe: 0,                             // contact pass: the side it spins to, seconds until it can spin again
     spinVis: 0, spinVel: 0, sinceHit: 0,                 // impact pass: the fishtail after a hit, seconds since the last hit
     kickS: 0, kickX: 0, crashT: 0,                       // contact pass: the knock of a contact (m/s), seconds a crashed car still stands there
     falling: false, fallCause: '', hop: false, hopTime: 0, hopArmed: true, lastGroundS: 0,
@@ -120,9 +123,12 @@ export function createRace(track, config, options = {}) {
     // by obstacle id: the race time until which a broken obstacle is not whole (0: whole), and which of its barricades are
     // down until then (a bit each, from the left). Read-only for rendering.
     brokenUntil: new Float64Array(track.obstacles.length), panelsDown: new Uint8Array(track.obstacles.length),
-    // contact pass, per racer: where and how hard the contact behind its latest IMPACT (WALL_SCRAPE on an obstacle) was:
+    // contact pass, per racer: where and how hard the contact behind its latest IMPACT or BUMP (or WALL_SCRAPE on an obstacle) was:
     // race time, arc position, x, the normal out of what it hit, and the speed lost to it in m/s. Read-only for rendering.
     contact: racers.map(() => ({ time: -Infinity, s: 0, x: 0, ns: 0, nx: 0, strength: 0 })),
+    // the same while a car rubs along another: the latest step it did, where, the side the other is on, how fast they slide
+    rub: racers.map(() => ({ time: -Infinity, s: 0, x: 0, nx: 0, speed: 0 })),
+    bodies: racers.map(() => Object.assign(createBody(), { hl: BU.LEN / 2, hw: BU.WID / 2 })),      // cars: the box each one is, now and a step ago
     phase: 'grid', stepIndex: 0, time: T0, results: null, ghost: null, projectiles: [],
     playerAutopilot: !!options.playerAutopilot,
     inputs, slotOf, env: null, rng: raceRng,
@@ -144,10 +150,13 @@ export function createRace(track, config, options = {}) {
   // ---------------------------------------------------------------------------------------------- obstacle rows
   const solids = jetRace ? null : createSolids(race, { wreck });        // cars: engine/solids.js
   race.solids = solids;
+  const contacts = jetRace ? null : createCarContacts(race);            // engine/carContact.js
+  race.contacts = contacts;
   const place = (id) => {                                                // a racer was put on the road: which row comes next?
-    if (solids) solids.place(id);
+    if (solids) { poseBody(race.bodies[id], racers[id], aux[id]); keepBody(race.bodies[id]); solids.place(id); }
     else { const r = nextRowAfter(tk, aux[id].s); aux[id].nextRowK = r.k; aux[id].nextRowS = r.s; initJetPlanes(race, id); }
   };
+  race.place = place;                                                    // also for whoever moves a racer by hand (tests, tools)
   for (let id = 0; id < n; id++) place(id);
 
   // ---------------------------------------------------------------------------------------------- wreck and respawn
@@ -173,7 +182,7 @@ export function createRace(track, config, options = {}) {
     racer.isOverdrive = false; racer.isLimpMode = false; racer.limpTimer = 0; racer.stunTimer = 0; racer.empTimer = 0; racer.slipstream = 0;
     racer.speed = 0; racer.vy = 0; racer.y = 0; racer.isAirborne = false; racer.vx = 0; racer.pitch = 0;
     a.falling = false; a.psiV = 0; a.beta = 0; a.driftVis = 0; a.pitchVel = 0; a.hop = false; a.hopTime = 0; a.hopArmed = true;
-    a.spinVis = 0; a.spinVel = 0; a.kickS = 0; a.kickX = 0; a.crashT = 0; racer.damage = 0;      // the drone brings back a whole car
+    a.spinVis = 0; a.spinVel = 0; a.kickS = 0; a.kickX = 0; a.crashT = 0; a.spinSafe = 0; racer.spinTimer = 0; racer.yawSlip = 0; racer.damage = 0;      // the drone brings back a whole car
     a.slingshotArmed = false; a.padId = -1;
     // respawn point
     let s = a.s, gap = null;
@@ -195,40 +204,6 @@ export function createRace(track, config, options = {}) {
     racer.t = wrap01(s / L); racer.x = x;            // public: where the drone holds the car until it is back in play
   }
   race.wreck = wreck;
-
-  // ---------------------------------------------------------------------------------------------- bumps (05 section 5.5)
-  function bumps() {
-    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-      const a = racers[i], b = racers[j], A = aux[i], Bx = aux[j];
-      if (A.bumpCooldown[j] > 0) A.bumpCooldown[j] = Math.max(0, A.bumpCooldown[j] - dt);
-      if (a.respawnTimer > 0 || b.respawnTimer > 0 || !onRoad(a, A) || !onRoad(b, Bx)) continue;
-      if (a.branch && b.branch && a.branch !== b.branch) continue;
-      let dsab = (((Bx.s - A.s) % L) + L) % L; if (dsab > L / 2) dsab -= L;
-      const dx = b.x - a.x, os = BU.LEN - Math.abs(dsab), ox = BU.WID - Math.abs(dx);
-      if (os <= 0 || ox <= 0) continue;
-      const mA = A.spec.mass, mB = Bx.spec.mass, M = mA + mB;
-      if (ox < os) {                                   // side contact: separate laterally
-        const sgn = dx >= 0 ? 1 : -1, push = Math.min(ox, BU.PUSH * dt);
-        a.x -= (sgn * push * mB) / M; b.x += (sgn * push * mA) / M;
-        let vxa = a.speed * Math.sin(A.psiV), vxb = b.speed * Math.sin(Bx.psiV);
-        const vrel = (vxa - vxb) * sgn;                // > 0 while closing
-        if (vrel > 0) {
-          const J = (1 + BU.E_LAT) * vrel;
-          vxa -= (sgn * J * mB) / M; vxb += (sgn * J * mA) / M;
-          A.psiV = Math.asin(Math.max(-BU.VX_CAP, Math.min(BU.VX_CAP, vxa / Math.max(a.speed, 1))));
-          Bx.psiV = Math.asin(Math.max(-BU.VX_CAP, Math.min(BU.VX_CAP, vxb / Math.max(b.speed, 1))));
-          a.vx = a.speed * Math.sin(A.psiV); b.vx = b.speed * Math.sin(Bx.psiV);
-        }
-      } else {                                         // nose to tail
-        const front = dsab >= 0 ? b : a, rear = dsab >= 0 ? a : b, rearAux = dsab >= 0 ? A : Bx;
-        const mF = front === a ? mA : mB, mR = rear === a ? mA : mB;
-        const dv = rear.speed - front.speed;
-        if (dv > 0) { const J = (1 + BU.E_LONG) * dv; rear.speed -= (J * mF) / M; front.speed += (J * mR) / M; }
-        rearAux.s -= Math.min(os, BU.POS_FIX * dt); rear.t = wrap01(rearAux.s / L);
-      }
-      if (A.bumpCooldown[j] === 0) { emit(EV.BUMP, i, 0, '', j); A.bumpCooldown[j] = BU.COOLDOWN; }
-    }
-  }
 
   // ---------------------------------------------------------------------------------------------- laps and finish
   function laps(id, timePrev) {
@@ -308,6 +283,7 @@ export function createRace(track, config, options = {}) {
   }
 
   // ---------------------------------------------------------------------------------------------- the step
+  const letGo = (inp, brake) => { inp.throttle = 0; inp.brake = brake; inp.steer = 0; inp.airBrake = false; inp.overdrive = false; };
   race.step = function step(playerInput) {
     if (race.results) return;
     const timePrev = race.time;
@@ -347,8 +323,8 @@ export function createRace(track, config, options = {}) {
       if (c.respawnTimer > 0) continue;
       if (solids && solids.holds(id, dt)) {               // a wreck in front of an obstacle: nobody drives it
         if (c.respawnTimer > 0) continue;
-        inp.throttle = 0; inp.brake = 1; inp.steer = 0; inp.airBrake = false; inp.overdrive = false; inp.respawn = false; inp.fire = false; inp.absorb = false;
-      }
+        letGo(inp, 1); inp.respawn = false; inp.fire = false; inp.absorb = false;
+      } else if (c.spinTimer > 0) letGo(inp, IM.SPIN_BRAKE);  // it spins: it slides on along the road until it faces forward again
       const solver = solvers[c.vehicleType];
       if (!solver) throw new Error(`race: no solver registered for '${c.vehicleType}'`);
       pre(c, a, inp, env, dt);
@@ -360,10 +336,18 @@ export function createRace(track, config, options = {}) {
       if (a.out.wrecked) wreck(c, a.fallCause || 'gap');
       if (inp.respawn) wreck(c, 'manual');
     }
-    // 5. slipstream ; 6. bumps ; 7. obstacle rows ; 8. combat (Combat mode only)
+    // 5. slipstream ; 6. car contacts ; 7. obstacle rows ; 8. combat (Combat mode only)
     slipstream(racers, aux, env, dt);
     if (jetRace) { jetBumps(race, dt); jetElementsStep(race, applyHeavyHit); }
-    else { bumps(); solids.step(dt); }
+    else {
+      contacts.step(dt); solids.step(dt); contacts.settle(solids.against);
+      for (let id = 0; id < n; id++) {
+        const c = racers[id];
+        if (c.respawnTimer > 0) continue;
+        c.t = wrap01(aux[id].s / L); c.vx = c.speed * Math.sin(aux[id].psiV);
+        poseBody(race.bodies[id], c, aux[id]); keepBody(race.bodies[id]);
+      }
+    }
     if (config.mode === 'combat') combatStep(race, inputs, dt);
     // 9. laps, finish, respawn timers
     for (let id = 0; id < n; id++) { if (racers[id].respawnTimer === 0) laps(id, timePrev); else { if (!racers[id].finished) racers[id].totalTime = Math.max(0, time); } respawnTick(id); }

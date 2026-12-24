@@ -141,7 +141,8 @@ export function createGhostPlayer(record) {
       readSample(samples, i, a); readSample(samples, i + 1, b);
       out.t = wrap01(a.t + deltaT(a.t, b.t) * g);
       out.x = a.x + (b.x - a.x) * g; out.y = a.y + (b.y - a.y) * g;
-      out.heading = a.heading + (b.heading - a.heading) * g; out.pitch = a.pitch + (b.pitch - a.pitch) * g;
+      let dh = b.heading - a.heading; dh -= TWO_PI * Math.round(dh / TWO_PI);      // the short way round too: a car that spun
+      out.heading = a.heading + dh * g; out.pitch = a.pitch + (b.pitch - a.pitch) * g;
       out.speed = a.speed + (b.speed - a.speed) * g;
       out.flags = a.flags;
       const ra = flagsRoll(a.flags); let dr = flagsRoll(b.flags) - ra;       // the short way round: a barrel roll passes pi

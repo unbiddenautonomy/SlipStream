@@ -9,7 +9,7 @@ import { RACE_EVENTS, wrap01 } from '../contracts.js';
 import { clamp, lerp } from './prng.js';
 import { tilt } from './trackProfile.js';
 import { prepRows, MIN_SPACING } from './obstacles.js';
-import { stepSpin, stepKick } from './impact.js';
+import { stepSpin, stepKick, stepSpinOut } from './impact.js';
 import { TUNING } from './tuning.js';
 
 const C = TUNING.car;
@@ -88,6 +88,22 @@ export function giveBoost(state, env, power, time, detail) {
 }
 
 function endDrift(state) { state.driftDir = 0; state.driftCharge = 0; state.driftTier = 0; }
+
+const LIM = [0, 0];
+const isSplit = (fr, extra, lift) => fr.profileType === 'split' && (extra > C.SPLIT_ACTIVE || lift > C.SPLIT_ACTIVE);
+/** How far across the road the middle of a car can be: [lo, hi] between the rails, or of its branch of a split. */
+function lateralRange(split, W, extra, lift, branch, out) {
+  if (split) {
+    const inner = extra + C.CAR_HALF * Math.min(1, Math.max(extra, lift) / C.SPLIT_EASE), outer = W / 2 + extra - C.CAR_HALF;
+    if (branch > 0) { out[0] = inner; out[1] = outer; } else { out[0] = -outer; out[1] = -inner; }
+  } else { out[1] = W / 2 - C.CAR_HALF; out[0] = -out[1]; }
+}
+/** The same at arc position s, for the contacts; false where there is no rail to hold a car. */
+export function roadLimits(tk, s, branch, out) {
+  const q = s / tk.ds, fr = tk.track.frames[frameIdx(tk, s)], extra = sample(tk.extra, q), lift = sample(tk.lift, q), split = isSplit(fr, extra, lift);
+  lateralRange(split, sample(tk.W, q), extra, lift, branch, out);
+  return fr.hasRails || split;
+}
 
 // ------------------------------------------------------------------------------------------------ the step (05 §5.3)
 function step(state, input, env, dt) {
@@ -257,13 +273,10 @@ function step(state, input, env, dt) {
   if (state.boostTimer > 0) { state.boostTimer -= dt; if (state.boostTimer <= 0) { state.boostTimer = 0; state.boostPower = 0; } }
 
   // 11. lateral limits: rails, split branches, open edges
-  const splitActive = fr.profileType === 'split' && (extra > C.SPLIT_ACTIVE || lift > C.SPLIT_ACTIVE);
+  const splitActive = isSplit(fr, extra, lift);
   if (splitActive) { if (state.branch === 0) state.branch = state.x >= 0 ? 1 : -1; } else state.branch = 0;
-  let lo, hi;
-  if (splitActive) {
-    const inner = extra + C.CAR_HALF * Math.min(1, Math.max(extra, lift) / C.SPLIT_EASE), outer = W / 2 + extra - C.CAR_HALF;
-    if (state.branch > 0) { lo = inner; hi = outer; } else { lo = -outer; hi = -inner; }
-  } else { hi = W / 2 - C.CAR_HALF; lo = -hi; }
+  lateralRange(splitActive, W, extra, lift, state.branch, LIM);
+  const lo = LIM[0], hi = LIM[1];
   state.isScraping = false;
   if (!fr.hasRails && !splitActive) {
     if (!state.isAirborne && Math.abs(state.x) > W / 2 + C.EDGE_FALL) {   // over an open edge (abyss bridge)
@@ -303,7 +316,7 @@ function step(state, input, env, dt) {
   // 13. public state
   state.t = wrap01(aux.s / tk.L);
   state.vx = state.speed * Math.sin(aux.psiV);
-  state.yawSlip = aux.beta + aux.driftVis + stepSpin(aux, dt);         // impact pass: plus the fishtail after a hit (0 otherwise)
+  state.yawSlip = aux.beta + aux.driftVis + stepSpin(aux, dt) + stepSpinOut(state, aux, dt);    // contact pass: plus the fishtail or the spin after a hit (0 otherwise)
   state.throttle = thr;
   state.roll = aux.rollVis;
   if (grounded) aux.lastGroundS = aux.s;

@@ -94,7 +94,25 @@ const slip = {
 };
 
 // ------------------------------------------------------------------------------------------------ contact (05 §5.5 to 5.7)
-const bump = { LEN: 4.2, WID: 1.8, PUSH: 6, POS_FIX: 8, E_LAT: 0.3, E_LONG: 0.2, COOLDOWN: 0.5, VX_CAP: 0.95 };
+const bump = { LEN: 4.2, WID: 1.8, COOLDOWN: 0.5 };     // the box a car is (length, width); COOLDOWN: s between two reports of a pair of jets
+// ------------------------------------------------------------------------------------------------ cars against cars (engine/carContact.js)
+const contact = {
+  REACH: 5.2, HEIGHT: 1.1,      // m along or across the road, and of height, at which two cars can still touch
+  E_LAT: 0.2, E_LONG: 0.1, FRICTION: 0.25,  // share of the closing speed a side and an end give back; friction of body on body
+  GYRATION: 1.4,                // m: how hard a car is to turn (a box of its size: 1.32)
+  // a contact is reported once: again after FRESH s apart, or when it gets much harder than the last report, which fades (1/s)
+  FRESH: 0.3, TELL_V: 0.3, FORGET: 6,       // TELL_V: m/s two cars have to close with
+  KNOCK_V: 3, CRASH_V: 25,      // m/s of closing speed: under the first a rub, from the second a crash for both
+  CRASH_KEEP: 0.85,             // share of its new speed a car keeps after a crash
+  KICK_MAX: 14,                 // m/s sideways a knock has at most
+  EDGE_SOFT: 0.3, EDGE_HARD: 8, // on a road without rails a contact under EDGE_HARD m/s pushes a car outward by this share only
+  // turning: from SPIN_W rad/s a car hit behind its middle spins (hit at the nose it takes 1 / NOSE as much); less swings the tail
+  SPIN_W: 1.7, NOSE: 0.55, SPIN_V_MIN: 18, SWING: 1, SWING_MAX: 5,
+  LEAN: 0.02, LEAN_MAX: 0.12, DIP: 0.16, DIP_MAX: 2.2,       // rad of lean per m/s sideways; m/s into the suspension per m/s lost
+  DAMAGE_MIN: 6, DAMAGE: 0.01,  // racer.damage per m/s of closing speed above the minimum
+  ROUNDS: 6,                    // passes in which cars that stand three abreast are moved out of each other
+  SINK: 0.25, SINK_V: 12,       // a car that landed on another: deeper than this (m) they slide apart at SINK_V m/s
+};
 
 const hit = {
   IFRAMES: 0.9, HIT_HALF: 0.75, SHIELD_BLOCK_COST: 1.5, SHIELD_BLOCK_IFRAMES: 0.3, MINE_EMP: 1.5,
@@ -107,6 +125,7 @@ const hit = {
     laser_sweep: { drain: 30, speed: 0.80, stun: 0.3 },
     crusher: { drain: 40, speed: 0.50, stun: 0.6 },
     pulse_ring: { drain: 30, speed: 0.75, stun: 0.4 },
+    car: { drain: 15, speed: 1, stun: 0.3 },           // a crash with another car (contact pass)
     // aerial hazards (Stage 4, jets only)
     sky_net: { drain: 25, speed: 0.75, stun: 0.3 },
     drone_curtain: { drain: 30, speed: 0.70, stun: 0.4 },
@@ -138,6 +157,8 @@ const impact = {
   SUSP_KICK: 2.2, SUSP_CLIP: 0.3,           // m/s into the suspension head on (the nose dives); the share of it for a clip
   // the knock: a velocity a contact adds to the car's own drive, spent against the road (1/s, and the speed it ends at)
   KICK_LAMBDA: 4, KICK_REST: 0.05,
+  // a spin: s it takes, how fast it starts (1: evenly), the brake meanwhile, s after it in which the car cannot spin again
+  SPIN_TIME: 1.2, SPIN_EASE: 1.8, SPIN_BRAKE: 0.7, SPIN_SAFE: 2,
   BREAK_TIME: 7,                // s a broken barricade stays down
   // it is back only when no car is close: REARM_LEAD before its time the race looks REARM_CLEAR metres back along the
   // road, and with a car there it stays down REARM_RETRY longer. The last REARM_LEAD seconds are for showing it rise.
@@ -279,15 +300,17 @@ const ai = {
   TRAFFIC_LOOK: 45, TRAFFIC_CLOSING: -1, TRAFFIC_WIDTH: 2.6, TRAFFIC_SIDE: 3.2,
   FOLLOW_DIST: 14, FOLLOW_WIDTH: 2.2, FOLLOW_GAP: 7, FOLLOW_GAIN: 1.0, FOLLOW_BAND: 3,
   SIDE_LEN: 5.5, SIDE_GAP: 3.0, LINE_BIAS_MIN_W: 18,
+  // a car ahead that is CLOSING m/s slower or more: seen LOOK seconds before the contact (at skill 0 and 1), passed SIDE m beside it
+  HAZARD: { CLOSING: 14, LOOK: [1.3, 2.4], SIDE: 4.0, ROOM: 6 },
   AG_DEFAULT: 30,               // aG before the first solver step
   // game layer
   // skill sets two things: the share of the grip a rival plans its corners with (PACE), and the share of the top speed it
   // reaches on a straight (EFFORT). At skill 1 both are what the Ace medal times were fitted to
   PACE_MIN: 0.32, PACE_MAX: 0.90, EFFORT_MIN: 0.70, SKILL_SPREAD: 0.20, LINE_BIAS_STEP: 0.9, DRIFT_SKILL_MIN: 0.5,
   // mistakes: the chance at skill 0, falling to none at skill 1, times PRESSURE while the player's car is within
-  // PRESSURE_DIST metres behind. ROW: an obstacle row not seen, per row. CORNER: a corner taken at OVER times the speed
+  // PRESSURE_DIST metres behind. ROW: an obstacle row noticed only LATE seconds before it, per row. CORNER: a corner taken at OVER times the speed
   // the grip allows, per corner. EDGE: a wheel over the side of a road without rails, per bridge
-  MISTAKE: { ROW: 0.18, CORNER: 0.17, OVER: [1.03, 1.20], EDGE: 0.12, EDGE_OUT: 2.5, PRESSURE: 2, PRESSURE_DIST: 60, CORNER_V: 0.90 },
+  MISTAKE: { ROW: 0.18, LATE: [0.35, 0.8], CORNER: 0.17, OVER: [1.03, 1.20], EDGE: 0.12, EDGE_OUT: 2.5, PRESSURE: 2, PRESSURE_DIST: 60, CORNER_V: 0.90 },
   // the pack waits for a player who fell behind and keeps up with one who got away: the most it slows and speeds up, at
   // skill 0 and at skill 1
   RUBBER: { ENABLED: true, NEAR: 60, FAR: 300, SLOW: [0.18, 0.10], FAST: [0.02, 0.04], LAMBDA: 0.5 },
@@ -346,4 +369,4 @@ const input = {
   TAP_HOLD: 0.2,                 // s: the first of the two must be let go this soon, so holding a turn and tapping again is no roll
 };
 
-export const TUNING = deepFreeze({ car, flow, energy, boost: boosts, launch, slip, bump, hit, impact, solid, combat, race, ai, camera, audio, input, jet, jetAi });
+export const TUNING = deepFreeze({ car, flow, energy, boost: boosts, launch, slip, bump, hit, impact, solid, contact, combat, race, ai, camera, audio, input, jet, jetAi });

@@ -106,7 +106,7 @@ export function createCameraRig(camera) {
 
   /** The direction the camera wants to face: travel direction plus a share of the visual drift angle. */
   function facing(p, q, share, out) {
-    const h = q.psiVel + share * p.yawSlip;
+    const h = q.psiVel + (p.spinTimer > 0 ? 0 : share * p.yawSlip);      // the view does not go round with a car that spins
     return out.copy(fr.tangent).multiplyScalar(Math.cos(h)).addScaledVector(eX, Math.sin(h)).normalize();
   }
 

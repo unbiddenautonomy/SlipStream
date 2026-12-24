@@ -62,7 +62,7 @@ test('10,000 random pairs: mirrored scenes mirror, moving out along the normal c
     assert.equal(!!o, !!m, `pair ${k}`);
     if (!o) continue;
     hits++;
-    for (const v of Object.values(o)) assert.ok(Number.isFinite(v), `pair ${k}`);
+    for (const v of Object.values(o)) assert.ok(typeof v === 'boolean' || Number.isFinite(v), `pair ${k}`);
     assert.ok(near(Math.hypot(o.ns, o.nx), 1, 1e-9) && o.depth > 0 && o.share >= 0);
     assert.ok(near(o.ns, m.ns, 1e-9) && near(o.nx, -m.nx, 1e-9) && near(o.depth, m.depth, 1e-9) && near(o.s, m.s, 1e-6) && near(o.x, -m.x, 1e-6) && near(o.share, m.share, 1e-9), `pair ${k}: ${JSON.stringify([o, m])}`);
     a.s += o.ns * o.depth; a.x += o.nx * o.depth;
