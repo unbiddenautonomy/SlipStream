@@ -248,8 +248,8 @@ test('the default build: 362 km/h, 3.12 g, drift boost in 1.82 s, 6.25 s of Over
 
 test('stat ranges over the 112 builds, and bars that run from the floor at the worst build to 1 at the best', () => {
   const R = statRanges(base);
-  const want = { topSpeed: [350.946, 372.69], overdrive: [412.2212, 443.011], sprint: [2.3294, 2.4606], grip: [2.9204, 3.749], gripFast: [2.7872, 3.749],
-    gripWall: [2.3402, 4.18], driftCharge: [1.4815, 2.3529], overdriveTime: [4.3478, 8.4375], recharge: [2.5, 3.375], air: [85, 140] };
+  const want = { topSpeed: [350.946, 372.69], overdrive: [412.2212, 443.011], sprint: [2.3294, 2.4606], grip: [3.0414, 3.749], gripFast: [2.7373, 3.8296],
+    gripWall: [2.321, 4.18], driftCharge: [1.4815, 2.3529], overdriveTime: [4.3478, 8.4375], recharge: [2.5, 3.375], air: [85, 140] };
   for (const st of STATS) { near(R[st.id][0], want[st.id][0], 1e-4, `${st.id} worst or lowest`); near(R[st.id][1], want[st.id][1], 1e-4, `${st.id} highest`); }
   assert.equal(BAR_FLOOR, 0.14);
   const top = STATS.find((s) => s.id === 'topSpeed'), sprint = STATS.find((s) => s.id === 'sprint');
@@ -266,7 +266,7 @@ test('compareStats: hovering the Swan-Neck Wing on the default build', () => {
   assert.deepEqual([rows.sprint.text, rows.sprint.deltaText, rows.sprint.verdict], ['2.43', '+0.02', -1], 'a longer sprint is worse');
   assert.deepEqual([rows.air.text, rows.air.deltaText, rows.air.verdict], ['100', '−40', -1]);
   assert.deepEqual([rows.recharge.deltaText, rows.recharge.verdict, rows.recharge.from, rows.recharge.to], ['', 0, 1, 1]);
-  near(rows.topSpeed.from, 0.5693, 5e-4); near(rows.topSpeed.to, 0.14, 5e-4); near(rows.grip.from, 0.3516, 5e-4); near(rows.grip.to, 0.7177, 5e-4);
+  near(rows.topSpeed.from, 0.5693, 5e-4); near(rows.topSpeed.to, 0.14, 5e-4); near(rows.grip.from, 0.2406, 5e-4); near(rows.grip.to, 0.6694, 5e-4);
   // no candidate: the equipped build against itself changes nothing
   for (const r of compareStats(a, a, R)) { assert.equal(r.verdict, 0); assert.equal(r.deltaText, ''); assert.equal(r.from, r.to); }
 });
@@ -285,7 +285,7 @@ test('partEffects: the four largest changes a part would make to the equipped bu
   assert.deepEqual(fx('swan_neck_wing'), ['Air control −40% (bad)', 'Top speed −11 km/h (bad)', 'Cornering grip +0.35 g (good)', 'Landing boost +40% (good)']);
   assert.deepEqual(fx('argent_lt'), ['Drafting recharge +120% (good)', 'Recharge −0.88 /s (bad)', 'Air control −55% (bad)', 'Limp Mode +54% (bad)'], 'the silver car brings its reactor and tail: the card shows the whole change');
   assert.deepEqual(fx('riptide_rs'), ['0 to 200 km/h −0.07 s (good)', 'Overdrive time −0.6 s (bad)', 'Drift rotation +10% (good)', 'Mass −10%']);
-  assert.deepEqual(fx('drift_forged'), ['Drift boost charge −0.34 s (good)', 'Tyre-led grip', 'High-speed grip −0.25 g (bad)', 'Drift angle +20%']);
+  assert.deepEqual(fx('drift_forged'), ['Drift boost charge −0.34 s (good)', 'High-speed grip −0.39 g (bad)', 'Tyre-led grip', 'Drift angle +20%']);
   assert.deepEqual(fx('basilisk_xp'), ['Overdrive time −1.3 s (bad)', 'Capacitor −20% (bad)', 'Mass −18%', 'Cornering grip +0.09 g (good)']);
   assert.deepEqual(fx('vortex_blades'), ['Drift boost charge +0.53 s (bad)', 'Wall and banking grip +1.04 g (good)', 'Magnet-led grip', 'Cornering grip +0.13 g (good)']);
   assert.deepEqual(fx('hex_drive'), ['Recharge −0.88 /s (bad)', 'Limp Mode +54% (bad)', 'Overdrive speed +16 km/h (good)', 'Overdrive time −0.8 s (bad)']);

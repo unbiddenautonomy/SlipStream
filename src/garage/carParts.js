@@ -7,12 +7,13 @@
 //
 // The catalog is the modelled cars and their own parts (carFiles.js): the white hypercar, which is the default build,
 // the green prototype, the silver streamliner and the blue roadster. The white car's four keep the ids and the numbers
-// they had as code-drawn parts. Five more carry the numbers of retired code-drawn parts of the first catalog, which
-// were balanced against them: the green car's four those of Dart Mk1, Mag Claws, Overdrive Turbine and Tri-Wing
-// Downforce, the blue car's wheels those of Drift Slicks. The silver car's chassis, reactor and wing started from Titan
-// Rig, Slipstream Siphon and Low-Drag Fin; those three were balanced as parts anyone could mix, and as one car that
-// takes nothing else they were slow, so the car launches a little harder, its reactor adds top speed and its tail
-// keeps more downforce. The silver car's wheels and the blue car's chassis, reactor and wing have numbers of their own.
+// they had as code-drawn parts. The green car's four carry the numbers of the retired Dart Mk1, Mag Claws, Overdrive
+// Turbine and Tri-Wing Downforce, which were balanced against them on the first tracks. The other eight were set by
+// measurement on the winding circuits of grammar version 2 (`--balance`), each inside the range the white and green
+// parts span there: the silver car's chassis, reactor and tail started from Titan Rig, Slipstream Siphon and Low-Drag
+// Fin (as one car that takes nothing else those were slow, so the chassis launches harder, the reactor adds top speed
+// and the tail makes downforce instead of shedding it), the blue car's wheels from Drift Slicks (less grip: on slow
+// corners their tyre-led grip and quick drift boost were worth 1.5% of a lap).
 // The silver reactor and tail keep the top speed of the fastest build (x 1.01 x 1.025) under DESIGN_SPEED_FLOOR.
 // A stored build that names a retired id loads with the default part of the slot.
 import { VEHICLE_SPEC_RANGES, VEHICLE_SPEC_OPTIONAL_RANGES, CAR_PART_SLOTS, CAR_KIT_SLOTS, CAR_KIT_REMOVABLE, KIT_STOCK, KIT_NONE } from '../contracts.js';
@@ -29,8 +30,8 @@ export const PARTS = Object.freeze({
   // ---- mag-wheels
   hybrid_tread: { slot: 'wheels', of: 'interceptor_v8', name: 'Halo Spokes', set: { surfaceGripFactor: 0.50 }, mul: { lateralGrip: 1.01, driftChargeRate: 1.10, landingStability: 1.15 } },
   vortex_blades: { slot: 'wheels', of: 'basilisk_xp', name: 'Vortex Blades', set: { surfaceGripFactor: 0.30 }, mul: { lateralGrip: 1.16, bankedGrip: 1.28, driftChargeRate: 0.85 } },
-  aero_discs: { slot: 'wheels', of: 'argent_lt', name: 'Aero Discs', set: { surfaceGripFactor: 0.45 }, mul: { highSpeedGrip: 1.08, aerodynamicDrag: 0.90, driftChargeRate: 0.92 } },
-  drift_forged: { slot: 'wheels', of: 'riptide_rs', name: 'Drift Forged', set: { surfaceGripFactor: 0.70 }, mul: { lateralGrip: 0.94, driftChargeRate: 1.35, maxSlipAngle: 1.20, highSpeedGrip: 0.90 } },
+  aero_discs: { slot: 'wheels', of: 'argent_lt', name: 'Aero Discs', set: { surfaceGripFactor: 0.50 }, mul: { highSpeedGrip: 1.08, aerodynamicDrag: 0.90, driftChargeRate: 0.95 } },
+  drift_forged: { slot: 'wheels', of: 'riptide_rs', name: 'Drift Forged', set: { surfaceGripFactor: 0.70 }, mul: { lateralGrip: 0.895, driftChargeRate: 1.35, maxSlipAngle: 1.20, highSpeedGrip: 0.90 } },
   // ---- reactor core
   capacitor_bank: { slot: 'reactor', of: 'interceptor_v8', name: 'Gemini Core', mul: { passiveRecharge: 1.35, limpDuration: 0.65, topSpeed: 1.005 } },
   hex_drive: { slot: 'reactor', of: 'basilisk_xp', name: 'Hex Drive', mul: { topSpeed: 1.015, overdriveSpeedBonus: 1.18, overdriveDrain: 1.15 } },
@@ -39,7 +40,7 @@ export const PARTS = Object.freeze({
   // ---- aero wings
   active_canards: { slot: 'wing', of: 'interceptor_v8', name: 'Active Wing', mul: { airBrakeTurnRate: 1.35, airPitchAuthority: 1.40, flowComboGain: 1.15 } },
   swan_neck_wing: { slot: 'wing', of: 'basilisk_xp', name: 'Swan-Neck Wing', mul: { magDownforce: 1.14, landingBoost: 1.40, topSpeed: 0.97 } },
-  longtail_fin: { slot: 'wing', of: 'argent_lt', ownOnly: true, name: 'Longtail Fin', mul: { topSpeed: 1.025, aerodynamicDrag: 0.85, airPitchAuthority: 0.85, magDownforce: 0.96 } },
+  longtail_fin: { slot: 'wing', of: 'argent_lt', ownOnly: true, name: 'Longtail Fin', mul: { topSpeed: 1.025, aerodynamicDrag: 0.85, airPitchAuthority: 0.85, magDownforce: 1.05, highSpeedGrip: 1.05 } },
   clubsport_wing: { slot: 'wing', of: 'riptide_rs', name: 'Clubsport Wing', mul: { magDownforce: 1.06, highSpeedGrip: 1.03, topSpeed: 0.98 } },
 });
 export const PART_IDS = Object.freeze(Object.keys(PARTS));

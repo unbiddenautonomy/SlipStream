@@ -137,7 +137,7 @@ export const LIMITS = Object.freeze({
     builds: 112, rivalRaces: 1120,   // hard: every build that fits (carParts.allBuilds); grids drawn, the player's build walking through every build 10 times
     lapTracks: [3, 41, 79, 116], pace: 0.9,   // one catalog track per theme and tier
     falls: 0, wallSeconds: 1.0, spreadMax: 4.0,   // soft
-    ref: { wall: '0.01', spread: '2.34' },
+    ref: { wall: '0', spread: '3.78' },      // 3.76 with the white and green cars alone; 1.82 on the tracks of grammar version 1
   },
   cars: {                       // Stage 3: every part and every build as geometry, both detail levels, and their streamlines
     builds: 112, clipMax: 0.001, groundMin: 0.005, flowRatioMin: 1.01,   // hard (reference 0.0000 / 0.0004 m, 0.008 m, 1.0150)
@@ -165,8 +165,11 @@ export const LIMITS = Object.freeze({
     trackEvery: 3, trialLaps: 3,              // 40 tracks, laps 2 and 3 timed
     falls: 0, wallSeconds: 6, spreadMax: 3.0, fastestMin: -3.0, slowestMax: 0.75, slotGapMax: 1.0,   // soft
     packSeeds: 9, packSeed: 5, packLaps: 2, packSkill: 0.8, packMode: 'speed', placeBand: [3.7, 5.3],   // soft
-    ref: { wall: '0.92', spread: '1.32', fastest: '-1.97', slowest: '-0.65', slotGap: '0.51', placeBest: '4.12', placeWorst: '4.84',
-      fastestBuild: 'basilisk_xp + hybrid_tread + hex_drive + active_canards', slowestBuild: 'interceptor_v8 + drift_forged + quad_pulse + clubsport_wing' },
+    // Measured on the circuits of grammar version 2. Spread, fastest and slot gap are over their limits there, and were
+    // with the white and green cars alone (3.53, -4.05, 2.23): the Swan-Neck Wing against the Active Wing, whose numbers
+    // were set on the faster tracks of version 1 (then 1.11, -1.97, 0.50). The limits stand until those two are retuned.
+    ref: { wall: '2.04', spread: '3.60', fastest: '-4.12', slowest: '-0.52', slotGap: '2.21', placeBest: '4.12', placeWorst: '4.89',
+      fastestBuild: 'basilisk_xp + aero_discs + hex_drive + swan_neck_wing', slowestBuild: 'interceptor_v8 + vortex_blades + quad_pulse + active_canards' },
   },
   // Physics fingerprints, one row per Node major. The solver uses Math.sin, cos and exp, which repeat exactly on one
   // engine and are not promised to across engines: a fingerprint is hard on a major that has a row and a report on any
