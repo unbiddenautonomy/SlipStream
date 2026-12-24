@@ -24,6 +24,7 @@ export const SURFACE = Object.freeze({
   sand: Object.freeze({ tile: 14, relief: 2.2 }),      // open ground, seen from above (terrain.js)
   snow: Object.freeze({ tile: 18, relief: 1.6 }),
   sandstone: Object.freeze({ tile: 2.4 }),                         // stones you pass at a few metres: grain, thin beds, pits
+  floe: Object.freeze({ tile: 3 }),                                // broken sea ice at a few metres: fracture veils, bubbles
   leaves: Object.freeze({ tile: 1.2, relief: 4 }),                 // the leaf mass of a bush: small leaves over dark gaps
 });
 
@@ -252,6 +253,21 @@ export function sandstoneLayers(size, style) {
 }
 
 /**
+ * Broken sea ice close up: clear and cloudy patches, white fracture lines with a veil on one side, trains of bubbles.
+ * Near white, because a modelled piece multiplies its own colour in. style = { ice, cloud, seed }.
+ */
+export function floeLayers(size, style) {
+  const L = makeLayers(size), ice = lin(style.ice), cloud = lin(style.cloud), seed = style.seed | 0;
+  return paint(L, (u, v, p) => {
+    const n = fbm(u, v, 3, seed, 5), c1 = fbm(u, v, 2, seed + 5, 4) - 0.5, c2 = fbm(u, v, 4, seed + 9, 3) - 0.5, line = Math.max(1 - Math.abs(c1) / 0.007, 0.7 * (1 - Math.abs(c2) / 0.006), 0);
+    const veil = c1 > 0 ? Math.max(0, 1 - c1 / 0.07) * 0.45 : 0, bubble = Math.max(0, valueNoise(u, v, 90, seed + 13) - 0.8) * 3 * Math.max(0, fbm(u, v, 5, seed + 15, 2) - 0.45) * 4;
+    const w = Math.min(1, Math.max(0, (n - 0.42) * 2.2) + 0.8 * line + veil + bubble);
+    p.r = ice[0] + (cloud[0] - ice[0]) * w; p.g = ice[1] + (cloud[1] - ice[1]) * w; p.b = ice[2] + (cloud[2] - ice[2]) * w;
+    p.rough = 0.16 + 0.5 * w; p.metal = 0; p.h = 0.5 + 0.3 * (n - 0.5) - 0.12 * line;
+  });
+}
+
+/**
  * A bush's leaf mass: five layers of small leaves turned every way, the lower ones in the shade of the upper ones, and dark
  * gaps between them. Grey, because a modelled plant multiplies its own colour in. style = { color, gap, cells, seed }.
  */
@@ -271,7 +287,7 @@ export function leavesLayers(size, style) {
   });
 }
 
-export const SURFACE_LAYERS = Object.freeze({ facade: facadeLayers, curtain: curtainLayers, slit: slitLayers, roof: roofLayers, concrete: concreteLayers, stone: stoneLayers, ice: iceLayers, rock: rockLayers, steel: steelLayers, strata: strataLayers, sand: sandLayers, snow: snowLayers, sandstone: sandstoneLayers, leaves: leavesLayers });
+export const SURFACE_LAYERS = Object.freeze({ facade: facadeLayers, curtain: curtainLayers, slit: slitLayers, roof: roofLayers, concrete: concreteLayers, stone: stoneLayers, ice: iceLayers, rock: rockLayers, steel: steelLayers, strata: strataLayers, sand: sandLayers, snow: snowLayers, sandstone: sandstoneLayers, floe: floeLayers, leaves: leavesLayers });
 
 const cache = new Map();
 /**

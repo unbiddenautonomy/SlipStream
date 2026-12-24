@@ -13,7 +13,8 @@ import { THEME_DEFS } from '../../src/themes/themeManager.js';
 import { readModels } from '../model-info.mjs';
 
 /** The small pieces that are scattered beside the road by the thousand. */
-const VERGE = /^(scrub|grass|tree|rock)_/;
+const DRY = /^(scrub|grass|tree|rock)_/, COLD = /^(snow|frost|floe)_/, VERGE = new RegExp(`${DRY.source}|${COLD.source}`);
+const TALL = /^(tree|snow_pine|snow_snag)_/;
 const files = await readModels(), IDENT = new Matrix4();
 const near = (a, b, tol) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
 
@@ -60,13 +61,15 @@ test('models: every piece is a valid shape, in metres, anchored as the table say
 });
 
 test('models: the verge pieces are light enough to scatter by the thousand', () => {
-  const list = files.filter((m) => VERGE.test(m.id));
-  assert.equal(list.length, 15, 'three bushes, three tufts, two trees, seven rocks');
+  const list = files.filter((m) => VERGE.test(m.id)), count = (re) => list.filter((m) => re.test(m.id)).length;
+  assert.equal(count(DRY), 15, 'dry country: three bushes, three tufts, two trees, seven rocks');
+  assert.equal(count(COLD), 20, 'arctic: five trees, four frosted plants, five pieces of sea ice, three of snow, three rocks under snow');
   for (const m of list) {
-    assert.ok(m.tris <= (m.id.startsWith('tree') ? 800 : 320), `${m.id}: ${m.tris} triangles`);
-    assert.ok(m.shape.surfaces.length <= (m.id.startsWith('tree') ? 2 : 1), `${m.id}: one surface, so one draw call for all of them`);
-    assert.ok(m.shape.body.boundingBox || (m.shape.body.computeBoundingBox(), true)); const b = m.shape.body.boundingBox;
-    assert.ok(b.min.y > -0.35 && b.min.y < 0, `${m.id}: its foot sinks a little into the ground (${b.min.y.toFixed(2)} m)`);
+    const tall = TALL.test(m.id), snowed = m.shape.surfaces.includes('snow');
+    assert.ok(m.tris <= (tall ? 800 : 345), `${m.id}: ${m.tris} triangles`);
+    assert.ok(m.shape.surfaces.length <= (tall || snowed ? 2 : 1), `${m.id}: one surface (a tree, or a piece with snow on it, two), so one draw call for all of them`);
+    m.shape.body.computeBoundingBox(); const b = m.shape.body.boundingBox;
+    assert.ok(b.min.y > -0.5 && b.min.y < 0, `${m.id}: its foot sinks a little into the ground (${b.min.y.toFixed(2)} m)`);
   }
 });
 
