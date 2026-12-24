@@ -12,8 +12,8 @@
 //   slope   the steepest ground it stands on (rise over run)
 //   lean    how far it tips to follow the ground (0 a plant: upright; 1 a slab: flat on the slope)
 //   thin    too slight or too flat to cast a shadow worth drawing (grass, rubble)
-//   tint    a colour every piece of the group is multiplied by (frosted pines)
-// spec.surfaces restyles a surface of the pieces for this theme (the desert's sandstone as grey rock in the arctic).
+//   afloat  it floats on the theme's sea (ThemeDef.terrain.sea) where the water is at least COVER.draft deep: broken sea ice
+//   along   it lies along the road instead of facing any way (ploughed snow)
 // The plan reads the land only (terrain.js): its height, and its distance to the road, which already knows every
 // stretch of the lap. Nothing stands on the road, on its level verge or under a bridge; in a jet race the verge is the
 // flight corridor's width, so nothing stands in the corridor either.
@@ -33,6 +33,7 @@ export const COVER = Object.freeze({
   clear: 1.2,           // metres kept beyond the level verge
   probe: 1.5,           // metres: the span the ground's slope is measured over
   shore: 0.8,           // metres above a theme's sea below which nothing grows or lies
+  draft: 0.4,           // metres of water a floating piece needs under it
 });
 
 function hash2(ix, iz, seed) { let h = Math.imul(ix, 0x27d4eb2d) ^ Math.imul(iz, 0x165667b1) ^ seed; h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
@@ -57,7 +58,7 @@ export function coverRange(id, g) { return COVER.far * MODEL_INFO[id].bound * (g
  */
 export function planCover(plan, spec, density = 1) {
   const C = COVER, out = [], G = spec.groups, seed = (plan.seed ^ Math.imul(spec.seed | 0, 0x9e3779b1)) | 0;
-  const reach = Math.max(...G.map((g) => g.reach)), inner = plan.verge + C.clear, b = plan.bounds;
+  const reach = Math.max(...G.map((g) => g.reach)), inner = plan.verge + C.clear, b = plan.bounds, sea = plan.sea ?? null;
   const i0 = Math.floor((b.x0 - reach) / C.cell), i1 = Math.ceil((b.x1 + reach) / C.cell), j0 = Math.floor((b.z0 - reach) / C.cell), j1 = Math.ceil((b.z1 + reach) / C.cell);
   for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
     const x = (i + hash2(i, j, seed + 1)) * C.cell, z = (j + hash2(i, j, seed + 2)) * C.cell, d = plan.roadDist(x, z);
@@ -73,11 +74,18 @@ export function planCover(plan, spec, density = 1) {
       r -= p;
     }
     if (!g || r >= density) continue;
-    const h = plan.heightAt(x, z), sx = (plan.heightAt(x + C.probe, z) - h) / C.probe, sz = (plan.heightAt(x, z + C.probe) - h) / C.probe;
-    if (Math.hypot(sx, sz) > g.slope || (plan.sea !== null && plan.sea !== undefined && h < plan.sea + C.shore)) continue;
-    const k = hash2(i, j, seed + 4), lean = g.lean ?? 0;
+    const h = plan.heightAt(x, z);
+    let y = h, sx = 0, sz = 0;
+    if (g.afloat) { if (sea === null || h > sea - C.draft) continue; y = sea; }
+    else {
+      sx = (plan.heightAt(x + C.probe, z) - h) / C.probe; sz = (plan.heightAt(x, z + C.probe) - h) / C.probe;
+      if (Math.hypot(sx, sz) > g.slope || (sea !== null && h < sea + C.shore)) continue;
+    }
+    const k = hash2(i, j, seed + 4), lean = g.lean ?? 0, turn = hash2(i, j, seed + 8);
+    // along the road: square to the way its distance grows, either way round, a few degrees off
+    const yaw = g.along ? Math.atan2(plan.roadDist(x - C.probe, z) - plan.roadDist(x + C.probe, z), plan.roadDist(x, z - C.probe) - plan.roadDist(x, z + C.probe)) + (turn < 0.5 ? Math.PI : 0) + 0.5 * (turn - 0.5) : 2 * Math.PI * turn;
     out.push({
-      id: g.ids[Math.floor(hash2(i, j, seed + 7) * g.ids.length)], x, y: h, z, scale: g.sMin + (g.sMax - g.sMin) * k * k, yaw: 2 * Math.PI * hash2(i, j, seed + 8),
+      id: g.ids[Math.floor(hash2(i, j, seed + 7) * g.ids.length)], x, y, z, scale: g.sMin + (g.sMax - g.sMin) * k * k, yaw,
       lean: [-Math.atan(sz) * lean, Math.atan(sx) * lean], rank: r, thin: !!g.thin, group: gi,       // about x and about z: up tips toward the ground's normal
     });
   }
@@ -90,8 +98,7 @@ export function planCover(plan, spec, density = 1) {
 export function createCover({ plan, spec, density = 1 }) {
   const group = new Group(); group.name = 'groundCover';
   const list = planCover(plan, spec, 1), C = COVER, mats = new Map(), owned = [], sets = [];
-  // a surface the theme restyles (spec.surfaces) is drawn in that style alone; the rest keep the colours modelled into the piece
-  const matOf = (k) => { if (!mats.has(k)) { const own = spec.surfaces?.[k], m = surfaceMaterial(own ?? MODEL_SURFACES[k] ?? MODEL_SURFACES.rock, !own); mats.set(k, m); owned.push(m); } return mats.get(k); };
+  const matOf = (k) => { if (!mats.has(k)) { const m = surfaceMaterial(spec.surfaces?.[k] ?? MODEL_SURFACES[k] ?? MODEL_SURFACES.rock, true); mats.set(k, m); owned.push(m); } return mats.get(k); };
   const by = new Map();                               // square|group|piece -> its instances
   for (const p of list) {
     if (!MODEL_INFO[p.id] || !modelShape(p.id)) continue;                      // a piece whose file has not loaded: left out
@@ -100,7 +107,7 @@ export function createCover({ plan, spec, density = 1 }) {
     if (!by.has(key)) by.set(key, { far, items: [] });
     by.get(key).items.push(p);
   }
-  const m = new Matrix4(), q = new Quaternion(), e = new Euler(), pv = new Vector3(), sv = new Vector3(), tint = new Color(), hue = new Color(), mid = new Vector3();
+  const m = new Matrix4(), q = new Quaternion(), e = new Euler(), pv = new Vector3(), sv = new Vector3(), tint = new Color(), mid = new Vector3();
   for (const { far, items: mine } of by.values()) {
     mine.sort((a, b) => a.rank - b.rank);
     const shape = modelShape(mine[0].id), ml = shape.surfaces.map(matOf);
@@ -112,7 +119,7 @@ export function createCover({ plan, spec, density = 1 }) {
       m.compose(pv.set(p.x - mid.x, p.y - mid.y, p.z - mid.z), q.setFromEuler(e.set(p.lean[0], p.yaw, p.lean[1], 'XZY')), sv.setScalar(p.scale));
       im.setMatrixAt(i, m);
       const r = hash2(Math.round(p.x * 8), Math.round(p.z * 8), 77);
-      im.setColorAt(i, tint.setRGB(0.84 + 0.26 * r, 0.84 + 0.24 * r, 0.82 + 0.22 * r).multiply(hue.set(spec.groups[p.group].tint ?? 0xffffff)));     // sun-bleached or fresh, piece by piece, in the group's tint
+      im.setColorAt(i, tint.setRGB(0.84 + 0.26 * r, 0.84 + 0.24 * r, 0.82 + 0.22 * r));     // sun-bleached or fresh, piece by piece
     });
     im.computeBoundingSphere(); im.computeBoundingBox();
     im.name = mine[0].id; if (mine[0].thin) im.userData.thin = true;

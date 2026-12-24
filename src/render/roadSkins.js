@@ -100,14 +100,14 @@ export function skinDef(def, skin) {
   let d = cache.get(key);
   if (d) return d;
   if (skin === 'neon') {
-    d = Object.freeze({ ...def, roadSkin: 'neon', deckPainter: deckLayers, trimPainter: trimLayers, roadGlow: Object.freeze({ deck: 2 * GLOW.deckLine, rail: GLOW.rail, glass: 1.0, landmark: 1.0 }) });
+    d = Object.freeze({ ...def, roadSkin: 'neon', deckPainter: deckLayers, trimPainter: trimLayers, roadGlow: Object.freeze({ deck: 2 * GLOW.deckLine, rail: GLOW.rail, glass: 1.0, landmark: 1.0, cap: GLOW.gapCap, lip: GLOW.padFar }) });
   } else {
     const a = ASPHALT[def.id] || ASPHALT.cyber_grid;
     d = Object.freeze({
       ...def, roadSkin: 'asphalt', deckPainter: asphaltDeckLayers, trimPainter: kerbTrimLayers,
       deck: Object.freeze({ base: a.base, patch: a.patch, line: a.line, dust: a.dust, glow: 0x000000, seed: def.deck.seed }),
       trim: Object.freeze({ concrete: a.concrete, dark: a.dark, metal: 0x8e9298, kerbA: 0xb8302a, kerbB: 0xe8e6e0, glow: 0x000000, seed: def.trim.seed }),
-      roadGlow: Object.freeze({ deck: 0, rail: 0, glass: 0.25, landmark: 0.5 }),
+      roadGlow: Object.freeze({ deck: 0, rail: 0, glass: 0.25, landmark: 0.5, cap: GLOW.gapCapPaint, lip: GLOW.padNear }),   // a jump's end face and stripes are paint: seen at night, never blooming
     });
   }
   cache.set(key, d);

@@ -14,7 +14,7 @@ export default Object.freeze({
   palette: THEME_PALETTES.arctic_overdrive,
   fog: 0x10293a, fogDensity: 0.00040,
   zenith: 0x030a12, nadir: 0x020c12, horizon: 0x10293a, floor: 0x8fd6e8, accent: 0x5cffc9, accent2: 0x9be7ff, featureDir: dir(0.0, 0.5, -0.87),
-  sunDir: dir(-0.45, 0.7, 0.55), sunColor: 0xd8f1ff, sunI: 2.3, hemiSky: 0x7fb6d6, hemiGround: 0x10293a, hemiI: 1.0, envI: 1.0,
+  sunDir: dir(-0.45, 0.7, 0.55), sunColor: 0xd8f1ff, sunI: 2.3, hemiSky: 0x7fb6d6, hemiGround: 0x1b3a4e, hemiI: 1.4, envI: 1.0,
   deck: Object.freeze({ base: 0x2a4a5f, alt: 0x356078, line: 0xe9f7ff, glow: 0x9be7ff, panelsV: 4, plateU: 4, wear: 0.3, seed: 41 }),
   trim: Object.freeze({ metal: 0xa9c0cc, dark: 0x0c1a24, glow: 0x9be7ff, seed: 42 }),
   envPanels: Object.freeze([
@@ -30,19 +30,20 @@ export default Object.freeze({
   terrain: Object.freeze({ kind: 'arctic', seed: 9, sea: DROP, slope: Object.freeze([0.56, 0.8]), patch: 0.3, rough: 0.5, bump: 1.0, tint: 0xffffff, verge: 0xb4c2cc,
     shore: Object.freeze({ color: 0x8fc4dc, height: 26 }),          // what is steep within 26 m of the water is glacier ice
     floor: Object.freeze({ kind: 'snow', tile: 18, style: Object.freeze({ color: 0xe4edf3, shade: 0xa3b8c8, seed: 31 }) }),
-    wall: Object.freeze({ kind: 'strata', tile: 110, style: Object.freeze({ color: 0x3f4852, band: 0x65717d, seed: 32, varnish: 0.5, joint: 0.6 }) }),
+    wall: Object.freeze({ kind: 'strata', tile: 110, style: Object.freeze({ color: 0x4b5661, band: 0x76838f, seed: 32, varnish: 0.5, joint: 0.3 }) }),
     detail: Object.freeze({ kind: 'rock', tile: 22, style: Object.freeze({ color: 0x8c8c8c, dust: 0xb0b0b0, seed: 33 }) }) }),
-  // what grows and lies beside the road (src/render/groundCover.js): pines in stands, frost-split rock
-  cover: Object.freeze({ seed: 13,
-    surfaces: Object.freeze({
-      sandstone: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0x5b6570, dust: 0x9dabb6, seed: 34 }) }),
-      rock: Object.freeze({ kind: 'rock', style: Object.freeze({ color: 0x4f5964, dust: 0xa7b6c1, seed: 35 }) }),
-    }),
-    groups: Object.freeze([
-    Object.freeze({ ids: Object.freeze(['pine_a', 'pine_b', 'pine_c', 'pine_b']), fill: 0.03, full: 34, reach: 160, patch: 130, sMin: 0.7, sMax: 1.25, slope: 0.5, tint: 0xa9c4c8 }),
-    Object.freeze({ ids: Object.freeze(['rock_chunk_a', 'rock_chunk_b', 'rock_chunk_c', 'rock_slab_a', 'rock_slab_b']), fill: 0.03, full: 14, reach: 70, patch: 60, sMin: 0.8, sMax: 2.6, slope: 1.1, lean: 0.8 }),
-    Object.freeze({ ids: Object.freeze(['rock_rubble_a', 'rock_rubble_b']), fill: 0.02, full: 12, reach: 50, patch: 44, sMin: 0.7, sMax: 2.0, slope: 1.1, lean: 0.9, thin: true }),
-    Object.freeze({ ids: Object.freeze(['boulder_a', 'boulder_b', 'boulder_c']), fill: 0.004, full: 20, reach: 90, patch: 80, sMin: 1.6, sMax: 4.5, slope: 0.8, lean: 0.3 }),
+  // what grows and lies beside the road (src/render/groundCover.js)
+  // the Blender thread's arctic verge set: spruces under snow, frosted brush, rock under snow, drifts, broken sea ice
+  cover: Object.freeze({ seed: 13, groups: Object.freeze([
+    Object.freeze({ ids: Object.freeze(['snow_pine_a', 'snow_pine_b', 'snow_pine_c', 'snow_pine_a']), fill: 0.032, full: 34, reach: 160, patch: 130, sMin: 0.7, sMax: 1.2, slope: 0.5 }),
+    Object.freeze({ ids: Object.freeze(['snow_sapling_a', 'snow_sapling_a', 'snow_sapling_a', 'snow_snag_a']), fill: 0.02, full: 26, reach: 110, patch: 90, sMin: 0.6, sMax: 1.4, slope: 0.6 }),
+    Object.freeze({ ids: Object.freeze(['frost_brush_a', 'frost_brush_b']), fill: 0.045, full: 14, reach: 60, patch: 50, sMin: 0.8, sMax: 1.5, slope: 1.7, thin: true }),
+    Object.freeze({ ids: Object.freeze(['frost_grass_a', 'frost_grass_b']), fill: 0.12, full: 10, reach: 40, patch: 36, sMin: 0.8, sMax: 1.5, slope: 1.7, thin: true }),
+    Object.freeze({ ids: Object.freeze(['snow_rock_a', 'snow_rock_b', 'snow_rock_c']), fill: 0.024, full: 14, reach: 80, patch: 60, sMin: 0.6, sMax: 2.2, slope: 1.1, lean: 0.4 }),
+    Object.freeze({ ids: Object.freeze(['snow_drift_a', 'snow_drift_b']), fill: 0.02, full: 16, reach: 70, patch: 70, sMin: 0.7, sMax: 1.5, slope: 0.45, lean: 1, thin: true }),
+    Object.freeze({ ids: Object.freeze(['snow_bank_a']), fill: 0.5, full: 4.4, reach: 6.5, patch: 55, sMin: 0.8, sMax: 1.2, slope: 0.7, lean: 1, along: true, thin: true }),
+    Object.freeze({ ids: Object.freeze(['floe_rubble_a', 'floe_rubble_b', 'floe_rubble_a', 'floe_slab_a']), fill: 0.05, full: 30, reach: 130, patch: 70, sMin: 0.7, sMax: 1.6, slope: 9, afloat: true, thin: true }),
+    Object.freeze({ ids: Object.freeze(['floe_ridge_a', 'floe_ridge_b']), fill: 0.012, full: 30, reach: 130, patch: 70, sMin: 0.8, sMax: 1.8, slope: 9, afloat: true }),
   ]) }),
   // macro scenery: planScenery's kit. Modelled pieces (modelKit.js) are placed at their real size (scale ~1) on the
   // ground ('ground') or the sea ('sea'); a built-in shape's radius covers propBound(PROP_SHAPES[id]()) by at most 0.02

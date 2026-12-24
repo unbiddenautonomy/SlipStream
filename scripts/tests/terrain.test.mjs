@@ -108,7 +108,7 @@ test('terrain: a car that falls from a jump or an open bridge never meets the la
 
 test('terrain: the arctic has a sea just under its lowest road; what grows stays dry, icebergs float, the rest stands on land', () => {
   assert.equal(terrainOf(trackOf(TRACKS[0]), SPEC).sea, null, 'the desert has no sea');
-  let bergs = 0, onLand = 0;
+  let bergs = 0, onLand = 0, floes = 0, banks = 0;
   for (const rec of [ARCTIC_TRACKS[0], getRecipe('arctic_overdrive-novice-01')]) {
     const tr = trackOf(rec), spec = ARCTIC.terrain, plan = terrainOf(tr, spec), kit = ARCTIC.scenery, b = plan.bounds;
     const minY = Math.min(...tr.frames.map((f) => f.position.y));
@@ -118,7 +118,19 @@ test('terrain: the arctic has a sea just under its lowest road; what grows stays
     let wet = 0, all = 0;
     for (let k = 0; k < 900; k++) { const x = b.x0 - 200 + ((k * 7919) % 1000) / 1000 * (b.x1 - b.x0 + 400), z = b.z0 - 200 + ((k * 104729) % 1000) / 1000 * (b.z1 - b.z0 + 400); all++; if (plan.heightAt(x, z) < plan.sea) wet++; }
     assert.ok(wet / all > 0.02 && wet / all < 0.6, `water shows, and most of the map is land (${(100 * wet / all).toFixed(0)}% under the sea)`);
-    for (const p of planCover(plan, ARCTIC.cover, 1)) assert.ok(p.y >= plan.sea + COVER.shore, 'nothing grows or lies under the water');
+    const groups = ARCTIC.cover.groups, rd = (x, z) => plan.roadDist(x, z);
+    for (const p of planCover(plan, ARCTIC.cover, 1)) {
+      const g = groups[p.group];
+      if (g.afloat) { floes++; assert.equal(p.y, plan.sea, 'sea ice lies on the water'); assert.ok(plan.heightAt(p.x, p.z) <= plan.sea - COVER.draft, 'with water under it'); assert.ok(p.lean[0] === 0 && p.lean[1] === 0, 'and lies level'); }
+      else assert.ok(p.y >= plan.sea + COVER.shore, 'nothing grows or lies under the water');
+      if (g.along) {
+        // the piece's long side (its x axis) runs across the way to the road
+        const gx = rd(p.x + 1.5, p.z) - rd(p.x - 1.5, p.z), gz = rd(p.x, p.z + 1.5) - rd(p.x, p.z - 1.5), n = Math.hypot(gx, gz);
+        banks++;
+        if (n > 1e-3) assert.ok(Math.abs((Math.cos(p.yaw) * gx - Math.sin(p.yaw) * gz) / n) < 0.3, 'ploughed snow lies along the road');
+        assert.ok(rd(p.x, p.z) < g.reach && rd(p.x, p.z) >= plan.verge + COVER.clear);
+      }
+    }
     for (const p of planScenery(tr, kit, 1, plan.heightAt)) {
       const def = kit.props.find((q) => q.id === p.prop), h = plan.heightAt(p.x, p.z);
       if (def.place === 'sea') { bergs++; assert.equal(p.y, plan.sea); assert.ok(h < plan.sea - STAND.draft, `${p.prop} floats where there is water under it`); }
@@ -126,6 +138,8 @@ test('terrain: the arctic has a sea just under its lowest road; what grows stays
     }
   }
   assert.ok(bergs >= 2 && onLand >= 2, `icebergs afloat and pieces ashore (${bergs}, ${onLand})`);
+  assert.ok(floes >= 50 && banks >= 20, `broken ice on the water, ploughed snow beside the road (${floes}, ${banks})`);
+  assert.ok(ARCTIC.cover.groups.some((g) => g.afloat) && !DESERT.cover.groups.some((g) => g.afloat), 'only a theme with a sea floats anything');
 });
 
 test('terrain: the plan is pure and cached; a jet race gets a verge as wide as its corridor', () => {
