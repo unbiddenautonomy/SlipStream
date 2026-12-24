@@ -7,7 +7,7 @@ import { THEME_DEFS } from '../../src/themes/themeManager.js';
 import { planScenery, PROP_SHAPES, propBound, propClearance } from '../../src/render/scenery.js';
 import { MODEL_INFO } from '../../src/render/modelKit.js';
 
-const TOUR = { 'cyber_grid-pro-04': [66, 130, 197], 'arctic_overdrive-hyper-01': [53, 103, 155], 'cyber_grid-pro-03': [70, 122, 189] };
+const TOUR = { 'cyber_grid-pro-04': [103, 195, 259], 'arctic_overdrive-hyper-01': [53, 103, 155], 'cyber_grid-pro-03': [90, 185, 261] };
 const cat = catalogV1();
 const key = (p) => `${p.prop},${p.x},${p.y},${p.z},${p.scale},${p.yaw},${p.tiltX},${p.tiltZ}`;
 
