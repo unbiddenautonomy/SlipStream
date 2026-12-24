@@ -3,6 +3,7 @@
 // terrainOf(track, spec, verge?) -> plan pure, cached per track, spec and verge:
 //   plan.heightAt(x, z) -> y             the land's height anywhere
 //   plan.roadDist(x, z) -> metres        horizontal distance to the nearest road sample (capped at TERRAIN.distReach)
+//   plan.sea                             the sea's level when the theme has one (spec.sea metres under the lowest road point), else null
 //   plan.samples                         the road samples the land was fitted to (tests)
 //   plan.tiles()                         [{ x0, z0, lod }] the tiles a mesh is built from
 // createTerrain({ track, def, quality?, verge? }) -> { group, plan, y(x, z), stats, dispose() } | null
@@ -114,6 +115,30 @@ export const LANDSCAPE = Object.freeze({
     if (c < 0.066) h -= (42 + 46 * fbm(x / 800, z / 800, 2, seed + 4)) * profile(CANYON, c);
     return h;
   },
+  /**
+   * Polar coast: snowfields in long swells, massifs with ridged crests that keep their feet back from the road, and
+   * glacial troughs and bays cut down to the sea (`base` metres below the datum here), which is where the water shows.
+   */
+  arctic(x, z, d, seed, base) {
+    const wx = x + 160 * (fbm(x / 700, z / 700, 3, seed + 11) - 0.5), wz = z + 160 * (fbm(x / 700 + 31.7, z / 700, 3, seed + 12) - 0.5);
+    let h = 14 * (fbm(x / 420, z / 420, 4, seed + 1) - 0.5) + 1.1 * (fbm(x / 36, z / 36, 2, seed + 2) - 0.5);
+    // massifs where a broad noise is high; on them ridged noise, squared, so the crests are steep enough to be rock
+    const m = sstep(0.33, 0.6, fbm(wx / 1500 + 5.1, wz / 1500, 3, seed + 4)), rise = 0.2 + 0.8 * sstep(16, 240, d);
+    const r = 1 - Math.abs(2 * fbm(wx / 560, wz / 560, 4, seed + 3) - 1);
+    h += (150 * m + 130 * m * r * r) * rise;
+    // crags: the same a quarter the size, anywhere, larger on the massifs
+    const k = 1 - Math.abs(2 * fbm(wx / 150 + 3.7, wz / 150 - 8.1, 3, seed + 7) - 1);
+    h += 22 * k * k * (0.25 + 0.75 * m) * sstep(14, 110, d);
+    // troughs along the zero line of a noise, and whole bays where a larger noise is low and the land is not far above
+    // the sea: both take the land down to 12 m under the water (150 m at most), over a short run, so the shore is a
+    // cliff of ice. A bay keeps a shore of uneven width beside the road: the lap runs along the water, not over it.
+    const c = Math.abs(fbm(wx / 2600 - 3.1, wz / 2600 + 5.7, 3, seed + 5) - 0.5) * 2;
+    const trough = 1 - sstep(0.03, 0.1, c);
+    const shore = fbm(x / 520 + 2.2, z / 520, 2, seed + 8);
+    const bay = (1 - sstep(0.36, 0.46, fbm(x / 3400 + 9.2, z / 3400 - 4.4, 2, seed + 6))) * (1 - sstep(45, 95, base)) * sstep(40 + 160 * shore, 140 + 360 * shore, d);
+    const sink = sstep(0.3, 0.62, trough > bay ? trough : bay), floor = -(base + 12 < 150 ? base + 12 : 150);
+    return h + (floor - h) * sink;
+  },
 });
 
 /** How steeply the land may rise from the verge at (x, z): gentle banks in most places, rock cuts in some. */
@@ -210,7 +235,10 @@ function planTerrain(track, spec, verge) {
     datum[i + j * gnx] = sw > 0 ? sy / sw : meanY;
   }
   const datumAt = (x, z) => bil(datum, gx0, gz0, gc, gnx, gnz, x, z, meanY);
-  const open = (x, z, d) => datumAt(x, z) - T.datumDrop + land(x, z, d - wider, seed);   // a wider verge moves the whole landscape back
+  // a theme with a sea (spec.sea metres under the lowest road point) tells its landscape how far above it the land starts
+  let minY = Infinity; for (let i = 0; i < N; i++) minY = Math.min(minY, F[i].position.y);
+  const sea = spec.sea === undefined || spec.sea === null ? null : minY - spec.sea;
+  const open = (x, z, d) => { const y = datumAt(x, z); return y - T.datumDrop + land(x, z, d - wider, seed, sea === null ? 0 : y - sea); };   // a wider verge moves the whole landscape back
 
   // ---- which level samples bridge: the open land under them lies too far below; spread along the road, islands removed ----
   const deep = new Uint8Array(n);
@@ -223,6 +251,8 @@ function planTerrain(track, spec, verge) {
     const d = roadDist(x, z), base = open(x, z, d);
     if (d > T.reach + wider + 2) return base;
     let C = Infinity, Fl = -Infinity, slope = -1;
+    // a cut is not a ramp: where the theme asks (spec.rough), its face steepens and eases in ledges a few metres across
+    const rough = spec.rough ? spec.rough * (vnoise(x / 19, z / 19, seed + 31) + 0.5 * vnoise(x / 7, z / 7, seed + 32) - 0.75) : 0;
     const r = T.reach + wider + 40, i0 = Math.max(0, Math.floor((x - r - hx0) / hc)), i1 = Math.min(hnx - 1, Math.floor((x + r - hx0) / hc));
     const j0 = Math.max(0, Math.floor((z - r - hz0) / hc)), j1 = Math.min(hnz - 1, Math.floor((z + r - hz0) / hc));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -245,7 +275,7 @@ function planTerrain(track, spec, verge) {
         const s = py[k] + tilt[k] * clamp(u, -halfW[k], halfW[k]) + grade[k] * clamp(a, -halfL[k], halfL[k]);
         if (kind[k] === 2) { const out = T.fallOut - halfW[k], c = s - fallDrop + (e > out ? (e - out) * slope : 0); if (c < C) C = c; continue; }
         const top = e <= 0 ? s - T.footDrop : s - T.vergeDrop, out = e > verge ? e - verge : 0;
-        const c = top + out * slope;
+        const c = top + out * slope * (1 + rough * (out < 10 ? out / 10 : 1));
         if (c < C) C = c;
         if (!bridge[k]) { const fl = top - out * T.embankSlope; if (fl > Fl) Fl = fl; }
       }
@@ -276,7 +306,7 @@ function planTerrain(track, spec, verge) {
     return out;
   };
 
-  return { spec, seed, verge, heightAt, roadDist, datumAt, tiles, bounds: { x0, x1, z0, z1 }, meanY, samples: { n, px, py, pz, ax, az, tilt, lx, lz, grade, halfW, halfL, kind, bridge, low, rad } };
+  return { spec, seed, verge, sea, heightAt, roadDist, datumAt, tiles, bounds: { x0, x1, z0, z1 }, meanY, samples: { n, px, py, pz, ax, az, tilt, lx, lz, grade, halfW, halfL, kind, bridge, low, rad } };
 }
 
 // ---------------------------------------------------------------------------------------------- the mesh
@@ -292,16 +322,17 @@ const NOISE_GLSL = /* glsl */`
  * height (bands run level across every face) times a close-up rock detail. aShade carries the baked sun visibility,
  * the ambient occlusion and the nearness of the road.
  */
-function terrainMaterial(spec, sunDir) {
+function terrainMaterial(spec, sunDir, sea = null) {
   const floor = sceneryMaps(spec.floor.kind, spec.floor.style, 512), wall = sceneryMaps(spec.wall.kind, spec.wall.style, 512), detail = sceneryMaps(spec.detail.kind, spec.detail.style, 512);
   const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, metalness: 0 });
   m.onBeforeCompile = (shader) => {
     if (!shader.fragmentShader.includes(GUARD_FROM)) throw new Error('terrain: shader line not found');
     Object.assign(shader.uniforms, {
       tFloor: { value: floor.map }, tFloorN: { value: floor.normalMap }, tWall: { value: wall.map }, tWallN: { value: wall.normalMap }, tDetail: { value: detail.map }, tDetailN: { value: detail.normalMap },
-      uTile: { value: new Vector3(spec.floor.tile, spec.wall.tile, spec.detail.tile) }, uSlope: { value: new Vector3(spec.slope[0], spec.slope[1], spec.bump ?? 1) },
+      uTile: { value: new Vector3(spec.floor.tile, spec.wall.tile, spec.detail.tile) }, uSlope: { value: new Vector3(spec.slope[0], spec.slope[1], spec.bump ?? 1) }, uPatch: { value: spec.patch ?? 0.08 },
       uVerge: { value: new Color(spec.verge ?? 0x8c8378) }, uTint: { value: new Color(spec.tint ?? 0xffffff) }, uBloomGuard: { value: BLOOM_GUARD_CAP },
       uSunDir: { value: sunDir },
+      uSea: { value: new Vector3(sea ?? 0, sea !== null && spec.shore ? spec.shore.height : 0, 0) }, uIce: { value: new Color(spec.shore ? spec.shore.color : 0xffffff) },
     });
     // the land is a coarse smooth-shaded mesh, so where the sun grazes it one facet shades the next: its own shadow
     // lookups are taken TERRAIN.shadowLift metres nearer the sun (what stands on it still shadows it from that far up)
@@ -312,6 +343,7 @@ function terrainMaterial(spec, sunDir) {
     shader.fragmentShader = /* glsl */`
       uniform sampler2D tFloor; uniform sampler2D tFloorN; uniform sampler2D tWall; uniform sampler2D tWallN; uniform sampler2D tDetail; uniform sampler2D tDetailN;
       uniform vec3 uTile; uniform vec3 uSlope; uniform vec3 uVerge; uniform vec3 uTint; uniform vec3 uSunDir; uniform float uBloomGuard;
+      uniform vec3 uSea; uniform vec3 uIce; uniform float uPatch;
       varying vec3 vTPos; varying vec3 vTNor; varying vec3 vShade;
       ${NOISE_GLSL}
     ` + shader.fragmentShader
@@ -329,7 +361,11 @@ function terrainMaterial(spec, sunDir) {
         vec3 band = (texture2D(tWall, sx / uTile.y).rgb * tw.x + texture2D(tWall, sz / uTile.y).rgb * tw.z) / wxz;
         vec3 det = (texture2D(tDetail, sx / uTile.z).rgb * tw.x + texture2D(tDetail, sz / uTile.z).rgb * tw.z) / wxz;
         vec3 rk = band * (0.6 + 1.6 * det.g);
-        float steep = 1.0 - smoothstep(uSlope.x, uSlope.y, tn.y + 0.08 * (macro - 0.5));   // uSlope.x < uSlope.y: rock below, floor above
+        // a theme with a sea (spec.shore): what is steep within uSea.y metres of the water is glacier ice, not rock
+        float icy = uSea.y > 0.0 ? 1.0 - smoothstep(uSea.x + 0.45 * uSea.y, uSea.x + uSea.y, vTPos.y + 6.0 * (macro - 0.5)) : 0.0;
+        rk = mix(rk, uIce * (0.55 + 0.9 * det.g) * (0.8 + 0.4 * band.g), icy);
+        // uSlope.x < uSlope.y: rock below, floor above; uPatch breaks the line between them up (snow lying in patches on a face)
+        float steep = 1.0 - smoothstep(uSlope.x, uSlope.y, tn.y + uPatch * (macro - 0.5) + (uPatch - 0.08) * (det.g + tNoise(vTPos.xz / 13.0) - 1.0));
         vec3 tcol = mix(fl, rk, steep) * (0.8 + 0.4 * macro);
         tcol = mix(tcol, uVerge * (0.75 + 0.5 * fl.g), vShade.z * (1.0 - steep) * 0.6);
         diffuseColor.rgb = tcol * uTint;`)
@@ -432,7 +468,7 @@ export function createTerrain({ track, def, quality = 'MEDIUM', verge = TERRAIN.
     edge(0, 0, 1, 0, false); edge(0, nq, 1, 0, true); edge(0, 0, 0, 1, true); edge(nq, 0, 0, 1, false);
     stats.tiles++;
   }
-  const material = terrainMaterial(spec, sun), geometries = [];
+  const material = terrainMaterial(spec, sun, plan.sea), geometries = [];
   for (const blk of blocks.values()) {
     const g = new BufferGeometry();
     g.setAttribute('position', new Float32BufferAttribute(blk.pos, 3)); g.setAttribute('normal', new Float32BufferAttribute(blk.nor, 3));
