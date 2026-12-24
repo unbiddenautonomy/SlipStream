@@ -40,10 +40,11 @@ export const SKY_FRAG = /* glsl */`
     }
   #endif
   #if MODE == 0
-    // cyber grid (a night city): a few stars, the warm glow of the city lights on the haze, a dim city floor below
+    // cyber grid (a city at dusk): a few stars, the last light on the horizon, haze below
     col += vec3(0.8, 0.9, 1.0) * stars(d, 0.006) * smoothstep(0.08, 0.35, up) * 0.6;
     float glow = pow(hz, 10.0) * (0.75 + 0.25 * vnoise(vec3(atan(d.z, d.x) * 6.0, 0.0, 3.0)));
-    col += mix(uAccent2, uAccent, smoothstep(0.0, 0.12, up)) * glow * 0.35 * smoothstep(-0.03, 0.0, up);   // the ground draws below
+    col += mix(uAccent2, uAccent, smoothstep(0.0, 0.12, up)) * glow * 0.35 * smoothstep(-0.03, 0.0, up);
+    if (up < 0.0) col = mix(col, uNadir, smoothstep(0.0, 0.09, -up));        // under the horizon: the haze the towers stand in (haze.js), one colour
   #elif MODE == 1
     // astral vortex: a spiral nebula around the feature direction, with a bright core
     vec3 ax = uFeature, e1 = normalize(cross(ax, vec3(0.0, 1.0, 0.0))), e2 = cross(ax, e1);

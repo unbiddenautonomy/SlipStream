@@ -33,6 +33,7 @@ import { createTipRibbons } from './jetTips.js';
 import { pickTarget } from './targeting.js';
 import { createRoadFurniture } from './roadFurniture.js';
 import { terrainOf, TERRAIN } from './terrain.js';
+import { followHaze } from './haze.js';
 import { createSunShadow } from './sunShadow.js';
 import { groundHeight } from './ground.js';
 
@@ -295,6 +296,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
       if (ships) ships.update(race, view, dt);
       if (ships && ships.group.children.length !== shipsMarked) markShips();
       sunShadow.update(camera);
+      followHaze(camera);
       if (trails) trails.update(race, view, dt);
       if (tips) tips.update(race, view, dt);
       if (contactFx) contactFx.update(race, view, dt);

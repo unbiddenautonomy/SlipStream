@@ -7,6 +7,7 @@
 //   plan.samples                         the road samples the land was fitted to (tests)
 //   plan.tiles()                         [{ x0, z0, lod }] the tiles a mesh is built from
 // createTerrain({ track, def, quality?, verge? }) -> { group, plan, y(x, z), stats, dispose() } | null
+//   spec.hidden: the plan only, nothing drawn (the city's level under its haze: haze.js)
 //
 // The land is a height function, not a painted floor. It starts from a datum that follows the road's own height (so the
 // land climbs and drops with the lap), adds the theme's landscape (plains, canyons, mesas), and is then fitted to the
@@ -92,6 +93,8 @@ const CANYON = Object.freeze([0.014, 1, 0.026, 0.52, 0.038, 0.46, 0.05, 0.04, 0.
  * plain keeps back from the road by moving its foot, not by being squashed: a cliff stays a cliff.
  */
 export const LANDSCAPE = Object.freeze({
+  /** No land to see (the city): a level spec.drop metres under the road's own height, for towers and piers to stand on in the haze. */
+  level(x, z, d, seed, base, spec) { return -spec.drop; },
   /** Red-rock desert: rolling hardpan with dry washes, stepped canyons cut into it, cliff-sided mesas and buttes on it. */
   desert(x, z, d, seed) {
     const wx = x + 220 * (fbm(x / 800, z / 800, 3, seed + 11) - 0.5), wz = z + 220 * (fbm(x / 800 + 31.7, z / 800, 3, seed + 12) - 0.5);
@@ -238,7 +241,7 @@ function planTerrain(track, spec, verge) {
   // a theme with a sea (spec.sea metres under the lowest road point) tells its landscape how far above it the land starts
   let minY = Infinity; for (let i = 0; i < N; i++) minY = Math.min(minY, F[i].position.y);
   const sea = spec.sea === undefined || spec.sea === null ? null : minY - spec.sea;
-  const open = (x, z, d) => { const y = datumAt(x, z); return y - T.datumDrop + land(x, z, d - wider, seed, sea === null ? 0 : y - sea); };   // a wider verge moves the whole landscape back
+  const open = (x, z, d) => { const y = datumAt(x, z); return y - T.datumDrop + land(x, z, d - wider, seed, sea === null ? 0 : y - sea, spec); };   // a wider verge moves the whole landscape back
 
   // ---- which level samples bridge: the open land under them lies too far below; spread along the road, islands removed ----
   const deep = new Uint8Array(n);
@@ -400,6 +403,8 @@ export function createTerrain({ track, def, quality = 'MEDIUM', verge = TERRAIN.
   if (!spec) return null;
   const T = TERRAIN, plan = terrainOf(track, spec, verge), group = new Group();
   group.name = 'terrain';
+  // a level nothing is drawn of (spec.hidden): the plan alone, for what stands on it
+  if (spec.hidden) return { group, plan, stats: { tris: 0, verts: 0, meshes: 0 }, y: plan.heightAt, dispose() { group.removeFromParent(); } };
   const lodShift = quality === 'LOW' ? 1 : 0;        // LOW: 8 m cells by the road
   const sun = new Vector3().copy(def.sunDir).normalize(), sh = Math.hypot(sun.x, sun.z) || 1e-3;
 
