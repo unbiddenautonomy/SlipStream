@@ -1,6 +1,6 @@
 /* The landing menu, the settings screen and the loading screen (titleScreen.js, settingsScreen.js, bootScreen.js), and the
-   display letters (lettering.js). Colours come from the logo through the variables at the top of ui.css. Nothing glows: the
-   light on these screens is the sky's behind them (src/render/titleScene.js). The phone's sizes are in mobile.css. */
+   display letters (lettering.js). Colours come from the logo through the variables at the top of ui.css. The landing
+   menu lies over a race that is running (src/render/showRace.js). The phone's sizes are in mobile.css. */
 
 /* ---- display letters: font-size is a capital's height, color their colour ---- */
 .lt { display: inline-flex; gap: 0.36em; line-height: 1; vertical-align: middle; }
@@ -17,42 +17,77 @@
 .boot-text { min-height: 18px; margin-top: 12px; font-size: 13px; letter-spacing: 0.04em; color: var(--muted); }
 
 /* ---- the landing menu ---- */
-.title-screen { position: fixed; inset: 0; --side: clamp(340px, 31%, 460px); }
-/* the left of the picture is darkened so that the menu reads on any car and any sky */
-.title-screen::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(12, 2, 6, 0.86), rgba(12, 2, 6, 0.62) 24%, rgba(12, 2, 6, 0) 52%), linear-gradient(0deg, rgba(12, 2, 6, 0.55), rgba(12, 2, 6, 0) 22%); }
-.tt-side { position: absolute; left: 0; top: 0; bottom: 0; width: var(--side); box-sizing: border-box; padding: 26px 0 22px 48px; display: flex; flex-direction: column; justify-content: center; }
-.tt-logo { flex: 0 1 auto; align-self: flex-start; min-height: 0; height: 40%; max-height: 330px; margin: 0 0 22px -10px; user-select: none; -webkit-user-drag: none; }
-.tt-menu { display: flex; flex-direction: column; gap: 2px; pointer-events: auto; }
-.tt-item { position: relative; display: flex; align-items: center; gap: 16px; height: 48px; padding: 0 14px 0 18px; margin-left: -18px; font: inherit; color: var(--silver); background: none; border: 0; cursor: pointer; text-align: left; outline: none; }
-.tt-item .lt { font-size: 22px; transition: color 0.12s ease; }
-.tt-item .tt-sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 0.12s ease; }
-/* the chosen line: a gold edge and gold letters, on a band that fades to the right */
-.tt-item::before { content: ''; position: absolute; inset: 0; z-index: -1; opacity: 0; background: linear-gradient(90deg, rgba(250, 210, 92, 0.16), rgba(250, 210, 92, 0)); }
-.tt-item::after { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 4px; background: linear-gradient(#ffeda6, #db9f22); clip-path: polygon(0 0, 100% 5px, 100% 100%, 0 calc(100% - 5px)); opacity: 0; }
-.tt-item.hi::before, .tt-item.hi::after { opacity: 1; }
-.tt-item.hi .lt { color: var(--gold); }
-.tt-item.hi .tt-sub { color: var(--text); }
-/* RACE: the one filled button */
-.tt-item.tt-race { height: 66px; margin: 0 0 10px -10px; padding: 0 20px 0 22px; gap: 18px; background: linear-gradient(180deg, #d3142f, #b01026); clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px)); }
-.tt-item.tt-race .lt { font-size: 32px; color: #ffffff; }
-.tt-item.tt-race .tt-sub { color: rgba(255, 236, 230, 0.88); }
-.tt-race .tt-sub b { display: block; margin-bottom: 2px; font-size: 15px; font-weight: 600; color: #ffffff; overflow: hidden; text-overflow: ellipsis; }
-.tt-item.tt-race::before { z-index: 0; background: none; }
-.tt-item.tt-race::after { top: 0; bottom: 0; width: 5px; clip-path: none; }
-.tt-item.tt-race.hi { background: linear-gradient(180deg, #e2203a, #c0152c); }
-.tt-note { min-height: 16px; margin-top: 10px; font-size: 12px; color: var(--warn); }
-.tt-foot { position: absolute; right: 32px; bottom: 26px; display: flex; flex-direction: column; align-items: flex-end; gap: 14px; text-align: right; }
-.tt-carname .lt { font-size: 24px; color: var(--silver); }
-.tt-cartext { margin-top: 7px; font-size: 13px; color: var(--muted); }
-.tt-keys { display: flex; gap: 16px; font-size: 12px; color: var(--muted); }
-.tt-keys kbd { font: inherit; font-size: 11px; color: var(--text); padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 3px; }
-.tt-credits { position: absolute; right: 32px; top: 26px; display: flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.title-screen { position: fixed; inset: 0; overflow: hidden; }
+/* over the race: black between two races; and the logo's dark red under the tiles and behind the logo, so both read on any world */
+.tt-veil { position: absolute; inset: 0; background: #0c0206; }
+.tt-shade { position: absolute; inset: 0; background: linear-gradient(0deg, rgba(12, 2, 6, 0.92), rgba(16, 3, 7, 0.62) 22%, rgba(20, 4, 9, 0) 46%), radial-gradient(60% 62% at 4% 0%, rgba(20, 4, 9, 0.66), rgba(20, 4, 9, 0) 72%); }
+.tt-logo { position: absolute; left: 34px; top: 24px; height: 27%; max-height: 290px; min-height: 96px; user-select: none; -webkit-user-drag: none; }
+.tt-credits { position: absolute; right: 36px; top: 28px; display: flex; align-items: center; gap: 7px; padding: 7px 14px; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; background: rgba(16, 4, 8, 0.62); clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px)); }
 .tt-credits .tt-unit { font-size: 12px; font-weight: 400; color: var(--muted); }
-.title-screen.covered :is(.tt-foot, .tt-credits) { visibility: hidden; }
-/* a screen opened from the menu lies beside it */
-:root:not(.compact) .title-screen:not(.hidden) ~ .meta-screen { background: rgba(20, 7, 11, 0.965); left: calc(clamp(340px, 31%, 460px) + 28px); right: 28px; top: 28px; max-height: calc(100% - 56px); }
-:root:not(.compact) .title-screen:not(.hidden) ~ .meta-screen:is(.daily-card, .settings-screen) { right: auto; width: min(620px, 100% - clamp(340px, 31%, 460px) - 56px); }
-@media (max-height: 640px) { .tt-item { height: 40px; } .tt-item .lt { font-size: 19px; } .tt-item.tt-race { height: 56px; } .tt-logo { margin-bottom: 14px; } }
+.tt-foot { position: absolute; left: 36px; right: 36px; bottom: 22px; }
+.tt-menu { display: flex; gap: 10px; height: clamp(150px, 25vmin, 250px); pointer-events: auto; }
+/* a tile: a plate with the logo's cut corners; its edge is what shows of the button round the face */
+.tt-tile { --cut: 16px; position: relative; flex: 1 1 0; min-width: 0; padding: 1px; font: inherit; color: var(--silver); text-align: left; border: 0; outline: none; cursor: pointer; background: rgba(255, 228, 214, 0.26);
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut))); transition: transform 0.18s ease-out; }
+.tt-face { container-type: inline-size; position: relative; display: block; height: 100%; overflow: hidden; background: linear-gradient(200deg, #3a0f18, #16060b 70%); clip-path: inherit; }
+.tt-pics { position: absolute; inset: 0; display: block; isolation: isolate; transition: transform 0.5s ease-out; }
+.tt-pics canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; opacity: 0; transition: opacity 0.9s ease; }
+.tt-pics canvas.was { opacity: 1; transition: none; }
+.tt-pics canvas.on { z-index: 1; opacity: 1; }
+.tt-face::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(14, 3, 7, 0.95), rgba(14, 3, 7, 0.72) 26%, rgba(14, 3, 7, 0) 52%); }
+.tt-text { position: absolute; z-index: 1; left: 18px; right: 12px; bottom: 15px; display: block; }
+.tt-text .lt { font-size: min(36px, 13cqw); transition: color 0.12s ease; }
+.tt-sub { display: block; margin-top: 8px; font-size: clamp(12.5px, 6cqw, 16px); line-height: 1.3; color: #d9cccb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the chosen tile: the logo's gold to red round it, and it steps up */
+.tt-tile.hi { padding: 3px; background: linear-gradient(120deg, #ffeda6, #fad25c 30%, #ff7a2a 66%, #e2203a); transform: translateY(-8px); }
+.tt-tile.hi .tt-pics { transform: scale(1.05); }
+.tt-tile.hi .lt { color: var(--gold); }
+/* RACE: red, twice as wide, with the lap's shape */
+.tt-race { flex-grow: 1.75; }
+.tt-race .tt-face { background: linear-gradient(160deg, #e2203a, #b01026 58%, #7c0b1c); }
+.tt-race .tt-face::after { background: linear-gradient(90deg, rgba(110, 8, 24, 0.55), rgba(110, 8, 24, 0) 60%); }
+.tt-race .tt-text .lt { font-size: min(62px, 13cqw); }
+.tt-race.hi .lt { color: #ffffff; }
+.tt-race .tt-sub { color: rgba(255, 236, 230, 0.92); font-size: clamp(13px, 3.5cqw, 17px); }
+.tt-race .tt-sub b { display: block; margin-bottom: 1px; font-size: clamp(16px, 4.5cqw, 22px); font-weight: 600; color: #ffffff; overflow: hidden; text-overflow: ellipsis; }
+.tt-map { position: absolute; right: 4%; top: 8%; width: 52%; height: 72%; }
+.tt-line { fill: none; stroke: rgba(255, 240, 235, 0.88); stroke-width: 3; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.tt-dot { fill: var(--gold); }
+:is(.tt-tracks, .tt-daily) .tt-pics canvas { top: -13%; height: 113%; }
+.tt-garage .tt-pics canvas { left: -5%; top: 4%; width: 110%; height: 64%; object-fit: contain; object-position: 50% 60%; }
+.tt-garage .tt-face { background: radial-gradient(90% 80% at 55% 30%, #a3202f, #4a0f1a 60%, #1c070c); }
+.tt-cups .tt-pics canvas { left: auto; right: 4%; top: 5%; width: 62%; height: 84%; object-fit: contain; object-position: 100% 0; }
+.tt-cups .tt-face { background: radial-gradient(80% 90% at 68% 34%, #6d3a1b, #34110f 62%, #17060b); }
+.tt-settings { flex-grow: 0.72; }
+.tt-settings .tt-text .lt { font-size: min(36px, 18cqw); }
+.tt-gear { position: absolute; right: -14%; top: -10%; height: 78%; fill: rgba(255, 228, 214, 0.17); fill-rule: evenodd; transition: transform 0.6s ease-out; }
+.tt-tile.hi .tt-gear { transform: rotate(38deg); }
+.tt-note { min-height: 0; margin-bottom: 8px; font-size: 12px; color: var(--warn); }
+.tt-keys { display: flex; justify-content: flex-end; gap: 16px; margin-top: 12px; font-size: 12px; color: #cbbcbb; }
+.tt-keys.hidden { display: none; }
+.tt-keys kbd { font: inherit; font-size: 11px; color: var(--text); padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 3px; }
+.title-screen.covered :is(.tt-foot, .tt-credits, .tt-logo) { visibility: hidden; }
+.title-screen.covered .tt-shade { background: rgba(14, 3, 7, 0.66); }
+/* a screen opened from the menu lies in the middle, with the race dimmed behind it */
+:root:not(.compact) .title-screen:not(.hidden) ~ .meta-screen { background: rgba(20, 7, 11, 0.965); left: 0; right: 0; top: 4%; margin: 0 auto; width: min(1160px, 100% - 56px); max-height: 92%; }
+:root:not(.compact) .title-screen:not(.hidden) ~ .meta-screen:is(.daily-card, .settings-screen) { width: min(640px, 100% - 56px); }
+@media (max-width: 1180px) { .tt-text { left: 14px; right: 8px; } .tt-map { top: 6%; height: 54%; } .tt-tile:not(.tt-race) .tt-sub { font-size: 11.5px; } .tt-settings .tt-sub { display: none; } }
+@media (max-height: 640px) { .tt-menu { height: 132px; } }
+@media (prefers-reduced-motion: reduce) { .tt-dot { display: none; } .tt-tile, .tt-pics, .tt-gear { transition: none; } }
+
+/* ---- the pictures of the worlds and the trophies (main.js makes them: --pic-<id>), where other screens show them ---- */
+[data-pic] { background: var(--pic, none) 50% 38% / cover no-repeat; }
+[data-pic="cyber_grid"] { --pic: var(--pic-cyber_grid, none); } [data-pic="astral_vortex"] { --pic: var(--pic-astral_vortex, none); }
+[data-pic="solar_ruins"] { --pic: var(--pic-solar_ruins, none); } [data-pic="arctic_overdrive"] { --pic: var(--pic-arctic_overdrive, none); }
+[data-pic="gold"] { --pic: var(--pic-gold, none); } [data-pic="silver"] { --pic: var(--pic-silver, none); } [data-pic="bronze"] { --pic: var(--pic-bronze, none); } [data-pic="locked"] { --pic: var(--pic-locked, none); }
+.cups-col[data-pic] { display: flex; align-items: flex-end; height: 92px; padding: 7px 11px; box-sizing: border-box; font-size: 14px; font-weight: 600; color: var(--text); background-image: linear-gradient(0deg, rgba(14, 3, 7, 0.88), rgba(14, 3, 7, 0) 60%), var(--pic, none); clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%); }
+.studio .st-tabs .st-btn[data-pic] { height: 66px; padding: 0 9px 7px; display: flex; align-items: flex-end; font-weight: 600; text-shadow: 0 1px 3px rgba(14, 3, 7, 0.9); background: linear-gradient(0deg, rgba(14, 3, 7, 0.85), rgba(14, 3, 7, 0.05) 70%), var(--pic, none) 50% 42% / cover no-repeat var(--btn); }
+.studio .st-tabs .st-btn[data-pic].on { border-color: var(--gold); color: #ffedb0; }
+.compact .studio .st-tabs .st-btn[data-pic] { height: 48px; min-width: 104px; padding-bottom: 5px; }
+.cups-cell { position: relative; }
+.cups-trophy { position: absolute; right: 8px; bottom: 8px; width: 40px; height: 47px; background-size: contain; background-position: 50% 100%; }
+.cups-cell.locked .cups-trophy { opacity: 0.5; }
+.daily-banner { height: 168px; margin: 4px 0 8px; background-position: 50% 42%; clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px)); }
 
 /* ---- settings ---- */
 .settings-screen { gap: 0; }

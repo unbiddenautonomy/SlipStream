@@ -9,7 +9,7 @@
 // a lock with what opens it. Starting asks for the mode and the vehicle. A cup in progress shows Continue and Abandon.
 // Escape closes the screen. Keys pressed inside belong to it (data-own-keys).
 import { THEME_IDS, DIFFICULTY_TIERS } from '../contracts.js';
-import { CUPS, CUP, cupDone } from '../meta/cups.js';
+import { CUPS, CUP, TROPHY_IDS, cupDone } from '../meta/cups.js';
 import { cupName, trophyMark, medalMark } from './awardView.js';
 import { formatTime } from './hud.js';
 import { countdownText } from '../meta/dailyChallenge.js';
@@ -43,7 +43,7 @@ export function createCupsScreen(root, deps) {
     }
     const grid = el('div', 'cups-grid', panel);
     el('div', 'cups-corner', grid);
-    for (const t of THEME_IDS) el('div', 'cups-col', grid, themeLabel(t));
+    for (const t of THEME_IDS) el('div', 'cups-col', grid, themeLabel(t)).dataset.pic = t;
     const state = deps.state();
     DIFFICULTY_TIERS.forEach((tierName, tier) => {
       el('div', 'cups-row', grid, tierName);
@@ -52,6 +52,7 @@ export function createCupsScreen(root, deps) {
         const unlocked = deps.isUnlocked('cup', cup.id), held = state.cups[cup.id] ? state.cups[cup.id].best : 0;
         const cell = btn(grid, '', () => { if (!unlocked) return; pick.cupId = cup.id; pick.vehicle = deps.defaultVehicle(); render(); }, 'cups-cell' + (unlocked ? '' : ' locked') + (pick.cupId === cup.id ? ' on' : ''));
         cell.disabled = !unlocked;
+        el('span', 'cups-trophy', cell).dataset.pic = held >= 1 && held <= 3 ? TROPHY_IDS[held - 1] : 'locked';
         el('div', 'cups-name', cell, cupName(cup));
         const tracks = el('ol', 'cups-tracks', cell);
         for (const id of cup.trackIds) el('li', '', tracks, deps.trackName(id));
@@ -112,6 +113,7 @@ export function createDailyCard(root, deps) {
     const c = view.challenge;
     if (!view.valid) { el('div', 'st-warn', panel, 'The date on this device is earlier than your last challenge.'); }
     if (!c) { el('div', 'ms-note', panel, 'There is no challenge today.'); return; }
+    el('div', 'daily-banner', panel).dataset.pic = c.themeId;
     const facts = el('div', 'daily-facts', panel);
     for (const [k, v] of [['Theme', view.themeName], ['Difficulty', DIFFICULTY_TIERS[c.tier]], ['Vehicle', c.vehicle === 'jet' ? 'Jet' : 'Car'], ['Mode', c.mode === 'combat' ? 'Combat' : 'Speed'], ['Race', `${c.laps} laps · ${c.aiCount} rivals`]]) {
       const f = el('div', 'daily-fact', facts); el('span', 'st-label', f, k); el('span', '', f, v);

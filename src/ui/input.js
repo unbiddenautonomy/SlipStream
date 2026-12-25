@@ -37,8 +37,8 @@ const PAD_EDGES = ['fire', 'absorb', 'respawn', 'camera', 'ghostToggle', 'pause'
  * returns to the Studio from the results), R restarts. On a pad: d-pad up and down, button 0 activates (restarts on the
  * results), button 1 backs out (resumes, or returns to the Studio from the results).
  */
-const MENU_KEYS = Object.freeze({ menuUp: ['ArrowUp', 'KeyW'], menuDown: ['ArrowDown', 'KeyS'], enter: ['Enter', 'NumpadEnter'], restart: ['KeyR'] });
-const MENU_PAD = Object.freeze({ menuUp: [12], menuDown: [13], menuOk: [0], menuBack: [1] });
+const MENU_KEYS = Object.freeze({ menuUp: ['ArrowUp', 'KeyW'], menuDown: ['ArrowDown', 'KeyS'], menuLeft: ['ArrowLeft', 'KeyA'], menuRight: ['ArrowRight', 'KeyD'], enter: ['Enter', 'NumpadEnter'], restart: ['KeyR'] });
+const MENU_PAD = Object.freeze({ menuUp: [12], menuDown: [13], menuLeft: [14], menuRight: [15], menuOk: [0], menuBack: [1] });
 const MENU_EDGES = Object.keys({ ...MENU_KEYS, ...MENU_PAD });
 
 /** A stick axis, -1 ... 1, through the deadzone and the 1.5-power curve. */

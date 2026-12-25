@@ -113,6 +113,7 @@ export function createTrackStudio(root, deps) {
   const themeBtns = GROUPS.map((id) => btn(themeRow, id === JET_GROUP ? 'Jet-Extreme' : themeName(id), () => {
     S.themeId = id; leaveEdit(); renderList(id !== JET_GROUP || vehicle() === 'jet');
   }, id === JET_GROUP ? 'st-jet-tab' : ''));
+  GROUPS.forEach((id, k) => { if (id !== JET_GROUP) themeBtns[k].dataset.pic = id; });     // the world's picture (title.css)
   const tierRow = on(el('div', 'st-row st-tiers', panel), 'track');
   el('span', 'st-label', tierRow, 'Tier');
   const tierBtns = [null, 0, 1, 2, 3].map((t) => btn(tierRow, t === null ? 'All' : DIFFICULTY_TIERS[t], () => { S.tierFilter = t; renderList(false); }, 'small'));

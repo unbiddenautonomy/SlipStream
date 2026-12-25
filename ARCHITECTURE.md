@@ -467,19 +467,24 @@ The game opens on a landing menu (`state.app === 'title'`) in the colours of the
 
 | Module | What it holds |
 |---|---|
-| `src/ui/titleScreen.js` | `createTitleScreen(root, { view, onPick })`: the logo, the six entries (`TITLE_ITEMS`) and the car's name. `stepItem` and `titleLines` are pure. |
-| `src/ui/menuLines.js` | `menuLines(...)`: what stands beside each entry (the track and its rules, the fitted car, trophies or the cup in progress, today's race). Pure. |
+| `src/ui/titleScreen.js` | `createTitleScreen(root, { view, onPick })`: the logo and a row of six tiles with pictures (`TITLE_ITEMS`), over a race that is running. `setPictures(id, canvases)` fills a tile, `setFade` darkens the race between two reels, `freeRect` is the part of the window the tiles leave to the cameras. `stepItem` and `titleLines` are pure. |
+| `src/ui/menuLines.js` | `menuLines(...)`: what stands on each tile (the track, its shape and its rules, the fitted car, trophies or the cup in progress, today's race). Pure. `bestTrophy(state)`: the metal of the cup on the CUPS tile. |
+| `src/ui/trackOutline.js` | `trackOutline(track)`: the lap from above as an SVG path, for the RACE tile. Pure. |
+| `src/render/showRace.js` | `createShowRace({ scene, camera, track, hooks, config, start })`: the race behind the menu. A real one (`createRace` with `playerAutopilot`), in the same world scene as every race, shown for `SHOW.length` seconds from one of `SHOW.starts`. No sound, no records, no messages. Without the red light curtains (`calmTrack`), which fill the picture when a camera passes one. `still`: one picture that does not move, for reduced motion. |
+| `src/render/showCamera.js` | `createShowCamera(camera)`: its cameras. `SHOTS` are given in road coordinates, so they follow bends, banks and loops. `pickShot(scene, last)` is pure: it passes over a shot that another car, a roof, a fork or a gap would spoil. A rival that drives into the camera cuts to the next shot at once. |
+| `src/render/raceView.js` | `newPose`, `poseOf`, `lerpPose`: the poses a frame draws between two steps. Shared by the race and the menu's race. |
+| `src/render/postcards.js` | `createPostcards({ pipeline, carModel })`: the pictures. `world(themeId)`, `car(loadout)`, `trophy(metal)`, each a promise of a canvas, photographed from the game's own models. One at a time, programs linked in the background, after the menu is up. `main.js` also sets them as the CSS pictures `--pic-<id>`, which `[data-pic]` in `title.css` shows in the track list, the cups and the daily card. |
 | `src/ui/settingsScreen.js` | `createSettingsScreen`: sound, picture (quality, road skin), a phone's controls, reset progress. |
 | `src/ui/bootScreen.js` | `createBootScreen()`: the loading screen. Its markup is in `index.html`, so the logo shows before any script has loaded. `progress`, `done`, and `cover(text, work)` for a later wait. |
 | `src/ui/lettering.js` | `lettering(text)`: headings in the logo's letters, drawn as SVG strokes (`GLYPHS`, A to Z and 0 to 9), since font files are not allowed. The text itself stays in the page for a screen reader. |
 | `src/ui/title.css` | Styles of these screens. The phone rules are in `mobile.css`. |
-| `src/render/titleScene.js` | `createTitleScene({ pipeline, kit, detail, reflect })`: the player's own car on a wet start line under a nebula and a moon. The clouds and the moon are painted once into textures; a frame costs the car, the ground and its mirror (no mirror at LOW). |
 
 - **Where a race returns to.** `state.home` is `'title'` or `'studio'`: whichever the race or the garage was opened from. "Menu" in the pause menu and the results, and Escape in the garage, go there; Escape in the Studio goes to the landing menu.
 - **What opens elsewhere.** `?track`, `?seed`, `?view`, `?curate`, `?verify`, `?artcheck`, the debug scene and a `#c=` link skip the landing menu. A challenge link shows its banner over the Studio.
-- **RACE on the landing menu** starts the player's own last pick (`state.picked`, kept over a visit as `settings.lastRecipeId`) with the last race setup. A cup's, the daily's and a challenge's track are not a pick. No world is built until then: `withTrack` builds it behind the loading screen.
-- **Memory.** The landing scene is released when a race starts and when the quality changes, and is built again on the way back.
-- **Loading.** The environment and the cars load side by side. `loadModels(ids, base, onStep)` reports each file, which moves the bar; if the cars take longer than 8 s, the menu opens with the drawn cars.
+- **RACE on the landing menu** starts the player's own last pick (`state.picked`, kept over a visit as `settings.lastRecipeId`) with the last race setup. A cup's, the daily's and a challenge's track are not a pick. The same track runs behind the menu, so it is built while the loading screen is up and RACE starts without a wait. After a cup, the daily or a visit to the Studio another track may be loaded: the menu shows that one, without the lap's shape on the tile, and `withTrack` builds RACE's behind the loading screen.
+- **One scene.** The menu has no scene of its own: `ensureShow` puts a race into the loaded world, and `endShow` clears it (jet elements, the camera's view offset) before the Studio or a race takes the scene over. On a phone the automatic resolution works in the menu too.
+- **Keys.** Left and right (or up and down) choose a tile, on the keyboard and the gamepad; the inputs `menuLeft` and `menuRight` are read only here.
+- **Loading.** The environment and the cars load side by side. `loadModels(ids, base, onStep)` reports each file, which moves the bar; if the cars take longer than 8 s, the menu opens with the drawn cars. The menu does not wait for the driver to link the world's programs: it opens on the dark, can be used, and the race fades in when they are ready.
 
 ### Contact pass — what a car does when it hits something
 
