@@ -46,7 +46,7 @@ const NO_CLOSE = 'This seed did not close. Try Reject.';
 const NO_STORAGE = 'Storage unavailable: tracks will not be saved';
 const JET_GROUP = 'jet_extreme';
 const JETS_ONLY = 'Jets only: switch to Jet to fly the Jet-Extreme courses.';
-const PARTS_NOTE = 'Garage parts fit cars.';
+const PARTS_NOTE = 'Jet parts change the look only.';
 const themeName = (id) => id.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 const fmtPar = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 

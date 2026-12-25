@@ -1,10 +1,15 @@
 // src/garage/garageUi.js — the garage overlay (Stage 3 prompt section 6.12). Plain DOM over the canvas: no framework, no canvas work,
 // no three.js. It knows nothing about the 3D scene: it reports what the player points at and picks, and is told what to show.
 //
-//   createGarageUi({ parent, loadout, base, isUnlocked, keys, onPreview, onEquip, onMode, onAction, onOrbit, onZoom, onHold }) ->
-//     { root, state, setLoadout(loadout), setTab(tab), setHover(slot, id | null), setMode(mode), setReadout(readout), setLabels(labels),
+//   createGarageUi({ parent, loadout, jetLoadout, vehicle, base, isUnlocked, keys, onPreview, onEquip, onVehicle, onMode, onAction, onOrbit, onZoom, onHold }) ->
+//     { root, state, setLoadout(loadout), setVehicle(vehicle), setTab(tab), setHover(slot, id | null), setMode(mode), setReadout(readout), setLabels(labels),
 //       freeRect(), focus(), dispose() }
 //
+//   jetLoadout (optional)      the fitted jet build (contract set 11). With it the top bar has a Car | Jet switch, and the
+//                              tabs, the cards and the build that onPreview and onEquip carry are those of the vehicle
+//                              that is shown: a car's PartLoadout or a JetLoadout (jetLoadouts.isJetLoadout tells them apart).
+//                              `vehicle`: the one shown first ('car' by default).
+//   onVehicle(vehicle)         the player switched to 'car' or 'jet': the caller shows that vehicle's fitted build
 //   onPreview(loadout | null)  the build to SHOW (the equipped one with the pointed-at item fitted), or null for the equipped build
 //   onEquip(loadout)           the player fitted an item: the new equipped build (the caller stores it and calls setLoadout)
 //   onMode(mode)               'off' | 'tunnel' | 'drift'
@@ -29,6 +34,8 @@ import { statRanges, compareStats, traits, partEffects, PART_TEXT, SLOT_LABEL } 
 import { LIVERIES, GLOWS, LIVERY_IDS, GLOW_IDS, LOOKS, LOOK_SLOTS, LOOK_LABEL, looksOf, sanitizeLook } from './loadouts.js';
 import { creditsText } from '../ui/awardView.js';
 import { lettering } from '../ui/lettering.js';
+import { JET_CATALOG } from './jetCatalog.js';
+import { isJetLoadout } from './jetLoadouts.js';
 
 export const GARAGE_UI = Object.freeze({
   previewDelay: 120,                       // ms the pointer rests on a card before the car changes (the bars change at once)
@@ -70,17 +77,35 @@ function swatchOf(loadout, slot, id) {
   return [...x.bands.map(([c, h]) => `linear-gradient(90deg, transparent ${pc(c - h)}, ${second} ${pc(c - h)} ${pc(c + h)}, transparent ${pc(c + h)})`), ...(x.sill === null ? [] : [`linear-gradient(0deg, ${second} 0 28%, transparent 28%)`]), `linear-gradient(${main}, ${main})`].join(', ');
 }
 export const buildName = (loadout) => SLOTS.map((s) => PARTS[loadout.parts[s]].name).join(' · ');
+/**
+ * What the screen lists for a vehicle: its tabs, the cards of each tab and what picking one does to the build. The
+ * car's is made of this module's own tables; the jet's is jetCatalog.JET_CATALOG. The looks are drawn alike for both.
+ */
+const CAR_CATALOG = Object.freeze({
+  vehicle: 'car', label: 'Car', tabs: GARAGE_UI.tabs, tabLabel: TAB_LABEL, sections: SECTIONS, sectionLabel: SECTION_LABEL, kind: KIND, modes: GARAGE_UI.modes, stats: true, test: true,
+  isPart: (slot) => SLOTS.includes(slot), isKit, itemsOf, current, withItem, nameOf, swatchOf, buildName,
+  partText: (id) => PART_TEXT[id],
+  partChips: (loadout, id, base, ranges) => partEffects(loadout.parts, id, base, ranges),
+  // a car that takes only its own part in a slot (carParts.fits) says so, or a list of one card looks like a fault
+  note: (loadout, slot, ids) => (OWN_NOUN[slot] && ids.length === 1 ? `The ${PARTS[loadout.parts.chassis].name} takes only its own ${OWN_NOUN[slot]}.` : ''),
+  empty: () => 'This chassis has no separate body pieces.',
+});
+export const CATALOGS = Object.freeze({ car: CAR_CATALOG, jet: Object.freeze({ ...JET_CATALOG, swatchOf }) });
 
-export function createGarageUi({ parent, loadout, base = createVehicleSpec(), isUnlocked = () => true, keys = GARAGE_UI.keys, onPreview = () => {}, onEquip = () => {}, onMode = () => {}, onAction = () => {}, onOrbit = () => {}, onZoom = () => {}, onHold = () => {}, shop = null }) {
-  const ranges = statRanges(base);
-  const state = { equipped: loadout, tab: 'chassis', hover: null /* { slot, id } */, mode: 'off', timer: 0, free: null, confirm: null, note: '' };
+export function createGarageUi({ parent, loadout, jetLoadout = null, vehicle = 'car', base = createVehicleSpec(), isUnlocked = () => true, keys = GARAGE_UI.keys, onPreview = () => {}, onEquip = () => {}, onVehicle = () => {}, onMode = () => {}, onAction = () => {}, onOrbit = () => {}, onZoom = () => {}, onHold = () => {}, shop = null }) {
+  const ranges = statRanges(base), builds = { car: loadout, jet: jetLoadout };
+  let cat = CATALOGS[jetLoadout && vehicle === 'jet' ? 'jet' : 'car'];
+  const state = { vehicle: cat.vehicle, equipped: builds[cat.vehicle], tab: cat.tabs[0], hover: null /* { slot, id } */, mode: 'off', timer: 0, free: null, confirm: null, note: '' };
   const root = el('div', 'garage'); root.setAttribute('role', 'region'); root.setAttribute('aria-label', 'Garage');
   root.tabIndex = -1; root.dataset.ownKeys = '1';
 
   // ---- top bar
   const top = el('header', 'g-top'), title = el('div', 'g-title'), build = el('p', 'g-build');
   const heading = el('h1', ''); heading.append(lettering('Garage')); title.append(heading, build);
-  const modes = el('div', 'g-seg'); modes.setAttribute('role', 'radiogroup'); modes.setAttribute('aria-label', 'Lab view');
+  // the Car | Jet switch: only where the caller keeps a jet build
+  const vehicles = el('div', 'g-seg g-vehicle'); vehicles.setAttribute('role', 'radiogroup'); vehicles.setAttribute('aria-label', 'Vehicle');
+  const vehicleButtons = Object.values(CATALOGS).map((c) => { const b = el('button', '', c.label); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.vehicle = c.vehicle; b.addEventListener('click', () => { if (c.vehicle !== state.vehicle) { more(false); setVehicle(c.vehicle); onVehicle(c.vehicle); } }); vehicles.append(b); return b; });
+  const modes = el('div', 'g-seg g-modes'); modes.setAttribute('role', 'radiogroup'); modes.setAttribute('aria-label', 'Lab view');
   const modeButtons = GARAGE_UI.modes.map(([id, label]) => { const b = el('button', '', label); b.type = 'button'; b.setAttribute('role', 'radio'); b.dataset.mode = id; b.addEventListener('click', () => { setMode(id); onMode(id); }); modes.append(b); return b; });
   const actions = el('div', 'g-actions');
   const action = (name, label, cls = '', key = '') => { const b = el('button', 'g-btn ' + cls, label); b.type = 'button'; if (key) b.append(' ', el('kbd', '', key)); b.dataset.action = name; b.addEventListener('click', () => { more(false); onAction(name); }); actions.append(b); return b; };
@@ -88,7 +113,7 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   const more = (on) => { root.classList.toggle('more', on); moreBtn.setAttribute('aria-expanded', String(on)); };
   const moreBtn = el('button', 'g-btn g-more', 'More'); moreBtn.type = 'button'; moreBtn.setAttribute('aria-expanded', 'false'); moreBtn.addEventListener('click', () => more(!root.classList.contains('more')));
   action('reset', 'Reset'); action('test', 'Test Drive', '', 'T'); action('back', 'Back', 'primary', 'Esc'); actions.append(moreBtn);
-  top.append(title, modes, actions);
+  if (jetLoadout) top.append(title, vehicles, modes, actions); else top.append(title, modes, actions);
   // Stage 5: the credits and the Sandbox switch
   let creditsEl = null, sandboxBox = null;
   if (shop) {
@@ -102,9 +127,12 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   // ---- parts panel
   const partsPanel = el('section', 'g-panel g-parts'); partsPanel.setAttribute('aria-label', 'Parts');
   const tabs = el('div', 'g-tabs'); tabs.setAttribute('role', 'tablist');
-  const tabButtons = GARAGE_UI.tabs.map((id) => { const b = el('button', '', TAB_LABEL[id]); b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.tab = id; b.addEventListener('click', () => setTab(id)); tabs.append(b); return b; });
   // the phone layout has no room for the performance panel beside the car: it is a seventh tab there
-  const statsTab = el('button', 'g-statstab', 'Stats'); statsTab.type = 'button'; statsTab.setAttribute('role', 'tab'); statsTab.addEventListener('click', () => { root.classList.add('stats'); renderTabs(); }); tabs.append(statsTab);
+  const statsTab = el('button', 'g-statstab', 'Stats'); statsTab.type = 'button'; statsTab.setAttribute('role', 'tab'); statsTab.addEventListener('click', () => { root.classList.add('stats'); renderTabs(); });
+  let tabButtons = [];
+  /** The tab row of the shown vehicle. */
+  const buildTabs = () => { tabButtons = cat.tabs.map((id) => { const b = el('button', '', cat.tabLabel[id]); b.type = 'button'; b.setAttribute('role', 'tab'); b.dataset.tab = id; b.addEventListener('click', () => setTab(id)); return b; }); tabs.replaceChildren(...tabButtons, statsTab); };
+  buildTabs();
   const list = el('div', 'g-list'); list.setAttribute('role', 'tabpanel');
   const shopNote = el('p', 'g-shopnote'); shopNote.setAttribute('aria-live', 'polite');
   partsPanel.append(tabs, list, shopNote);
@@ -143,12 +171,13 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   root.append(stage, labels, top, partsPanel, perf, readout, hint);
   parent.append(root);
 
-  const locked = (slot, id) => !!KIND[slot] && isUnlocked(KIND[slot], id) !== true;
-  const candidate = () => (state.hover ? withItem(state.equipped, state.hover.slot, state.hover.id) : state.equipped);
+  const locked = (slot, id) => !!cat.kind[slot] && isUnlocked(cat.kind[slot], id) !== true;
+  const candidate = () => (state.hover ? cat.withItem(state.equipped, state.hover.slot, state.hover.id) : state.equipped);
   const spec = (l) => resolveSpec(l.parts, base);
 
   function renderTop() {
-    build.textContent = buildName(state.equipped);
+    build.textContent = cat.buildName(state.equipped);
+    for (const b of vehicleButtons) { const on = b.dataset.vehicle === state.vehicle; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
     for (const b of modeButtons) { const on = b.dataset.mode === state.mode; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; }
   }
   function renderTabs() {
@@ -159,50 +188,49 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   function renderList() {
     renderTabs();
     const at = list.contains(document.activeElement) ? document.activeElement.dataset : null, focused = at && { slot: at.slot, id: at.id };      // keep the keyboard's place across a rebuild
-    const top = list.scrollTop, slots = (SECTIONS[state.tab] || [state.tab]).filter((slot) => itemsOf(state.equipped, slot).length);
+    const top = list.scrollTop, slots = (cat.sections[state.tab] || [state.tab]).filter((slot) => cat.itemsOf(state.equipped, slot).length);
     list.replaceChildren(); list.className = 'g-list' + (state.tab === 'livery' || state.tab === 'glow' ? ' g-swatches' : '');
-    if (!slots.length) list.append(el('p', 'g-text', 'This chassis has no separate body pieces.'));
+    if (!slots.length) list.append(el('p', 'g-text', cat.empty(state.equipped, state.tab)));
     for (const slot of slots) {
-      if (slots.length > 1 || isKit(slot)) list.append(el('h2', 'g-section', SECTION_LABEL[slot]));
-      const ids = itemsOf(state.equipped, slot);
+      if (slots.length > 1 || cat.isKit(slot)) list.append(el('h2', 'g-section', cat.sectionLabel[slot]));
+      const ids = cat.itemsOf(state.equipped, slot), note = cat.note(state.equipped, slot, ids);
       for (const id of ids) list.append(card(slot, id));
-      // a car that takes only its own part in a slot (carParts.fits) says so, or a list of one card looks like a fault
-      if (OWN_NOUN[slot] && ids.length === 1) list.append(el('p', 'g-text', `The ${PARTS[state.equipped.parts.chassis].name} takes only its own ${OWN_NOUN[slot]}.`));
+      if (note) list.append(el('p', 'g-text', note));
     }
     list.scrollTop = top;
     if (focused) [...list.querySelectorAll('.g-card')].find((c) => c.dataset.slot === focused.slot && c.dataset.id === focused.id)?.focus({ preventScroll: true });
   }
   function card(slot, id) {
-    const fitted = current(state.equipped, slot) === id, lock = locked(slot, id), c = el('button', 'g-card'); c.type = 'button'; c.dataset.slot = slot; c.dataset.id = id;
+    const fitted = cat.current(state.equipped, slot) === id, lock = locked(slot, id), c = el('button', 'g-card'); c.type = 'button'; c.dataset.slot = slot; c.dataset.id = id;
     if (fitted) c.setAttribute('aria-pressed', 'true'); if (lock && !shop) c.setAttribute('aria-disabled', 'true'); if (lock) c.dataset.locked = '1';
-    c.setAttribute('aria-label', `${SECTION_LABEL[slot] || TAB_LABEL[slot]}: ${nameOf(slot, id)}`);
-    if (SLOTS.includes(slot)) {
-      const head = el('span', 'g-card-head'); head.append(el('span', 'g-name', PARTS[id].name));
-      c.append(head, el('span', 'g-text', PART_TEXT[id]));
+    c.setAttribute('aria-label', `${cat.sectionLabel[slot] || cat.tabLabel[slot]}: ${cat.nameOf(slot, id)}`);
+    if (cat.isPart(slot)) {
+      const head = el('span', 'g-card-head'); head.append(el('span', 'g-name', cat.nameOf(slot, id)));
+      c.append(head, el('span', 'g-text', cat.partText(id)));
       const chips = el('span', 'g-chips');
-      for (const e of partEffects(state.equipped.parts, id, base, ranges)) chips.append(el('span', 'g-chip ' + (e.verdict > 0 ? 'good' : e.verdict < 0 ? 'bad' : ''), e.label + (e.text ? ' ' + e.text : '')));
+      for (const e of cat.partChips(state.equipped, id, base, ranges)) chips.append(el('span', 'g-chip ' + (e.verdict > 0 ? 'good' : e.verdict < 0 ? 'bad' : ''), e.label + (e.text ? ' ' + e.text : '')));
       if (chips.childElementCount) c.append(chips);
     } else {
       c.classList.add('g-pick');
-      if (!isKit(slot)) { const sw = el('span', 'g-swatch' + (slot === 'glow' || slot === 'trail' ? ' g-dot' : '')); sw.style.background = swatchOf(state.equipped, slot, id); c.append(sw); }
-      c.append(el('span', 'g-name', nameOf(slot, id)));
+      if (!cat.isKit(slot)) { const sw = el('span', 'g-swatch' + (slot === 'glow' || slot === 'trail' ? ' g-dot' : '')); sw.style.background = cat.swatchOf(state.equipped, slot, id); c.append(sw); }
+      c.append(el('span', 'g-name', cat.nameOf(slot, id)));
     }
-    const price = lock && shop ? shop.priceOf(KIND[slot], id) : 0;
+    const price = lock && shop ? shop.priceOf(cat.kind[slot], id) : 0;
     const badge = !lock ? 'Fitted' : !shop ? 'Locked' : state.confirm === id ? `Buy for ${creditsText(price)}?` : `${creditsText(price)} credits`;
     if (fitted || lock) (c.querySelector('.g-card-head') || c).append(el('span', 'g-badge' + (lock ? ' lock' : '') + (state.confirm === id ? ' ask' : ''), badge));
     const point = { slot, id };
     c.addEventListener('pointerenter', () => setHover(point, true)); c.addEventListener('pointerleave', () => setHover(null, true));
     c.addEventListener('focus', () => setHover(point, true)); c.addEventListener('blur', () => setHover(null, true));
-    c.addEventListener('click', () => { if (lock) { if (shop) buy(slot, id); else onAction('locked', id); return; } if (!fitted) onEquip(withItem(state.equipped, slot, id)); });
+    c.addEventListener('click', () => { if (lock) { if (shop) buy(slot, id); else onAction('locked', id); return; } if (!fitted) onEquip(cat.withItem(state.equipped, slot, id)); });
     return c;
   }
   /** Stage 5: the first click on a card the player does not own asks, the second buys it and fits it. */
   function buy(slot, id) {
-    const kind = KIND[slot];
+    const kind = cat.kind[slot];
     if (state.confirm !== id) { state.confirm = id; state.note = ''; renderList(); renderShop(); return; }
     state.confirm = null;
     const r = shop.buy(kind, id);
-    if (r.ok) { state.note = 'Bought'; onEquip(withItem(state.equipped, slot, id)); }
+    if (r.ok) { state.note = 'Bought'; onEquip(cat.withItem(state.equipped, slot, id)); }
     else if (r.reason === 'credits') state.note = `${creditsText(shop.priceOf(kind, id) - shop.credits())} more credits needed`;
     else state.note = '';
     renderList(); renderShop();
@@ -215,6 +243,7 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   }
   function refresh() { renderList(); renderPerf(); renderShop(); }
   function renderPerf() {
+    if (!cat.stats) return;                                    // a jet's parts change no number: its panel is not shown
     const eq = spec(state.equipped), cand = spec(candidate()), comparing = !!state.hover && KIND[state.hover.slot] === 'part' && current(state.equipped, state.hover.slot) !== state.hover.id;
     versus.textContent = comparing ? 'With ' + PARTS[state.hover.id].name + ' fitted' : 'Fitted build';
     for (const r of compareStats(eq, comparing ? cand : eq, ranges)) {
@@ -241,13 +270,22 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
     const send = () => onPreview(state.hover ? candidate() : null);
     if (fromPointer && point) state.timer = setTimeout(send, GARAGE_UI.previewDelay); else send();
   }
-  function setTab(tab) { if (!GARAGE_UI.tabs.includes(tab)) return; root.classList.remove('stats'); state.tab = tab; state.confirm = null; state.note = ''; state.hover = null; clearTimeout(state.timer); onPreview(null); list.scrollTop = 0; renderList(); renderPerf(); }
+  function setTab(tab) { if (!cat.tabs.includes(tab)) return; root.classList.remove('stats'); state.tab = tab; state.confirm = null; state.note = ''; state.hover = null; clearTimeout(state.timer); onPreview(null); list.scrollTop = 0; renderList(); renderPerf(); }
   function setMode(mode) {
     state.mode = mode; renderTop(); hint.hidden = mode !== 'off'; readout.hidden = mode === 'off';
     cells = (CELLS[mode] || []).map(([label, get]) => { const c = el('span', 'g-cell'), b = el('b'); c.append(el('small', '', label), b); return { c, b, get, text: '' }; });
     readout.replaceChildren(...cells.map((c) => c.c));
   }
-  function setLoadout(l) { state.equipped = l; renderTop(); renderList(); renderPerf(); }
+  /** The fitted build of its vehicle: a car's PartLoadout or a JetLoadout. The screen changes only if that vehicle is shown. */
+  function setLoadout(l) { const v = isJetLoadout(l) ? 'jet' : 'car'; builds[v] = l; if (v !== state.vehicle) return; state.equipped = l; renderTop(); renderList(); renderPerf(); }
+  /** Show the other vehicle's tabs and fitted build. A jet has no lab view: the screen goes back to the showroom. */
+  function setVehicle(v) {
+    if (!CATALOGS[v] || !builds[v] || v === state.vehicle) return;
+    cat = CATALOGS[v]; state.vehicle = v; state.equipped = builds[v]; state.tab = cat.tabs[0]; state.hover = null; state.confirm = null; state.note = ''; clearTimeout(state.timer);
+    root.classList.toggle('jet', v === 'jet'); root.classList.remove('stats');
+    if (state.mode !== 'off' && !cat.modes.length) { setMode('off'); onMode('off'); }
+    buildTabs(); list.scrollTop = 0; renderTop(); renderList(); renderPerf(); renderShop();
+  }
   /** readout: the aero lab's readout() (newtons, m/s, radians, kelvin) or null. Cheap to call every frame: only changed text is written. */
   function setReadout(r) {
     if (!r) return;
@@ -259,7 +297,7 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
    */
   function freeRect() {
     const r = root.getBoundingClientRect(), G = GARAGE_UI; let x0 = G.edge, x1 = r.width - G.edge;
-    for (const p of [partsPanel.getBoundingClientRect(), perf.getBoundingClientRect()]) { if (p.left + p.width / 2 < r.left + r.width / 2) x0 = Math.max(x0, p.right - r.left + G.gap); else x1 = Math.min(x1, p.left - r.left - G.gap); }
+    for (const p of [partsPanel.getBoundingClientRect(), perf.getBoundingClientRect()]) { if (!p.width) continue; if (p.left + p.width / 2 < r.left + r.width / 2) x0 = Math.max(x0, p.right - r.left + G.gap); else x1 = Math.min(x1, p.left - r.left - G.gap); }
     const y0 = top.getBoundingClientRect().bottom - r.top + G.gap, y1 = r.height - G.edge;
     return (state.free = { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) });
   }
@@ -279,7 +317,7 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
   // keyboard: the action keys anywhere in the garage; arrows move inside the tab row, the card list and the mode switch
   function onKey(e) {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
-    for (const name of ['back', 'test']) if (keys[name].includes(e.code)) { e.preventDefault(); if (!e.repeat) onAction(name); return; }
+    for (const name of ['back', 'test']) if (keys[name].includes(e.code) && (name !== 'test' || cat.test)) { e.preventDefault(); if (!e.repeat) onAction(name); return; }
     const t = e.target, group = t.closest?.('.g-tabs, .g-list, .g-seg'); if (!group) return;
     const horizontal = !group.classList.contains('g-list');                // the tab row and the mode switch run left to right, the cards top to bottom
     const step = (e.code === 'ArrowRight' && horizontal) || e.code === 'ArrowDown' ? 1 : (e.code === 'ArrowLeft' && horizontal) || e.code === 'ArrowUp' ? -1 : 0; if (!step) return;
@@ -289,9 +327,10 @@ export function createGarageUi({ parent, loadout, base = createVehicleSpec(), is
     if (group.classList.contains('g-tabs')) tabs.querySelector('[aria-selected="true"]').focus();
   }
   root.addEventListener('keydown', onKey);
+  root.classList.toggle('jet', state.vehicle === 'jet');
   renderTop(); renderList(); renderPerf(); renderShop();
   return {
-    root, state, setLoadout, refresh, setTab, setHover: (slot, id) => setHover(id ? { slot, id } : null, false), setMode, setReadout, setLabels, freeRect,
+    root, state, setLoadout, setVehicle, refresh, setTab, setHover: (slot, id) => setHover(id ? { slot, id } : null, false), setMode, setReadout, setLabels, freeRect,
     focus() { (list.querySelector('[aria-pressed="true"]') || list.querySelector('button') || root).focus(); },
     dispose() { clearTimeout(state.timer); root.removeEventListener('keydown', onKey); stage.removeEventListener('wheel', onWheel); root.remove(); },
   };
