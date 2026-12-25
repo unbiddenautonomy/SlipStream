@@ -80,8 +80,8 @@ export function createTitleScreen(root, deps) {
   function turnPictures() {
     for (const x of items) {
       const list = [...x.pics.querySelectorAll('canvas')]; if (list.length < 2) continue;
-      x.shown = (x.shown + 1) % list.length;
-      list.forEach((c, i) => c.classList.toggle('on', i === x.shown));
+      const before = x.shown; x.shown = (x.shown + 1) % list.length;
+      list.forEach((c, i) => { c.classList.toggle('on', i === x.shown); c.classList.toggle('was', i === before); });      // the next one fades in over the last one
     }
   }
   return {

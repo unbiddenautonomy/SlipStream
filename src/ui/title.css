@@ -32,7 +32,8 @@
 .tt-face { container-type: inline-size; position: relative; display: block; height: 100%; overflow: hidden; background: linear-gradient(200deg, #3a0f18, #16060b 70%); clip-path: inherit; }
 .tt-pics { position: absolute; inset: 0; display: block; transition: transform 0.5s ease-out; }
 .tt-pics canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; opacity: 0; transition: opacity 0.9s ease; }
-.tt-pics canvas.on { opacity: 1; }
+.tt-pics canvas.was { opacity: 1; transition: none; }
+.tt-pics canvas.on { z-index: 1; opacity: 1; }
 .tt-face::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(14, 3, 7, 0.95), rgba(14, 3, 7, 0.72) 26%, rgba(14, 3, 7, 0) 52%); }
 .tt-text { position: absolute; z-index: 1; left: 18px; right: 12px; bottom: 15px; display: block; }
 .tt-text .lt { font-size: min(36px, 13cqw); transition: color 0.12s ease; }
