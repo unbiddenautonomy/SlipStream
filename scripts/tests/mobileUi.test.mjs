@@ -21,9 +21,9 @@ test('the phone layout: small touch screens only; a computer window of any size 
 
 test('menu labels name no key on touch, and the jet card names the on-screen controls', () => {
   const all = [...RESULT_ITEMS, ...resultItems({ cup: { done: true } }), ...resultItems({ cup: { done: false } })].map((x) => touchLabel(x[0]));
-  assert.deepEqual(all, ['Restart', 'Studio', 'Share', 'Cups', 'Studio', 'Share', 'Next race', 'Cups', 'Share']);
+  assert.deepEqual(all, ['Restart', 'Menu', 'Share', 'Cups', 'Menu', 'Share', 'Next race', 'Cups', 'Share']);
   assert.equal(touchLabel('Flight assist: ON (next race)'), 'Flight assist: ON (next race)');
-  assert.deepEqual(resultItems(null, true).map((x) => x[1]), ['restart', 'studio', 'share', 'photo'], 'a phone has no P key');
+  assert.deepEqual(resultItems(null, true).map((x) => x[1]), ['restart', 'menu', 'share', 'photo'], 'a phone has no P key');
   assert.deepEqual(resultItems({ cup: { done: false } }, true).map((x) => x[1]), ['next', 'cups', 'share', 'photo']);
   const says = (card) => card.map((r) => r.join(' ')).join(' ').toLowerCase();
   for (const word of ['bank', 'climb', 'roll', 'overdrive', 'fire', 'absorb', 'brake']) for (const card of [JET_KEYS, controlRows(true, {}), controlRows(true, { controlMode: 'tilt' })]) assert.ok(says(card).includes(word), word);

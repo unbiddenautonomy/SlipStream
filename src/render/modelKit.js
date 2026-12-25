@@ -3,7 +3,7 @@
 //
 // MODEL_INFO[id] -> { file, node?, kind, anchor, bound, size, tris, surfaces, accent?, rim? }   static, no file is read
 // MODEL_SURFACES[name] -> a surface spec ({ kind, style, env? }) to use when a theme kit has none for that surface
-// loadModels(ids?, base?) -> Promise<{ loaded, failed }>   fetches and converts the pieces once; later calls reuse them
+// loadModels(ids?, base?, onStep?) -> Promise<{ loaded, failed }>   fetches and converts the pieces once; later calls reuse them
 // modelsUsedBy(kits) -> ids                             the pieces a list of scenery kits asks for (prop ids, kit.models)
 // modelShape(id) -> { body, accent, rim, surfaces, maps, anchor, bound, model } | null   null until the piece has loaded
 // shapeFromObject(object, info, id) -> the same shape from a loaded glTF node (pure; the Node test uses it)
@@ -347,21 +347,26 @@ export function modelsUsedBy(kits) {
  * fails leaves its pieces out, and modelShape returns null for them, so the caller falls back to what it had.
  * @param {string[]} [ids]
  * @param {string} [base]  directory of the .glb files.
+ * @param {(done: number, of: number) => void} [onStep]  after every piece, loaded or not: the loading screen's line.
  */
-export async function loadModels(ids = Object.keys(MODEL_INFO), base = MODEL_DIR) {
+export async function loadModels(ids = Object.keys(MODEL_INFO), base = MODEL_DIR, onStep = () => {}) {
   const loaded = [], failed = [];
   await Promise.all(ids.map(async (id) => {
-    const inf = MODEL_INFO[id];
-    if (!inf) { failed.push(id); return; }
-    if (cache.has(id)) { loaded.push(id); return; }
-    try {
-      const scene = await sceneOf(inf.file, base), node = inf.node ? scene.getObjectByName(inf.node) : scene;
-      if (!node) throw new Error(`no node ${inf.node} in ${inf.file}`);
-      adoptModel(id, node);
-      loaded.push(id);
-    } catch (err) { pending.delete(inf.file); failed.push(id); }
+    await loadOne(id, base, loaded, failed);
+    onStep(loaded.length + failed.length, ids.length);
   }));
   return { loaded, failed };
+}
+async function loadOne(id, base, loaded, failed) {
+  const inf = MODEL_INFO[id];
+  if (!inf) { failed.push(id); return; }
+  if (cache.has(id)) { loaded.push(id); return; }
+  try {
+    const scene = await sceneOf(inf.file, base), node = inf.node ? scene.getObjectByName(inf.node) : scene;
+    if (!node) throw new Error(`no node ${inf.node} in ${inf.file}`);
+    adoptModel(id, node);
+    loaded.push(id);
+  } catch (err) { pending.delete(inf.file); failed.push(id); }
 }
 
 /** Frees every converted piece (tests, hot reload). */

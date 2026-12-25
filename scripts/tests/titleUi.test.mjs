@@ -1,0 +1,75 @@
+// The landing menu's rules that need no browser: the lines beside its entries, its ring of entries, the display letters, and
+// the files its logo comes from.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { TITLE_ITEMS, stepItem, titleLines } from '../../src/ui/titleScreen.js';
+import { menuLines, raceLine, cupsLine, dailyLine } from '../../src/ui/menuLines.js';
+import { GLYPHS, LETTER, letterPaths } from '../../src/ui/lettering.js';
+import { createMetaGame } from '../../src/meta/metaGame.js';
+import { officialKey } from '../../src/meta/officialTracks.js';
+import { createStorage, DEFAULT_SETTINGS } from '../../src/engine/storage.js';
+import { DEFAULT_LOADOUT } from '../../src/garage/loadouts.js';
+import { getRecipe } from '../../src/tracks/catalog.js';
+import { CUPS } from '../../src/meta/cups.js';
+
+const recipe = getRecipe('solar_ruins-pro-02');
+const newMeta = () => createMetaGame({ storage: createStorage(null), today: () => '2026-12-24', officialKey });
+const view = (meta = newMeta(), more = {}) => menuLines({ recipe, settings: { ...DEFAULT_SETTINGS, ...more }, loadout: DEFAULT_LOADOUT, meta, touch: false });
+
+test('landing menu: RACE comes first and the entries are a ring', () => {
+  assert.deepEqual(TITLE_ITEMS.map((x) => x[0]), ['race', 'tracks', 'garage', 'cups', 'daily', 'settings']);
+  assert.equal(stepItem(0, -1), TITLE_ITEMS.length - 1); assert.equal(stepItem(TITLE_ITEMS.length - 1, 1), 0); assert.equal(stepItem(2, 1), 3);
+});
+
+test('landing menu: every entry says something, on a new save too', () => {
+  const lines = titleLines(view());
+  for (const [id] of TITLE_ITEMS) assert.ok(lines[id], id);
+  assert.equal(view().race.name, recipe.name);
+  assert.equal(lines.race, 'Pro · 3 laps · 7 rivals');
+  assert.equal(lines.garage, 'Vesper GT');
+  assert.equal(lines.tracks, '150 to race');
+  assert.match(titleLines({ ...view(), touch: true }).settings, /^Controls/, 'a phone has its controls there');
+});
+
+test('landing menu: the race, cups and daily lines', () => {
+  assert.equal(raceLine({ mode: 'combat', laps: 1, aiCount: 0 }), 'Combat · 1 lap · no rivals');
+  assert.equal(raceLine({ mode: 'speed', laps: 5, aiCount: 1 }), '5 laps · 1 rival');
+  const meta = newMeta(), none = meta.getState();
+  assert.equal(cupsLine(none, null), '16 cups of 4 races');
+  assert.equal(cupsLine({ ...none, cups: { [CUPS[0].id]: { best: 2 }, [CUPS[1].id]: { best: 0 } } }, null), '1 of 16 trophies');
+  assert.ok(meta.startCup(CUPS[0].id, { mode: 'speed', vehicle: 'car' }));
+  assert.equal(cupsLine(meta.getState(), meta.cupRun()), 'Cyber Grid Novice Cup: race 1 of 4');
+  assert.equal(dailyLine({ multiplier: 3, streak: 0 }), "Today's race pays ×3");
+  assert.equal(dailyLine({ multiplier: 1, streak: 1 }), 'Done today · 1 day in a row');
+});
+
+test('display letters: every letter and digit, inside its box, and words side by side', () => {
+  for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') {
+    assert.ok(GLYPHS[ch], ch);
+    const [w, d] = GLYPHS[ch];
+    assert.match(d, /^M[\d.MLHVZ -]+$/, `${ch}: straight lines only`);
+    // no point lies outside the letter's box (the stroke may be cut by it, as the feet and arms are meant to be)
+    let axis = 0;
+    for (const m of d.matchAll(/([MLHV])|([\d.]+)/g)) {
+      if (m[1]) { axis = m[1] === 'V' ? 1 : 0; continue; }
+      const v = Number(m[2]); assert.ok(v >= 0 && v <= (axis ? LETTER.height : w), `${ch}: ${v}`);
+      if (/[ML]/.test(d.slice(0, m.index).match(/[MLHV](?!.*[MLHV])/)[0])) axis = 1 - axis;
+    }
+  }
+  const two = letterPaths('Grand Prix');
+  assert.equal(two.length, 2); assert.equal(two[0].letters.length, 5);
+  assert.equal(two[1].width, GLYPHS.P[0] + GLYPHS.R[0] + GLYPHS.I[0] + GLYPHS.X[0] + 3 * LETTER.gap);
+  assert.deepEqual(letterPaths(' ~ '), [], 'what has no letter is left out');
+  // the headings and entries of the menus have every letter they need
+  for (const [, label] of TITLE_ITEMS) assert.equal(letterPaths(label)[0].letters.length, label.length);
+});
+
+test('the logo: vector files that carry no picture and no script, shown before any script runs', () => {
+  for (const f of ['public/logo/slipstream.svg', 'public/icon.svg']) {
+    const s = fs.readFileSync(f, 'utf8');
+    assert.match(s, /^<svg [^>]*viewBox=/); assert.doesNotMatch(s, /<script|<image|<foreignObject|\son\w+=|href=|<metadata/i, f);
+  }
+  const html = fs.readFileSync('index.html', 'utf8');
+  assert.match(html, /<div id="boot">[\s\S]*src="\/logo\/slipstream\.svg"[\s\S]*role="progressbar"[\s\S]*<script type="module"/);
+});

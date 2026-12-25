@@ -4,19 +4,27 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Slipstream</title>
-    <meta name="theme-color" content="#05070d" />
+    <meta name="theme-color" content="#0c0206" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/logo/slipstream.svg" as="image" type="image/svg+xml" />
     <link rel="stylesheet" href="/src/ui/ui.css" />
+    <link rel="stylesheet" href="/src/ui/title.css" />
     <link rel="stylesheet" href="/src/ui/garage.css" />
     <link rel="stylesheet" href="/src/ui/mobile.css" />
   </head>
   <body>
     <canvas id="view"></canvas>
     <div id="ui"></div>
+    <!-- the loading screen (src/ui/bootScreen.js): here, so that it shows before any script has run -->
+    <div id="boot">
+      <img class="boot-logo" src="/logo/slipstream.svg" alt="Slipstream" />
+      <div class="boot-bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="boot-fill"></div></div>
+      <div class="boot-text"></div>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

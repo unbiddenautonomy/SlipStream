@@ -13,6 +13,7 @@ import { CUPS, CUP, cupDone } from '../meta/cups.js';
 import { cupName, trophyMark, medalMark } from './awardView.js';
 import { formatTime } from './hud.js';
 import { countdownText } from '../meta/dailyChallenge.js';
+import { lettering } from './lettering.js';
 
 const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; };
 const btn = (parent, text, onClick, cls = '') => { const b = el('button', `st-btn ${cls}`, parent, text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
@@ -30,7 +31,7 @@ export function createCupsScreen(root, deps) {
     if (!open) return;
     panel.textContent = '';
     const head = el('div', 'ms-head', panel);
-    el('div', 'ms-title', head, 'GRAND PRIX CUPS');
+    el('div', 'ms-title', head).appendChild(lettering('Grand Prix Cups'));
     btn(head, 'Close', () => close(), 'small');
     el('div', 'ms-note', panel, `Four races of ${CUP.LAPS} laps against ${CUP.RIVALS} rivals. Points ${CUP.POINTS.join(', ')}. Two trophies in a difficulty open the next.`);
     const run = deps.cupRun();
@@ -69,7 +70,7 @@ export function createCupsScreen(root, deps) {
       };
       choice('Mode', 'mode', [['speed', 'Speed'], ['combat', 'Combat']]);
       choice('Vehicle', 'vehicle', [['car', 'Car'], ['jet', 'Jet']]);
-      const go = btn(box, 'Start cup', () => deps.onStart(pick.cupId, { mode: pick.mode, vehicle: pick.vehicle }), 'small on');
+      const go = btn(box, 'Start cup', () => deps.onStart(pick.cupId, { mode: pick.mode, vehicle: pick.vehicle }), 'st-race');
       if (run && !cupDone(run)) el('span', 'ms-note', box, 'Starting replaces the cup in progress.');
       go.focus();
     }
@@ -106,7 +107,7 @@ export function createDailyCard(root, deps) {
     if (!open || !view) return;
     panel.textContent = '';
     const head = el('div', 'ms-head', panel);
-    el('div', 'ms-title', head, `DAILY CHALLENGE · ${view.dayKey} UTC`);
+    const title = el('div', 'ms-title', head); title.appendChild(lettering('Daily challenge')); el('span', 'ms-note', title, `${view.dayKey} UTC`);
     btn(head, 'Close', () => close(), 'small');
     const c = view.challenge;
     if (!view.valid) { el('div', 'st-warn', panel, 'The date on this device is earlier than your last challenge.'); }
@@ -128,7 +129,7 @@ export function createDailyCard(root, deps) {
     const row = el('div', 'st-row', panel);
     const go = btn(row, 'Start daily race', () => deps.onStart(), 'st-race');
     go.disabled = !view.valid;
-    if (deps.onShare) btn(row, "Share today's track", () => deps.onShare(), 'small');
+    if (deps.onShare) btn(row, "Share today's track", () => deps.onShare());
     go.focus();
   }
   // the countdown: one text node, once a second, only while the card is open
@@ -183,7 +184,8 @@ export function createChallengeBanner(root, deps) {
     open(view) {
       panel.textContent = '';
       const ghost = view.lapTime !== null;
-      el('div', 'ms-title', panel, ghost ? "CHALLENGE RECEIVED: BEAT YOUR FRIEND'S GHOST" : 'TRACK RECEIVED');
+      el('div', 'ms-title', panel).appendChild(lettering(ghost ? 'Challenge' : 'New track'));
+      el('div', '', panel, ghost ? "Beat your friend's ghost" : 'You received a track');
       const facts = el('div', 'daily-facts', panel);
       const fact = (k, v) => { const f = el('div', 'daily-fact', facts); el('span', 'st-label', f, k); return el('span', '', f, v); };
       fact('Track', view.trackName);
@@ -194,8 +196,8 @@ export function createChallengeBanner(root, deps) {
         if (view.medal >= 0) medalMark(m, view.medal); else m.textContent = 'none';
       }
       const row = el('div', 'st-row', panel);
-      const go = btn(row, ghost ? 'Race the ghost' : 'Race', () => { close(); deps.onRace(); }, 'small on');
-      btn(row, 'Not now', () => dismiss(), 'small');
+      const go = btn(row, ghost ? 'Race the ghost' : 'Race', () => { close(); deps.onRace(); }, 'st-race');
+      btn(row, 'Not now', () => dismiss());
       open = true; panel.classList.remove('hidden'); go.focus();
     },
     close, isOpen: () => open,

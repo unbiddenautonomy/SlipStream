@@ -1,6 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#05070d"/>
-  <path d="M96 372 L236 140 H316 L176 372 Z" fill="#7fd8ff"/>
-  <path d="M228 372 L368 140 H416 L276 372 Z" fill="#2878dc"/>
-  <rect x="96" y="400" width="320" height="16" rx="8" fill="#ffe27a"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Slipstream">
+<defs><linearGradient id="ss-icon-sky" gradientUnits="userSpaceOnUse" x1="32" y1="0" x2="32" y2="64"><stop offset="0" stop-color="#1d050b"/><stop offset=".55" stop-color="#3a0713"/><stop offset="1" stop-color="#7c0e1f"/></linearGradient></defs>
+<rect width="64" height="64" rx="12" fill="url(#ss-icon-sky)"/>
+<g transform="translate(6.4 5.2) scale(.8)">
+<defs><linearGradient id="ss-icon-frame" gradientUnits="userSpaceOnUse" x1="8" y1="14" x2="54" y2="52"><stop offset="0" stop-color="#ffe48a"/><stop offset=".5" stop-color="#f5ad24"/><stop offset=".74" stop-color="#f4622c"/><stop offset="1" stop-color="#d9142f"/></linearGradient></defs>
+<path fill="url(#ss-icon-frame)" d="M7.3 23.4L12.8 15.8L15.8 20.9ZM17.0 20.9L26.1 9.2L24.9 19.1ZM27.9 19.1L39.7 6.7L36.4 18.5ZM39.4 18.5L52.1 4.3L47.9 20.3ZM54.5 21.6L63.9 14.0L60.6 25.2Z"/>
+<path fill="url(#ss-icon-frame)" d="M1.6 24.7C9.7 20.3 17.0 18.5 25.5 17.3C34.5 16.1 51.5 17.3 62.9 24.7C63.0 36.7 59.3 47.6 51.5 61.0L12.2 61.0C4.9 50.0 1.5 37.9 1.6 24.7Z"/>
+<path fill="#2a0910" d="M7.7 28.1C21.8 20.3 42.4 20.3 57.2 28.1C56.7 37.9 53.9 47.6 47.5 57.2L47.5 61.0L15.8 61.0L15.8 57.2C10.3 47.6 7.9 37.9 7.7 28.1Z"/>
+<path fill="#f4f5f7" d="M26.7 61.0L15.8 56.6L15.2 50.0C12.2 45.8 11.6 39.1 15.2 36.1C18.8 27.0 27.9 23.4 34.5 23.4C46.0 23.4 54.5 33.0 54.2 43.9C53.9 50.6 51.5 54.2 49.8 57.2L49.1 61.0Z"/>
+<path fill="url(#ss-icon-frame)" d="M21.8 40.6L29.7 36.1C33.0 32.4 38.8 31.8 41.8 31.8C48.5 32.4 52.1 39.1 51.8 44.5C51.5 50.0 49.8 53.6 48.5 56.6L33.9 56.6L29.4 50.9L21.8 47.9Z"/>
+<path fill="#1d070c" d="M24.6 42.2L31.2 38.4C34.5 35.0 38.8 34.5 41.8 34.5C46.6 34.9 49.3 39.7 49.1 44.5C48.8 48.8 47.6 51.8 46.8 54.0L35.3 54.0L31.2 48.8L24.6 46.1Z"/>
+<path fill="#ffffff" d="M28.8 43.2C31.5 40.6 34.5 38.5 37.6 37.9C36.4 40.9 33.9 42.7 31.5 44.2Z"/>
+<ellipse fill="#f0a020" cx="18.1" cy="42.1" rx="1.9" ry="4"/>
+</g>
 </svg>
