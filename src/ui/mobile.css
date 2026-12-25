@@ -115,22 +115,21 @@
 :is(.touch, .compact) .st-chip:has(.st-x) { font-size: 12px; border-radius: 22px; padding: 0 0 0 12px; }
 :is(.touch, .compact) .share-opt { min-height: 44px; }
 
-/* ---- the landing menu: the logo, RACE and two rows of buttons on the left, the car on the right ---- */
-.compact .tt-side { width: 46%; padding: calc(8px + var(--st)) 0 calc(12px + var(--sb)) calc(20px + var(--sl)); justify-content: flex-end; }
-.compact .tt-logo { flex: 0 1 188px; height: auto; margin: 0 0 8px -6px; }
-.compact .tt-menu { flex: none; display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.compact .tt-item { grid-column: span 2; justify-content: center; height: 46px; margin: 0; padding: 0; background: rgba(48, 22, 28, 0.86); }
-.compact .tt-item:nth-child(n + 5) { grid-column: span 3; }
-.compact .tt-item .lt { font-size: 17px; }
-.compact .tt-item:not(.tt-race) .tt-sub, .compact .tt-item::before, .compact .tt-item::after { display: none; }
-.compact .tt-item.tt-race { grid-column: 1 / -1; justify-content: flex-start; height: 54px; margin: 0; padding: 0 16px; }
-.compact .tt-item.tt-race .lt { font-size: 26px; }
-.compact .tt-race .tt-sub b { font-size: 14px; }
-.compact .tt-note:empty { display: none; }
-.compact .tt-foot { right: calc(16px + var(--sr)); bottom: calc(12px + var(--sb)); }
-.compact .tt-carname .lt { font-size: 17px; }
-.compact .tt-cartext { margin-top: 4px; font-size: 12px; }
-.compact .tt-credits { right: calc(16px + var(--sr)); top: auto; bottom: calc(60px + var(--sb)); font-size: 14px; }
+/* ---- the landing menu: one row of tiles along the bottom, the names only ---- */
+.compact .tt-logo { left: calc(14px + var(--sl)); top: calc(10px + var(--st)); height: 32%; min-height: 84px; }
+.compact .tt-credits { right: calc(16px + var(--sr)); top: calc(12px + var(--st)); padding: 5px 11px; font-size: 14px; }
+.compact .tt-foot { left: calc(14px + var(--sl)); right: calc(14px + var(--sr)); bottom: calc(12px + var(--sb)); height: 31%; min-height: 88px; max-height: 128px; }
+.compact .tt-menu { gap: 7px; height: 100%; }
+.compact .tt-tile { --cut: 11px; }
+.compact .tt-tile.hi { transform: translateY(-4px); }
+.compact .tt-text { left: 11px; right: 6px; bottom: 11px; }
+.compact .tt-text .lt { font-size: min(20px, 15cqw); }
+.compact .tt-race .tt-text .lt { font-size: min(32px, 15cqw); }
+.compact .tt-tile:not(.tt-race) .tt-sub, .compact .tt-keys { display: none; }
+.compact .tt-race .tt-sub { margin-top: 5px; font-size: 11px; }
+.compact .tt-race .tt-sub b { font-size: 13px; }
+.compact .tt-note { position: absolute; bottom: 100%; }
+.compact .tt-map { top: 5%; width: 46%; height: 52%; }
 /* ---- settings ---- */
 :is(.touch, .compact) .set-row { min-height: 50px; }
 :is(.touch, .compact) .set-value .st-btn { min-width: 72px; }
@@ -169,6 +168,9 @@
 .compact .meta-screen > * { flex: none; }
 .compact :is(.meta-screen, .share-panel) .ms-head { position: sticky; top: 0; z-index: 1; padding: calc(6px + var(--st)) 0 6px; background: var(--panel-solid); }
 .compact .cups-screen .cups-grid { grid-template-columns: 52px repeat(4, minmax(0, 1fr)); }
+.compact .cups-col[data-pic] { height: 52px; padding: 4px 8px; font-size: 12px; }
+.compact .cups-trophy { width: 30px; height: 35px; }
+.compact .daily-banner { height: 84px; }
 .compact .cups-screen .cups-cell { min-height: 0; justify-content: flex-start; }
 .compact .cups-screen .ms-start { position: sticky; bottom: calc(-12px - var(--sb)); padding-bottom: calc(8px + var(--sb)); background: #1f0c11; }
 .compact .daily-card .st-row { display: flex; gap: 8px; position: sticky; bottom: calc(-12px - var(--sb)); padding: 6px 0 calc(12px + var(--sb)); background: var(--panel-solid); }

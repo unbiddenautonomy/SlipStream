@@ -1,10 +1,11 @@
-// The landing menu's rules that need no browser: the lines beside its entries, its ring of entries, the display letters, and
+// The landing menu's rules that need no browser: the lines on its tiles, its ring of tiles, the lap's shape, the display letters, and
 // the files its logo comes from.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { TITLE_ITEMS, stepItem, titleLines } from '../../src/ui/titleScreen.js';
-import { menuLines, raceLine, cupsLine, dailyLine } from '../../src/ui/menuLines.js';
+import { menuLines, raceLine, cupsLine, dailyLine, bestTrophy } from '../../src/ui/menuLines.js';
+import { outlinePath } from '../../src/ui/trackOutline.js';
 import { GLYPHS, LETTER, letterPaths } from '../../src/ui/lettering.js';
 import { createMetaGame } from '../../src/meta/metaGame.js';
 import { officialKey } from '../../src/meta/officialTracks.js';
@@ -37,11 +38,24 @@ test('landing menu: the race, cups and daily lines', () => {
   assert.equal(raceLine({ mode: 'speed', laps: 5, aiCount: 1 }), '5 laps · 1 rival');
   const meta = newMeta(), none = meta.getState();
   assert.equal(cupsLine(none, null), '16 cups of 4 races');
-  assert.equal(cupsLine({ ...none, cups: { [CUPS[0].id]: { best: 2 }, [CUPS[1].id]: { best: 0 } } }, null), '1 of 16 trophies');
+  assert.equal(cupsLine({ ...none, cups: { [CUPS[0].id]: { best: 2 }, [CUPS[1].id]: { best: 5 } } }, null), '1 of 16 trophies', 'fifth place is no trophy');
+  assert.equal(bestTrophy(none), 'gold', 'what there is to win');
+  assert.equal(bestTrophy({ cups: { [CUPS[0].id]: { best: 6 }, [CUPS[1].id]: { best: 3 }, [CUPS[2].id]: { best: 2 } } }), 'silver');
   assert.ok(meta.startCup(CUPS[0].id, { mode: 'speed', vehicle: 'car' }));
   assert.equal(cupsLine(meta.getState(), meta.cupRun()), 'Cyber Grid Novice Cup: race 1 of 4');
-  assert.equal(dailyLine({ multiplier: 3, streak: 0 }), "Today's race pays ×3");
+  assert.equal(dailyLine({ multiplier: 3, streak: 0 }), 'Pays ×3 today');
   assert.equal(dailyLine({ multiplier: 1, streak: 1 }), 'Done today · 1 day in a row');
+});
+
+test('landing menu: the lap from above fits its box, the long side along it', () => {
+  const nums = (d) => d.match(/[\d.]+/g).map(Number), ring = (w, h) => Array.from({ length: 24 }, (_, i) => ({ x: 500 + w * Math.cos(i * Math.PI / 12), z: -300 + h * Math.sin(i * Math.PI / 12) }));
+  for (const [w, h] of [[900, 300], [300, 900], [10, 9]]) {
+    const d = outlinePath(ring(w, h), 200, 120, 8), n = nums(d), xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2 === 1);
+    assert.match(d, /^M[\d.]+ [\d.]+(L[\d.]+ [\d.]+)+Z$/); assert.equal(xs.length, 24);
+    assert.ok(Math.min(...xs) >= 8 && Math.max(...xs) <= 192 && Math.min(...ys) >= 8 && Math.max(...ys) <= 112, `${w} x ${h}`);
+    assert.ok(Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys), 'lies down');
+  }
+  assert.equal(outlinePath([{ x: 0, z: 0 }]), '');
 });
 
 test('display letters: every letter and digit, inside its box, and words side by side', () => {
