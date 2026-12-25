@@ -400,6 +400,8 @@ export function createShipRig({ track, prep, def, hooks, quality, carEnv = null 
     update,
     /** The root matrix of a shown model, or null. Local -Z is the nose, +Z the tail, +X the right side. */
     getMatrix(id) { const s = slots[id]; return s && s.shown ? s.model.root.matrix : null; },
+    /** The model of a shown racer (ShipModel), or null. */
+    getModel(id) { const s = slots[id]; return s && s.shown ? s.model : null; },
     /** The glow colour of racer id's model (the rail colour before it is built). */
     glowOf(id) { const s = slots[id]; return s ? s.glow : palette.rail; },
     /** The trail anchors (two model-space points) and the glow colour of a shown model that has them, or null. One reused record. */

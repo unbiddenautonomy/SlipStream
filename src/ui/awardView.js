@@ -25,7 +25,7 @@ export const awardLabel = (id) => AWARD_LABELS[id] || id;
 const multiplied = (id) => !id.startsWith('medal_');
 const COUNT_UP = 0.5;                       // s
 const TROPHY_NAMES = ['Gold', 'Silver', 'Bronze'];
-const themeLabel = (id) => id.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+export const themeLabel = (id) => id.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 /** "Cyber Grid Pro Cup" */
 export const cupName = (cup) => `${themeLabel(cup.themeId)} ${DIFFICULTY_TIERS[cup.tier]} Cup`;
 /** A small cup shape in muted metal and the trophy's name. k: an index into TROPHY_IDS (0 gold, 1 silver, 2 bronze). */

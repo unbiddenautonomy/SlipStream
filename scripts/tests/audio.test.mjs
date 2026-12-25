@@ -212,3 +212,17 @@ test('unlock resumes a context iOS interrupted (a call, another app), and leaves
   ctx.resume = () => { n++; return Promise.resolve(); };
   for (const [state, want] of [['interrupted', 1], ['suspended', 2], ['running', 2], ['closed', 2]]) { ctx.state = state; audio.unlock(); assert.equal(n, want, state); }
 });
+
+test('audio: the menus have the song of the next track, softer under a screen, and sounds of their own', () => {
+  const { audio, Ctor } = setup(); audio.menu(track); audio.updateMenu(1 / 60); audio.ui('pick');      // before the first key: nothing, and no error
+  audio.unlock(); const ctx = Ctor.instances[0]; assert.equal(audio.music.mode, 'off');
+  const run = (s, soft) => { for (let k = 0; k < s * 60; k++) { ctx.currentTime += 1 / 60; audio.updateMenu(1 / 60, soft); } };
+  run(6, false); assert.equal(audio.music.mode, 'play'); assert.ok(audio.music.intensity > 0.5);
+  const tone = audio.music.nodes.tone.frequency.name, bus = audio.music.nodes.bus.gain.name; assert.ok(lastEvent(ctx, bus).v > 0);
+  run(1, true); assert.ok(lastEvent(ctx, tone).v < 2000, 'behind a wall'); run(1, false); assert.ok(lastEvent(ctx, tone).v > 10000);
+  const song = audio.song; audio.menu(track); assert.equal(audio.song, song, 'the same track: it goes on');
+  const before = ctx.nodes.length; for (const kind of ['start', 'move', 'pick', 'back', 'tick']) audio.ui(kind); assert.ok(ctx.nodes.length > before);
+  audio.setMusic(false); run(0.1, false); assert.equal(lastEvent(ctx, bus).v, 0, 'music off'); audio.setMusic(true);
+  audio.startRace(track, {}); assert.equal(audio.music.mode, 'hold', 'a race takes over'); audio.menu(track); assert.equal(audio.music.mode, 'hold');
+  audio.endRace(); assert.equal(audio.music.mode, 'off'); audio.menu(track); run(0.1, false); assert.equal(audio.music.mode, 'play'); audio.menu(null); assert.equal(audio.music.mode, 'off');
+});

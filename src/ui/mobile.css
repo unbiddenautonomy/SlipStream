@@ -129,6 +129,7 @@
 .compact .tt-race .tt-sub { margin-top: 5px; font-size: 11px; }
 .compact .tt-race .tt-sub b { font-size: 13px; }
 .compact .tt-note { position: absolute; bottom: 100%; }
+.compact .tt-facts { display: none; }
 .compact .tt-map { top: 5%; width: 46%; height: 52%; }
 /* ---- settings ---- */
 :is(.touch, .compact) .set-row { min-height: 50px; }
