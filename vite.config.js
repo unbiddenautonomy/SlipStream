@@ -1,7 +1,9 @@
 import { defineConfig } from 'vite';
+import { iconPlugin } from './scripts/lib/iconFiles.mjs';
 
 export default defineConfig({
   base: './',
+  plugins: [iconPlugin()],
   build: {
     target: 'es2022',
     outDir: 'dist',
