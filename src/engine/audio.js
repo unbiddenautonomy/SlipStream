@@ -37,13 +37,16 @@ const CRACK = Object.freeze([[1300, 0.02], [1900, 0.05], [1000, 0.09]]), CLATTER
 /**
  * @param {{AudioContext?: Function|null}} [options]  Tests pass a fake constructor; null means "no audio".
  */
+/** The song in the menus: how much of it plays (musicIntensity's scale) and how loud against a race. */
+const MENU_MUSIC = Object.freeze({ open: 0.56, soft: 0.40, level: 0.7 });
+
 export function createAudio(options = {}) {
   let Ctor = 'AudioContext' in options ? options.AudioContext : (globalThis.AudioContext || globalThis.webkitAudioContext || null);
   const prefs = { muted: false, volume: 0.8, music: true, musicVolume: 0.6 };
   /** @type {any} */ let ctx = null;
   /** @type {any} */ let n = null;          // the nodes, once the context exists
   /** @type {any} */ let music = null;
-  let song = null, raceOn = false, burstOffset = 0;
+  let song = null, raceOn = false, menuOn = false, burstOffset = 0;
 
   const masterLevel = () => (prefs.muted ? 0 : A.MASTER * prefs.volume);
 
@@ -96,6 +99,7 @@ export function createAudio(options = {}) {
     };
     music = createMusic(ctx, master, noiseBuffer);
     if (raceOn && song) { music.setSong(song); music.setIntensity(0.05); music.hold(); }
+    if (menuOn && song) music.setSong(song);
   }
 
   const running = () => ctx && ctx.state === 'running';
@@ -156,6 +160,17 @@ export function createAudio(options = {}) {
         for (const [f0, at] of CLATTER) tone('triangle', f0, 0.7 * f0, 0.05, 0.05 + 0.12 * k, at);
         break;
       default: burst('highpass', 2200, 5200, 0.22, 0.2 + 0.3 * k); tone('sawtooth', 240, 90, 0.18, 0.08 + 0.15 * k);
+    }
+  }
+
+  /** The menus' own sounds: short, low and dry, so that a hundred of them do not tire. */
+  function menuSound(kind) {
+    switch (kind) {
+      case 'move': tone('triangle', 820, 560, 0.045, 0.07); burst('bandpass', 2600, 1700, 0.03, 0.05); break;
+      case 'pick': tone('sine', 210, 92, 0.2, 0.3); burst('bandpass', 480, 2600, 0.26, 0.12); tone('triangle', 660, 660, 0.05, 0.05, 0.01); break;
+      case 'back': tone('sine', 150, 96, 0.14, 0.2); burst('bandpass', 1900, 420, 0.2, 0.09); break;
+      case 'start': tone('sine', 120, 40, 0.8, 0.42); burst('bandpass', 260, 3400, 0.7, 0.2); burst('lowpass', 900, 90, 1.1, 0.16, 0.12); break;
+      default: tone('triangle', 520, 400, 0.04, 0.06);
     }
   }
 
@@ -232,16 +247,37 @@ export function createAudio(options = {}) {
       if (!Ctor) return;
       const rc = track && track.recipe;
       song = buildSong(rc ? rc.seed : 0, rc ? rc.themeId : 'cyber_grid');
-      raceOn = true;
+      raceOn = true; menuOn = false;
       if (music) { music.setSong(song); music.setIntensity(0.05); music.hold(); }
       silence();
     },
-    /** Back to the Studio: the Studio is silent. */
+    /** Back to the menus: the race's voices stop, and its song with them. */
     endRace() {
       if (!Ctor) return;
-      raceOn = false;
+      raceOn = false; menuOn = false;
       if (music) music.stop();
       silence();
+    },
+
+    /** The landing menu is up: the song of the track that RACE starts plays from here on through all the menus, until a race or null. */
+    menu(track) {
+      if (!Ctor || raceOn) return;
+      if (!track) { menuOn = false; if (music) music.stop(); return; }
+      const next = buildSong(track.recipe.seed, track.recipe.themeId);
+      if (menuOn && song && song.hash === next.hash) return;
+      song = next; menuOn = true;
+      if (music) { music.stop(); music.setSong(song); }
+    },
+    /** Once per rendered frame in the menus: `soft` is a screen that lies over the landing menu, or another one than it. */
+    updateMenu(dt, soft = false) {
+      if (!music || !menuOn || raceOn || !running()) return;
+      if (music.mode !== 'play') { music.setIntensity(0); music.start(ctx.currentTime + 0.05); target(n.tunnelFilter.frequency, A.TUNNEL.OPEN_CUTOFF); target(n.fbGain.gain, 0); }
+      music.update(soft ? MENU_MUSIC.soft : MENU_MUSIC.open, prefs.music ? MENU_MUSIC.level * prefs.musicVolume : 0, soft ? 'limp' : 'open', dt);
+    },
+    /** A sound of the menus: 'start' | 'move' | 'pick' | 'back' | 'tick'. The first key wakes the sound up, which takes a moment. */
+    ui(kind) {
+      if (!n) return;
+      if (running()) menuSound(kind); else if (ctx.resume) ctx.resume().then(() => { if (running()) menuSound(kind); }).catch(() => {});
     },
 
     /**

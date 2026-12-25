@@ -21,7 +21,7 @@
 // Settings, best laps and ghosts live in storage.js (04 section 4.3); a URL parameter overrides a stored setting for
 // this page only. Without raceSeed each race takes the next settings.raceCounter, so repeat races vary.
 // Sound (audio.js, 06 sections 6.8 and 6.9) starts on the first key or pointer press; M mutes everything, N switches
-// the music; the volumes are set on the settings screen. The menus themselves are silent.
+// the music; the volumes are set on the settings screen. The menus play the next track's song (audio.menu) and short sounds (audio.ui).
 import { Color, PerspectiveCamera, Vector3 } from 'three';
 import {
   THEME_IDS, DIFFICULTY_TIERS, FIXED_DT, MAX_SUBSTEPS, createStageHooks, createThemeHooks, createRaceConfig,
@@ -78,10 +78,12 @@ import { CUPS, TROPHY_IDS } from './meta/cups.js';
 import { resolveDaily, dailyChallenge, dailyView, raceOffer } from './meta/dailyChallenge.js';
 import { createTrackStudio, vehicleOf } from './ui/trackStudio.js';
 import { createShowRace, SHOW } from './render/showRace.js';
+import { createCinema } from './render/cinema.js';
 import { newPose, poseOf, lerpPose } from './render/raceView.js';
 import { createPostcards } from './render/postcards.js';
 import { trackOutline } from './ui/trackOutline.js';
 import { createTitleScreen } from './ui/titleScreen.js';
+import { createWipe } from './ui/wipe.js';
 import { createSettingsScreen } from './ui/settingsScreen.js';
 import { createBootScreen } from './ui/bootScreen.js';
 import { menuLines, bestTrophy } from './ui/menuLines.js';
@@ -270,7 +272,7 @@ const studio = createTrackStudio(ui, {
   showTrack: (track) => { showBuiltTrack(track); if (state.app === 'studio') state.picked = track.recipe; },
   testDrive: () => startRace('testDrive'),
   race: () => startRace('studio'),
-  back: () => toTitle(),
+  back: () => backToTitle(),
   share: (recipe) => openShare(recipe, vehicleOf(recipe, settings.vehicle)),
   openCode: (text) => openCode(text),
   onApproved: (recipe) => { if (state.hooks) state.hooks.progression.onTrackApproved(recipe); },
@@ -298,8 +300,22 @@ function quickRecipe() {
   return [state.picked, getRecipe(settings.lastRecipeId)].find(open) || getRecipe('cyber_grid-novice-01');
 }
 const title = createTitleScreen(ui, {
-  view: () => menuLines({ recipe: quickRecipe(), track: state.track, settings, loadout: garage.getLoadout(), meta, touch: input.lastDevice === 'touch' }),
-  onPick: (id) => pickTitle(id),
+  view: () => { const recipe = quickRecipe(), best = loadBest(recordKey(recipe, vehicleFor(recipe))); return menuLines({
+    recipe, track: state.track, settings, loadout: garage.getLoadout(), meta, touch: input.lastDevice === 'touch',
+    best: best ? best.lapTime : null, toNextDay: msToNextDay(new Date()), quality: pipeline.quality, dailyWorld: pictured.daily,
+  }); },
+  onPick: (id) => { audio.ui('pick'); pickTitle(id); },
+  onChoose: (id, byHand) => { if (byHand) audio.ui('move'); if (state.show) state.show.favour(id); },
+  onBegin: () => { audio.ui('start'); audio.menu(state.track); input.clearEdges(); if (state.show) state.show.favour(title.chosen); },
+  bootLogo: document.querySelector('#boot .boot-logo'), still: () => calm(),
+});
+// Every other button of the menus makes a small sound too; a race has its own.
+ui.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('button'); if (b && !b.closest('.title-screen') && state.app !== 'race') audio.ui('tick'); });
+const wipe = createWipe(document.body, { still: () => calm() });
+// the picture behind the landing menu gives way to the mouse a little
+window.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse' || state.app !== 'title' || !state.show || calm()) return;
+  const { w, h } = viewSize(); state.show.lean(2 * e.clientX / w - 1, 2 * e.clientY / h - 1);
 });
 metaViews.add(() => title.refresh());
 const settingsScreen = createSettingsScreen(ui, {
@@ -325,15 +341,17 @@ function uncoverTitle() {
 }
 function closeOverlays() { cupsScreen.close(); dailyCard.close(); settingsScreen.close(); sharePanel.close(); }
 function pickTitle(id) {
-  if (state.app !== 'title' || boot.shown) return;
+  if (state.app !== 'title' || boot.shown || wipe.busy) return;
   input.clearEdges();
   if (id === 'cups') cupsScreen.open();
   else if (id === 'daily') openDaily();
   else if (id === 'settings') settingsScreen.open();
   else {
     closeOverlays();
-    if (id === 'garage') openGarage();
-    else if (id === 'tracks') { const recipe = quickRecipe(); if (state.track && state.recipe === recipe) toStudio(recipe); else boot.cover('Tracks', () => toStudio(recipe)); }
+    const recipe = quickRecipe(), built = state.track && state.recipe === recipe;      // else the loading screen covers what follows
+    if (id === 'garage') wipe.run(() => openGarage());
+    else if (id === 'tracks') { if (built) wipe.run(() => toStudio(recipe)); else boot.cover('Tracks', () => toStudio(recipe)); }
+    else if (built) wipe.run(() => startRace('studio'));
     else withTrack(() => startRace('studio'));
   }
 }
@@ -360,12 +378,13 @@ function ensureShow() {
   }
   const n = showCount++, opts = { ...raceOptions('studio'), mode: 'speed', laps: 99, aiCount: 7, aiSkill: SHOW.skill, ghost: false, speedScale: 1 };
   state.show = createShowRace({ scene, camera, track: state.track, hooks: state.hooks, config: raceConfigFor(state.track, state.hooks, opts, n + 1), start: SHOW.starts[n % SHOW.starts.length], still: calm() });
+  state.show.favour(title.chosen);
   return state.show;
 }
 // The menus' pictures (postcards.js), made one by one once the landing menu is up. A new car, a cup won or a new day changes them.
 const postcards = useWorld ? createPostcards({ pipeline, carModel: (request) => garage.hooks.createShipModel(request) }) : null;
 if (import.meta.env.DEV) state.postcards = postcards;
-const pictured = { begun: false, worlds: false, car: null, cups: '', daily: '' };
+const pictured = { begun: false, screens: false, worlds: '', car: null, cups: '', daily: '' };
 const copyOf = (c) => { if (!c) return null; const k = document.createElement('canvas'); k.width = c.width; k.height = c.height; k.getContext('2d').drawImage(c, 0, 0); return k; };
 /** A picture for a place of its own: a canvas can stand in one place only. */
 const worldPicture = (id) => (postcards ? postcards.world(id).then(copyOf) : Promise.resolve(null));
@@ -383,18 +402,23 @@ function pictureTitle() {
   if (pictured.cups !== best) { pictured.cups = best; trophyPicture(best).then((c) => title.setPictures('cups', [c])); }
   const { dayKey } = meta.daily(), theme = dailyCache.dayKey === dayKey && dailyCache.challenge ? dailyCache.challenge.themeId : dailyChallenge(dayKey, 0).themeId;
   if (pictured.daily !== theme) { pictured.daily = theme; worldPicture(theme).then((c) => title.setPictures('daily', [c])); }
-  if (!pictured.worlds) {                              // the four worlds, first the ones that are not in the picture yet
-    pictured.worlds = true; const here = quickRecipe().themeId, seen = (id) => (id === theme ? 2 : 0) + (id === here ? 1 : 0), list = [];
-    for (const id of THEME_IDS.slice().sort((a, b) => seen(a) - seen(b))) worldPicture(id).then((c) => { if (c) { list.push(c); title.setPictures('tracks', list); } });
-    pictureScreens();
+  if (pictured.worlds !== theme) {                     // the other worlds in turn (the daily's hangs beside them), first the ones that are not behind the menu
+    pictured.worlds = theme; const here = quickRecipe().themeId, list = [];
+    for (const id of THEME_IDS.filter((t) => t !== theme).sort((a, b) => (a === here) - (b === here))) worldPicture(id).then((c) => { if (c && pictured.worlds === theme) { list.push(c); title.setPictures('tracks', list); } });
   }
+  if (!pictured.screens) { pictured.screens = true; pictureScreens(); }
 }
+// The landing menu's race is drawn like a film (cinema.js): races and the Studio are not.
+const cinema = useWorld ? createCinema({ pipeline, scene, phone }) : null;
+if (import.meta.env.DEV) state.cinema = cinema;
 /** The world scene and its camera are free again for the Studio or a race. */
 function endShow() {
+  if (cinema) cinema.off();
   if (!state.show) return;
   if (state.show.race.jetRace) scene.setJetRace?.(null);
   state.show = null; offsetOn = null; camera.clearViewOffset(); title.setFade(1);
 }
+let begun = false;                                     // the start (the logo alone, "press any key") is shown once per visit
 /** To the landing menu, from anywhere. */
 function toTitle() {
   if (!inMenu() && state.app !== 'garage') leaveRace();
@@ -403,12 +427,16 @@ function toTitle() {
   applyFirstPerson();
   if (garageReturn) { garageReturn = false; openGarage(); return; }
   endShow(); autoRes.state = createResolutionState();
-  title.open(); title.focus();
+  title.open({ start: !begun && !calm() }); begun = true;
+  if (!title.starting) audio.menu(state.track);
   pictureTitle();
   input.clearEdges();
 }
+/** The same, on a player's own way back: behind a wipe. */
+const backToTitle = () => { audio.ui('back'); wipe.run(() => toTitle()); };
 /** Back to the menu the race was started from. */
 const toMenu = () => (state.home === 'title' ? toTitle() : toStudio());
+const backToMenu = () => (state.home === 'title' ? backToTitle() : toStudio());
 
 // ---------------------------------------------------------------------------------------------------------------
 // Cups (Stage 5 prompt 8.1, 8.4): the cups screen over the Studio, and a cup race from meta.nextCupRace()
@@ -574,7 +602,7 @@ function ensureGarageView() {
     onEquip: (l) => { const fitted = garage.setLoadout(l); panel.setLoadout(fitted); lab.show(fitted); },
     onMode: (m) => lab.setMode(m),
     onAction: (name) => {
-      if (name === 'back') closeGarage();
+      if (name === 'back') leaveGarage();
       else if (name === 'test') withTrack(() => { garageReturn = true; hideGarage(); startRace('testDrive'); });
       else if (name === 'reset') { const fitted = garage.reset(); panel.setLoadout(fitted); lab.show(fitted); }
     },
@@ -611,6 +639,8 @@ function openGarage() {
   state.app = 'garage';
 }
 function hideGarage() { state.garageView.ui.root.classList.add('hidden'); }
+/** Out of the garage by its button or key: behind a wipe, like the way in. */
+function leaveGarage() { if (state.app === 'garage' && !wipe.busy) { audio.ui('back'); wipe.run(() => closeGarage()); } }
 function closeGarage() {
   if (state.app !== 'garage') return;
   hideGarage(); input.clearEdges();
@@ -968,11 +998,11 @@ function menuPick(menu, item) {
   if (menu === 'pause') {
     if (item === 'resume') resume();
     else if (item === 'restart') startRace();
-    else if (item === 'quit') toMenu();
+    else if (item === 'quit') backToMenu();
     else if (item === 'photo') openPhoto();
   } else if (menu === 'results') {
     if (item === 'restart') startRace();
-    else if (item === 'menu') toMenu();
+    else if (item === 'menu') backToMenu();
     else if (item === 'next') runCupRace();
     else if (item === 'cups') { toTitle(); cupsScreen.open(); }
     else if (item === 'photo') openPhoto();
@@ -1088,16 +1118,20 @@ function uiActions() {
   if (inGarage) {
     const back = [a('pause'), a('menuBack')].some(Boolean) || garageKey;
     for (const n of ['camera', 'ghostToggle', 'menuUp', 'menuDown', 'menuOk', 'enter', 'restart']) a(n);
-    if (back) closeGarage();
+    if (back) leaveGarage();
     return;
   }
-  if (boot.shown) { input.clearEdges(); return; }    // the loading screen covers everything
+  if (boot.shown || wipe.busy) { input.clearEdges(); return; }      // the loading screen or a wipe covers everything
+  if (state.app === 'title' && title.starting) {     // any button of a pad; the keys and a tap reach the title itself
+    if (['menuOk', 'menuBack', 'pause', 'camera', 'menuUp', 'menuDown', 'menuLeft', 'menuRight', 'enter', 'restart', 'ghostToggle'].map((n) => a(n)).some(Boolean)) title.begin();
+    return;
+  }
   if (state.app === 'title') {
     const left = [a('menuLeft'), a('menuUp')].some(Boolean), right = [a('menuRight'), a('menuDown')].some(Boolean), pick = [a('menuOk'), a('enter')].some(Boolean), back = [a('menuBack'), a('pause')].some(Boolean);
     for (const n of ['camera', 'ghostToggle', 'restart']) a(n);
     // a screen over the menu keeps the keyboard for itself; Escape outside it and a pad's back button close it
-    if (cupsScreen.isOpen() || dailyCard.isOpen() || settingsScreen.isOpen()) { if (back) closeOverlays(); return; }
-    if (garageKey) { openGarage(); return; }
+    if (cupsScreen.isOpen() || dailyCard.isOpen() || settingsScreen.isOpen()) { if (back) { audio.ui('back'); closeOverlays(); } return; }
+    if (garageKey) { pickTitle('garage'); return; }
     if (left) title.move(-1); if (right) title.move(1);
     if (pick) title.pick();
     return;
@@ -1105,7 +1139,7 @@ function uiActions() {
   if (state.app === 'studio') {
     a('camera'); a('ghostToggle'); a('menuUp'); a('menuDown'); a('menuOk'); a('restart');
     if (garageKey) { openGarage(); return; }
-    if ([a('pause'), a('menuBack')].some(Boolean)) { toTitle(); return; }
+    if ([a('pause'), a('menuBack')].some(Boolean)) { backToTitle(); return; }
     if (a('enter')) studio.raceShortcut();          // Enter outside the panel: RACE
     return;
   }
@@ -1128,6 +1162,7 @@ function uiActions() {
   let moved = false;
   if (a('menuUp')) { loop.menuIndex = (loop.menuIndex + items.length - 1) % items.length; moved = true; }
   if (a('menuDown')) { loop.menuIndex = (loop.menuIndex + 1) % items.length; moved = true; }
+  if (moved) audio.ui('move');
   if (moved) hud.show(menu, { ...(state.app === 'paused' ? {} : state.resultsData), index: loop.menuIndex, jet: isJetRace(), settings });
   if (state.app === 'paused') {
     if (a('pause') || a('menuBack')) { resume(); return; }
@@ -1140,7 +1175,7 @@ function uiActions() {
     const cup = !items.includes('restart');
     if (a('restart') || a('menuOk')) { menuPick('results', items[0]); return; }
     if (a('enter')) { menuPick('results', cup ? items[0] : 'menu'); return; }
-    if (a('menuBack')) toMenu();
+    if (a('menuBack')) backToMenu();
   }
 }
 
@@ -1152,7 +1187,7 @@ function watchPad() {
   loop.lastPad = id;
 }
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.menu(null); } else if (begun && !title.starting) audio.menu(state.track); });
 window.addEventListener('blur', () => pause());
 
 // start: a track or seed in the URL races at once (unless ?view, ?verify or ?curate asks for the Studio); without one the
@@ -1199,6 +1234,7 @@ renderer.setAnimationLoop((now) => {
   if (phone && (state.app === 'race' || state.app === 'title')) pipeline.setScale(resolutionStep(autoRes.state, autoRes.fps, loop.dtHold));
   touchControls.frame({ visible: input.lastDevice === 'touch' && !!state.race && (state.app === 'race' || state.app === 'resuming'), race: state.race, dt: loop.dtHold });
   uiActions();
+  if (state.app === 'title' || state.app === 'studio' || state.app === 'garage') audio.updateMenu(dtReal, state.app !== 'title' || cupsScreen.isOpen() || dailyCard.isOpen() || settingsScreen.isOpen());
   if (state.app === 'garage') {
     const v = state.garageView;
     garageClock = (garageClock + dtReal) % 3600;
@@ -1213,12 +1249,14 @@ renderer.setAnimationLoop((now) => {
     const show = ensureShow();
     if (!show) return;
     if (boot.shown) { boot.done(); title.refresh(); }
+    title.setDevice(input.lastDevice);
     // the driver links the world's programs beside this: until it is done the menu stands on the dark, and can be used
     if (!pictured.begun && (loop.linking += dtReal) < 8 && !renderer.info.programs.every((p) => p.isReady())) { title.setFade(1); return; }
     const { w, h } = viewSize();
     show.setFrame(title.freeRect(w, h), w, h);
     show.update(dtReal);
     title.setFade(show.fade);
+    if (cinema) { cinema.step(autoRes.fps, document.hidden ? 0 : loop.dtHold); cinema.frame(show, camera, dtReal); }
     pipeline.render(scene.scene, camera, dtReal);
     if (!pictured.begun) { pictured.begun = true; setTimeout(pictureTitle, 400); }        // the race first, the pictures after
     return;

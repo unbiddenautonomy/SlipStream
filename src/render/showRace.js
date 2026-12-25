@@ -1,7 +1,7 @@
 // src/render/showRace.js — the race behind the landing menu: a real one, on the track that RACE starts, with the player's car
 // driven by the game and seven quick rivals round it. Nothing of it counts: no sound, no toast, no lap is kept.
 //
-// createShowRace({ scene, camera, track, hooks, config, start, length, still }) -> { race, camera, fade, over, update(dt), setFrame(rect, w, h) }
+// createShowRace({ scene, camera, track, hooks, config, start, length, still }) -> { race, view, fade, over, update(dt), setFrame(rect, w, h), favour(tile), lean(x, y), shot, cut, focus }
 //   scene: the world scene, holding `track`   hooks: the stage hooks it was loaded with (the theme's sky and lights)
 //   start, length: the seconds of the race that are shown. It is stepped up to `start` at once (0.02 ms a step).
 //   still: one picture that does not move (reduced motion)
@@ -62,8 +62,8 @@ export function createShowRace({ scene, camera, track, hooks, config, start = SH
   }
   return {
     race, view, update,
-    setFrame: rig.setFrame,
-    get shot() { return rig.shot; },
+    setFrame: rig.setFrame, favour: rig.favour, lean: rig.lean,
+    get shot() { return rig.shot; }, get cut() { return rig.cut; }, get focus() { return rig.focus; },
     get fade() { return still ? 0 : Math.max(0, 1 - age / SHOW.fadeIn, Math.min(1, (age - length) / SHOW.fadeOut)); },
     get over() { return !still && age >= length + SHOW.fadeOut; },
   };
