@@ -610,7 +610,7 @@ The requester's verdict on version 1: "the tracks aren't really good and complex
 
 ### Jet part standard — a jet from an airframe and its swappable parts
 
-Not a stage: the garage and the jet's model only. The flight physics does not change. **No jet has been modelled yet:** the catalog is the built-in jet, taken apart into the standard's four parts, and `jetFiles.js` lists no file. A modelled jet adds one airframe and its own wing, nozzle and fin to `JET_PARTS`, their files to `jetFiles.js`, and nothing else.
+Not a stage: the garage and the jet's model only. The flight physics does not change. **One jet has been modelled, the Silver Delta:** the catalog is the built-in jet, taken apart into the standard's four parts, and the Silver Delta (`silver_delta`, with `silver_delta_wings`, `silver_delta_nozzle`, `silver_delta_fins` and five body pieces). A modelled jet adds one airframe and its own wing, nozzle and fin to `JET_PARTS`, its body pieces to `JET_KITS`, their files to `jetFiles.js`, and nothing else.
 
 | File | What it does |
 |---|---|
@@ -619,7 +619,7 @@ Not a stage: the garage and the jet's model only. The flight physics does not ch
 | `src/garage/jetLoadouts.js` | `DEFAULT_JET_LOADOUT`, `DEFAULT_JET_LOOK`, `isJetLoadout`, `sanitizeJetLoadout`, `sameJetLoadout`, `jetToStored`, `jetFromStored`, `jetPaintOf`, `jetTrailOf`, `describeJet`, `rivalJetLoadouts`. Pure. |
 | `src/garage/jetStandard.js` | `readAirframe(object)`, `adoptAirframe(id, object)`, `adoptedAirframe`, `dropAirframe`, `adoptAirframeFar`; `readJetPart(slot, object)`, `adoptJetPart`, `adoptedJetPart`, `dropJetPart`, `adoptJetPartFar`, `jetPartKind`; `mirrorJet(geometry)`; `NAV_LAMP`. A jet's model file read into the assembler's record, or the reasons it is rejected. Built on the readers of `partStandard.js`. |
 | `src/garage/jetAssembler.js` | `createJetPartKit({ quality })`, `assembleJet(kit, request)` → `ShipModel`, `stockJetPaint(hex)`. The jet's side of `carAssembler.js`. |
-| `src/garage/jetFiles.js` | `AIRFRAME_FILES`, `AIRFRAME_FAR_FILES`, `JET_PART_FILES[slot]`, `JET_PART_FAR_FILES`, `jetFiles()`, `fetchJetFiles(files, base, loader)`, `loadJetFiles()`: files in `public/jets/`. Empty today, so nothing is fetched. |
+| `src/garage/jetFiles.js` | `AIRFRAME_FILES`, `AIRFRAME_FAR_FILES`, `JET_PART_FILES[slot]`, `JET_PART_FAR_FILES`, `jetFiles()`, `fetchJetFiles(files, base, loader)`, `loadJetFiles()`: files in `public/jets/`: the Silver Delta's airframe, wing, nozzle and fin, with a reduced copy of each but the nozzle. |
 | `src/garage/jetCatalog.js` | `JET_CATALOG`: the tabs, cards and notes the garage shows for a jet, and what picking a card does (`jetItemsOf`, `jetCurrent`, `jetWithItem`, `jetNameOf`, `jetBuildName`). Pure. |
 | `src/render/jetRig.js` | `jetStandIns(quality)`: the built-in jet as an airframe, a left wing, one nozzle and a left fin, each a record of the shape a file gives. `createPanelMap`, `hotWhite` exported. |
 | `src/garage/garageHooks.js` | Owns the fitted jet build and its storage: `getJetLoadout`, `setJetLoadout`, `resetJet`, `jetKit(level)` (a part kit now); `createShipModel` builds a jet from the request's `JetLoadout`. |
