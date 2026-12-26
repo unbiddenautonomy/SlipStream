@@ -44,6 +44,8 @@ import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
 import { createAudio } from './engine/audio.js';
 import { createGarageHooks } from './garage/garageHooks.js';
 import { loadCarFiles } from './garage/carFiles.js';
+import { loadJetFiles } from './garage/jetFiles.js';
+import { isJetLoadout } from './garage/jetLoadouts.js';
 import { LIVERIES, rivalBasis } from './garage/loadouts.js';
 import { twinsOf, settleGrid, paintChoices, repaint } from './garage/lookAlikes.js';
 import { createAeroLabScene } from './garage/aeroLabScene.js';
@@ -110,7 +112,7 @@ const useWorld = params.get('debug') !== '1';
 // The modelled environment kit (render/modelKit.js): fetched before the first world is built, so no theme builds without
 // its pieces. A file that is missing or slow only leaves its pieces out (the scenery falls back to what it has).
 // The cars load beside it: the landing menu shows the player's own, so the loading screen waits for them too (carsIn below).
-const cars = useWorld ? loadCarFiles() : Promise.resolve();
+const cars = useWorld ? Promise.all([loadCarFiles(), loadJetFiles()]) : Promise.resolve();
 if (useWorld) await Promise.race([loadModels(modelsUsedBy([...Object.values(THEME_DEFS).map((d) => d.scenery), ...Object.values(THEME_DEFS).map((d) => ({ models: coverModels(d.cover) })), { models: [...FURNITURE_MODELS, ...OBSTACLE_PIECES] }]), undefined, (done, of) => boot.progress(0.08 + 0.72 * (done / of))).catch(() => null), new Promise((done) => setTimeout(done, 8000))]);
 const themes = useWorld ? createThemeManager({ pipeline }) : null;
 if (themes) themes.setRoadSkin(params.get('road') ?? settings.roadSkin);
@@ -553,30 +555,34 @@ function metaNotices() {
 }
 /** After the Sandbox goes off or progress is reset: a borrowed part, paint or glow falls back to the starter one. */
 function resanitizeLoadout() {
-  const fitted = garage.setLoadout(garage.getLoadout());
+  const fitted = garage.setLoadout(garage.getLoadout()), jet = garage.setJetLoadout(garage.getJetLoadout());
   const v = state.garageView;
-  if (v) { v.ui.setLoadout(fitted); v.scene.show(fitted); }
+  if (v) { v.ui.setLoadout(fitted); v.ui.setLoadout(jet); v.scene.show(shownBuild()); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // The garage (Stage 3 prompt 6.15): its own scene, drawn instead of the world while state.app is 'garage'
 // ---------------------------------------------------------------------------------------------------------------
 let garageReturn = false, garageClock = 0;
+/** The fitted build of the vehicle the garage shows: the car's, or the jet's (contract set 11). */
+const shownBuild = () => (state.garageView && state.garageView.ui.state.vehicle === 'jet' ? garage.getJetLoadout() : garage.getLoadout());
 
 function ensureGarageView() {
   if (state.garageView) return state.garageView;
   const base = createVehicleSpec();
-  const lab = createAeroLabScene({ pipeline, kit: garage.kit('high'), reflect: pipeline.quality !== 'LOW', base });
+  const lab = createAeroLabScene({ pipeline, kit: garage.kit('high'), jetKit: garage.jetKit('high'), reflect: pipeline.quality !== 'LOW', base });
   const panel = createGarageUi({
-    parent: ui, loadout: garage.getLoadout(), base, isUnlocked,
+    parent: ui, loadout: garage.getLoadout(), jetLoadout: garage.getJetLoadout(), base, isUnlocked,
     keys: { back: [...KEYMAP.pause, ...KEYMAP.garage], test: ['KeyT'] },
-    onPreview: (l) => lab.show(l || garage.getLoadout()),
-    onEquip: (l) => { const fitted = garage.setLoadout(l); panel.setLoadout(fitted); lab.show(fitted); },
+    onPreview: (l) => lab.show(l || shownBuild()),
+    onEquip: (l) => { const fitted = isJetLoadout(l) ? garage.setJetLoadout(l) : garage.setLoadout(l); panel.setLoadout(fitted); lab.show(fitted); },
+    onVehicle: () => { lab.show(shownBuild()); const size = viewSize(); lab.setFrame(panel.freeRect(), size.w, size.h); },      // a jet's screen has no performance panel
     onMode: (m) => lab.setMode(m),
     onAction: (name) => {
+      const jet = panel.state.vehicle === 'jet';
       if (name === 'back') closeGarage();
-      else if (name === 'test') withTrack(() => { garageReturn = true; hideGarage(); startRace('testDrive'); });
-      else if (name === 'reset') { const fitted = garage.reset(); panel.setLoadout(fitted); lab.show(fitted); }
+      else if (name === 'test') { if (!jet) withTrack(() => { garageReturn = true; hideGarage(); startRace('testDrive'); }); }
+      else if (name === 'reset') { const fitted = jet ? garage.resetJet() : garage.reset(); panel.setLoadout(fitted); lab.show(fitted); }
     },
     shop: {                                           // Stage 5: prices, Buy and the Sandbox switch
       priceOf, credits: () => meta.getState().credits, sandbox: () => meta.getState().sandbox,
@@ -591,8 +597,10 @@ function ensureGarageView() {
 }
 function openGarage() {
   if (!inMenu()) return;
-  const v = ensureGarageView(), fitted = garage.getLoadout();
-  v.ui.setLoadout(fitted); v.ui.setMode('off'); v.scene.setMode('off'); v.scene.show(fitted);
+  const v = ensureGarageView();
+  v.ui.setLoadout(garage.getLoadout()); v.ui.setLoadout(garage.getJetLoadout()); v.ui.setMode('off'); v.scene.setMode('off');
+  v.ui.setVehicle(settings.vehicle === 'jet' ? 'jet' : 'car');      // the garage opens on the vehicle the player races
+  v.scene.show(shownBuild());
   v.ui.root.classList.remove('hidden');
   studio.close(); title.close(); closeOverlays(); infoLine.classList.add('hidden');
   const size = viewSize();
@@ -759,11 +767,16 @@ function askPaint(kind, raceOpts) {
 /** The RaceConfig of a race on `track`: the fitted build, the rivals' builds for this track and race seed, one design speed. */
 function raceConfigFor(track, hooks, raceOpts, raceSeed) {
   if (raceOpts.vehicle === 'jet') {
-    // a jet has no parts and no build in Stage 4: every racer gets the jet's spec (createRace fills the rivals in)
+    // a jet's build changes its look and nothing else (contract set 11): every racer flies the one jet spec (createRace
+    // fills the rivals in), and `loadouts` only says which jet each of them shows. A daily race deals the same grid to all.
+    const mine = hooks.parts.getJetLoadout ? hooks.parts.getJetLoadout() : null, cupSeed = cupSeedOf(raceOpts);
+    const rivals = mine && raceOpts.aiCount && hooks.parts.rivalJetLoadouts
+      ? hooks.parts.rivalJetLoadouts({ seed: cupSeed ?? (track.recipe ? track.recipe.seed : 0), raceSeed: cupSeed ?? raceSeed, count: raceOpts.aiCount, player: raceOpts.dayKey ? null : mine }) : [];
     return createRaceConfig({
       mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
       raceSeed, speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec: createJetSpec(),
       ghostEnabled: raceOpts.ghost, flightAssist: raceOpts.flightAssist,
+      ...(mine ? { loadouts: [mine, ...rivals] } : {}),
     });
   }
   const base = createVehicleSpec();
@@ -1187,7 +1200,9 @@ if (params.get('verify') === '1') {
 // ---------------------------------------------------------------------------------------------------------------
 let last = performance.now();
 renderer.setAnimationLoop((now) => {
-  loop.dtHold = Math.min((now - last) / 1000, 0.1);   // the resume hold runs on wall-clock time, never scaled
+  // the resume hold runs on wall-clock time, never scaled. Never negative: the first frame's time stamp can be older
+  // than `last` when the page loads straight into a race, and a step backwards swings a jet's wings the wrong way.
+  loop.dtHold = Math.max(0, Math.min((now - last) / 1000, 0.1));
   const dtReal = loop.dtHold * (import.meta.env.DEV ? state.timeScale : 1);
   last = now;
   if (dtReal > 0) loop.fps += (1 / Math.max(dtReal, 1e-3) - loop.fps) * 0.05;

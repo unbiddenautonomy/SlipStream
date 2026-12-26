@@ -10,6 +10,7 @@ import { createStorage } from '../../src/engine/storage.js';
 import { allBuilds, DEFAULT_PARTS, sanitizeKit } from '../../src/garage/carParts.js';
 import { DEFAULT_LOADOUT, DEFAULT_LOOK, LIVERIES, GLOWS, sameLoadout } from '../../src/garage/loadouts.js';
 import { createGarageHooks, kitLevel } from '../../src/garage/garageHooks.js';
+import { DEFAULT_JET_LOADOUT, isJetLoadout } from '../../src/garage/jetLoadouts.js';
 import { adoptTestWheel } from '../lib/testParts.mjs';
 
 adoptTestWheel();      // gives the builds with the green car's wheels a shape of their own (see testParts.mjs)
@@ -32,7 +33,7 @@ const stored = (r) => JSON.parse(r.ls.map.get(STORAGE_KEYS.garage));
 const full = (l) => ({ look: { ...DEFAULT_LOOK }, kit: sanitizeKit(null, l.parts.chassis), ...l });
 
 test('contract set 4: version 3, the garage key and storage key, three new hook members with stock defaults', () => {
-  assert.equal(CONTRACT_VERSION, 9);
+  assert.equal(CONTRACT_VERSION, 10);
   assert.deepEqual(KEYMAP.garage, ['KeyB']);
   const used = Object.entries(KEYMAP).filter(([name]) => name !== 'garage').flatMap(([, codes]) => codes);
   assert.ok(!used.includes('KeyB') && !used.includes('KeyT'), 'KeyB and KeyT are bound to nothing else');
@@ -179,7 +180,10 @@ test('createShipModel: a ShipModel of the build at the level of its role; the je
   const jet = hooks.createShipModel({ ...request('player', 'HIGH'), vehicleType: 'jet' }), jetLow = hooks.createShipModel({ ...request('rival', 'MEDIUM'), vehicleType: 'jet' });
   assert.equal(jet.flames.length, 2); assert.equal(jet.wheels.length, 0); assert.equal(typeof jet.update, 'function');
   assert.ok(jet.info.triangles > jetLow.info.triangles, 'a MEDIUM rival jet comes from the low kit');
-  assert.equal(garage.jetKit('high').geo.body, jet.root.children[0].children[0].geometry);
+  const jet2 = hooks.createShipModel({ ...request('rival', 'HIGH'), vehicleType: 'jet' });
+  assert.equal(jet2.root.children[0].children[0].geometry, jet.root.children[0].children[0].geometry, 'two jets of a level share the kit\'s geometry');
+  assert.equal(garage.jetKit('high'), garage.jetKit('high')); assert.notEqual(garage.jetKit('high'), garage.jetKit('low'));
+  jet2.dispose();
   assert.equal(hooks.createShipModel({ ...request('player', 'HIGH'), vehicleType: 'hover' }), null);
   jet.dispose(); jetLow.dispose();
   const high = hooks.createShipModel(request('player', 'MEDIUM')), low = hooks.createShipModel(request('rival', 'MEDIUM'));
@@ -209,6 +213,47 @@ test('createShipModel: a ShipModel of the build at the level of its role; the je
   assert.equal(high.material.envMap, null); assert.equal(high.material.envMapIntensity, 1);
   assert.equal(garage.kit('high'), garage.kit('high'));
   assert.notEqual(garage.kit('high'), garage.kit('low'));
+});
+
+test('the jet build (contract set 11): fitted, stored under its own key, and what a jet model is drawn from', () => {
+  const r = rig(), { hooks, garage } = r, jetOf = (loadout, more = {}) => hooks.createShipModel({ ...request('player', 'HIGH', loadout, more), vehicleType: 'jet', body: 0xff0000 });
+  const paint = (m) => m.material.userData.car.uPaintA.value.getHex();
+  // a fresh garage: the built-in jet in its own paint, nothing written
+  assert.deepEqual(garage.getJetLoadout(), DEFAULT_JET_LOADOUT); assert.equal(hooks.getJetLoadout(), garage.getJetLoadout());
+  assert.ok(isJetLoadout(garage.getJetLoadout()) && Object.isFrozen(garage.getJetLoadout()) && Object.isFrozen(garage.getJetLoadout().parts));
+  assert.equal(r.ls.map.has(STORAGE_KEYS.jetGarage), false); assert.equal(r.ls.writes, r.writes0);
+  // fitting: sanitized, stored once, nobody told (a jet part changes no spec); the car's build is not touched
+  const mine = garage.setJetLoadout({ ...DEFAULT_JET_LOADOUT, liveryId: 'racing_red', glowId: 'amber', parts: { airframe: 'talon_vg', wings: 'nope' } });
+  assert.equal(mine.liveryId, 'racing_red'); assert.deepEqual(mine.parts, DEFAULT_JET_LOADOUT.parts); assert.equal(garage.getJetLoadout(), mine);
+  assert.deepEqual(JSON.parse(r.ls.map.get(STORAGE_KEYS.jetGarage)), { v: 1, loadout: { vehicle: 'jet', parts: { ...mine.parts }, liveryId: 'racing_red', glowId: 'amber', look: { ...mine.look }, kit: { ...mine.kit } } });
+  assert.equal(r.calls.length, 0); assert.deepEqual(garage.getLoadout(), DEFAULT_LOADOUT); assert.equal(r.ls.map.has(STORAGE_KEYS.garage), false);
+  const writes = r.ls.writes; assert.equal(garage.setJetLoadout({ ...mine }), mine); assert.equal(r.ls.writes, writes, 'the same build again writes nothing');
+  // a second garage on the same storage finds it; a damaged record gives the default
+  assert.deepEqual(rig({ ls: r.ls }).garage.getJetLoadout(), mine);
+  const bad = fakeLocalStorage(); bad.setItem(STORAGE_KEYS.jetGarage, '{"v":99,"loadout":{"liveryId":"racing_red"}}');
+  assert.deepEqual(rig({ ls: bad }).garage.getJetLoadout(), DEFAULT_JET_LOADOUT);
+  // what a model is drawn in: a jet build's paint; without one (or with a car's build) the request's body colour
+  const built = jetOf(mine), bare = jetOf(null), car = jetOf(FAST);
+  assert.equal(paint(built), LIVERIES.racing_red.primary); assert.equal(paint(bare), 0xff0000); assert.equal(paint(car), 0xff0000);
+  assert.deepEqual(built.info, bare.info, 'the same jet either way');
+  // the rig asks a build for its colours: a jet build answers as a jet
+  assert.deepEqual(hooks.describeLivery(mine), { body: LIVERIES.racing_red.primary, glow: GLOWS.amber.color, trail: GLOWS.amber.color });
+  const other = Object.keys(GLOWS).find((id) => id !== 'amber');
+  assert.equal(hooks.describeLivery({ ...mine, look: { ...mine.look, trail: other } }).trail, GLOWS[other].color);
+  // rivals: deterministic, never in the player's paint; a car's build counts as no player
+  const grid = hooks.rivalJetLoadouts({ seed: 7, raceSeed: 3, count: 7, player: mine });
+  assert.equal(grid.length, 7); assert.ok(grid.every((l) => isJetLoadout(l) && l.liveryId !== 'racing_red'));
+  assert.deepEqual(hooks.rivalJetLoadouts({ seed: 7, raceSeed: 3, count: 7, player: mine }), grid);
+  assert.deepEqual(hooks.rivalJetLoadouts({ seed: 7, raceSeed: 3, count: 7, player: FAST }), hooks.rivalJetLoadouts({ seed: 7, raceSeed: 3, count: 7, player: null }));
+  // models recycle their materials through the jet kit
+  const kit = garage.jetKit('high'), geos = kit.stats().geometries;
+  for (const m of [built, bare, car]) m.dispose();
+  assert.equal(kit.stats().materials, 3 + 6, 'three lit materials and six flames wait in the kit');
+  const again = jetOf(mine); assert.equal(kit.stats().geometries, geos); assert.equal(kit.stats().materials, 6); assert.equal(paint(again), LIVERIES.racing_red.primary);
+  again.dispose();
+  // reset: back to the built-in jet in its own paint
+  assert.deepEqual(garage.resetJet(), DEFAULT_JET_LOADOUT); assert.deepEqual(JSON.parse(r.ls.map.get(STORAGE_KEYS.jetGarage)).loadout.liveryId, 'arctic_silver');
+  garage.dispose();
 });
 
 test('models own no geometry and recycle their materials: a second grid builds nothing new', () => {

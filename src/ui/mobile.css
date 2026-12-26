@@ -198,7 +198,10 @@
 .compact .g-seg button { padding: 0 12px; }
 .compact .g-shop { min-height: 44px; padding: 0 12px; }
 .compact .garage:not(.more) :is(.g-btn[data-action="reset"], .g-btn[data-action="test"], .g-sandbox) { display: none; }
-.compact .garage.more .g-seg { display: none; }
+.compact .garage.more .g-modes { display: none; }
+/* the Car | Jet switch is under "More", in the view switch's place */
+.compact .garage:not(.more) .g-vehicle { display: none; }
+.compact .garage.jet .g-statstab { display: none; }
 .compact .g-panel { top: calc(56px + var(--st)); bottom: calc(8px + var(--sb)); left: calc(8px + var(--sl)); right: auto; width: calc(46% - 8px); }
 .compact .garage:not(.stats) .g-perf { display: none; }
 .compact .g-perf { top: calc(56px + 47px + var(--st)); border-top: 0; border-radius: 0 0 12px 12px; background: var(--panel-solid); }
