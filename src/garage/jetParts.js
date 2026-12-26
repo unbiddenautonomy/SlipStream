@@ -24,6 +24,10 @@ export const JET_PARTS = Object.freeze({
   talon_wings: { slot: 'wings', of: 'talon_vg', name: 'Swing Wings' },
   talon_nozzle: { slot: 'nozzle', of: 'talon_vg', name: 'Petal Gimbals', shape: 'round' },
   talon_fins: { slot: 'fins', of: 'talon_vg', name: 'Canted Fins' },
+  silver_delta: { slot: 'airframe', name: 'Silver Delta', takes: ['wings', 'nozzle', 'fins'], shape: 'rect' },
+  silver_delta_wings: { slot: 'wings', of: 'silver_delta', name: 'Delta Wings' },
+  silver_delta_nozzle: { slot: 'nozzle', of: 'silver_delta', name: 'Toothed Box Nozzles', shape: 'rect' },
+  silver_delta_fins: { slot: 'fins', of: 'silver_delta', name: 'Swept Blade Fins' },
 });
 export const JET_PART_IDS = Object.freeze(Object.keys(JET_PARTS));
 export const DEFAULT_JET_PARTS = Object.freeze({ airframe: 'talon_vg', wings: 'talon_wings', nozzle: 'talon_nozzle', fins: 'talon_fins' });
@@ -33,6 +37,10 @@ export const JET_PART_TEXT = Object.freeze({
   talon_wings: 'Straight-edged wings that swing back in Overdrive.',
   talon_nozzle: 'Round burnt-metal nozzles that tilt with the stick.',
   talon_fins: 'Two short fins leaning outward, each with a band in the glow colour.',
+  silver_delta: 'Sharp-nosed delta fighter with a long framed canopy, foreplanes, a ridged spine and two box engines.',
+  silver_delta_wings: 'Broad swept delta wings with a tip plate and thin lines in the glow colour.',
+  silver_delta_nozzle: 'Box nozzles in dark metal with a row of teeth along the top edge.',
+  silver_delta_fins: 'Two swept fins in the second colour, each with a glowing top edge.',
 });
 export const JET_SLOT_LABEL = Object.freeze({ airframe: 'Airframe', wings: 'Wings', nozzle: 'Nozzles', fins: 'Tail fins' });
 
@@ -90,6 +98,7 @@ export function jetBuilds(table = JET_PARTS) {
 const BOTH = Object.freeze([KIT_STOCK, KIT_NONE]), FIXED = Object.freeze([KIT_STOCK]);
 export const JET_KITS = Object.freeze({
   talon_vg: Object.freeze({ airbrake: FIXED }),
+  silver_delta: Object.freeze({ nose: FIXED, foreplanes: BOTH, intakes: FIXED, airbrake: FIXED, cover: FIXED }),
 });
 /** The kit list of an airframe read from a file that JET_KITS does not know (tests, a jet being tried out). */
 export const jetKitOfPieces = (names) => Object.fromEntries(JET_KIT_SLOTS.filter((s) => names.includes(s)).map((s) => [s, JET_KIT_REMOVABLE.includes(s) ? BOTH : FIXED]));

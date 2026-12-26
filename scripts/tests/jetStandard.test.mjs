@@ -1,5 +1,5 @@
 // jetStandard.js: reading a jet's model files (contract set 11) into the records the jet assembler builds from. The
-// files are built in memory (scripts/lib/testJets.mjs): no jet has been modelled yet.
+// rules are tested on files built in memory (scripts/lib/testJets.mjs); the last test reads the files in public/jets/.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -12,6 +12,12 @@ import {
 import { jetStandIns, JET } from '../../src/render/jetRig.js';
 import { geometryFaults } from '../lib/carChecks.mjs';
 import { testAirframe, testWing, testNozzle, testFin, node, box, mat } from '../lib/testJets.mjs';
+import { JET_PARTS, JET_KITS, jetTakes } from '../../src/garage/jetParts.js';
+import { JET_PART_FILES, jetFiles } from '../../src/garage/jetFiles.js';
+import fs from 'node:fs';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { withoutTextures } from '../model-info.mjs';
 
 const DEG = Math.PI / 180, near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
 /** How many vertices of a geometry carry each lamp tag on each side: { '<tag> left': n, ... }. */
@@ -220,5 +226,41 @@ test('the built-in jet as the standard\'s four parts: the same records a file gi
     assert.deepEqual(Object.keys(lampsOf(mirrorJet(s.wings.geo))).filter((k) => k.startsWith('2')), ['2 right']);
     assert.ok(near(s.wings.sweep, JET.SWEEP_MAX) && s.wings.pivot && near(s.nozzle.gimbal, JET.NOZ_MAX) && s.nozzle.shape === 'round');
     assert.ok(JET_ENGINE_SHAPES.includes(a.shape) && a.mounts.engines.length <= JET_ENGINE_MAX);
+  }
+});
+
+// ------------------------------------------------------------------------------------------------ the shipped files
+async function shipped(file) {
+  const { bare } = withoutTextures(fs.readFileSync(new URL('../../public/jets/' + file, import.meta.url)));
+  const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+  return (await loader.parseAsync(bare.buffer.slice(bare.byteOffset, bare.byteOffset + bare.length), '')).scene;
+}
+
+test('every shipped jet file passes the standard and says what JET_PARTS and JET_KITS say; its reduced copy is the same part', async () => {
+  assert.deepEqual(fs.readdirSync(new URL('../../public/jets/', import.meta.url)).sort(), jetFiles().flatMap((f) => [f.file, f.far]).filter(Boolean).sort(), 'every file is in a table, and every table entry has its file');
+  for (const f of jetFiles()) {
+    const p = JET_PARTS[f.id], id = 'shipped_' + f.id;
+    if (f.slot === 'airframe') {
+      const { airframe: a, issues } = adoptAirframe(id, await shipped(f.file));
+      assert.deepEqual(issues.errors, [], f.file);
+      assert.deepEqual(Object.keys(a.pieces).filter((k) => k !== 'body').concat(a.brake ? ['airbrake'] : []).sort(), Object.keys(JET_KITS[f.id]).sort(), `${f.id}: JET_KITS and the file's kit_ nodes`);
+      for (const [slot, ids] of Object.entries(JET_KITS[f.id])) assert.equal(ids.length, JET_KIT_REMOVABLE.includes(slot) ? 2 : 1, `${f.id} ${slot}`);
+      assert.equal(a.shape, p.shape, `${f.id}: the shape of the engine faces`);
+      assert.equal(!!a.mounts.wing, jetTakes(f.id, 'wings'), `${f.id}: wings`); assert.equal(a.mounts.fins.length > 0, jetTakes(f.id, 'fins'), `${f.id}: fins`); assert.ok(a.mounts.engines.length >= 1 && jetTakes(f.id, 'nozzle'));
+      assert.deepEqual([...a.ownOnly].sort(), [...(p.ownOnly || [])].sort(), `${f.id}: own_only on the mounts`);
+      // the model stays inside the box a jet is hit as, and its parts' files exist
+      const F = JET_FOOTPRINT; assert.ok(a.box.min[2] >= F.nose - 0.05 && a.box.max[2] <= F.tail + 0.05 && a.box.max[1] <= F.top + 0.05 && a.box.min[1] >= F.belly - 0.05 && Math.max(-a.box.min[0], a.box.max[0]) <= F.halfSpan + 0.05, f.file + ' is inside the footprint');
+      for (const slot of p.takes) assert.ok(Object.keys(JET_PART_FILES[slot]).some((pid) => JET_PARTS[pid].of === f.id), `${f.id} has its own ${slot} file`);
+      if (f.far) assert.deepEqual(adoptAirframeFar(id, await shipped(f.far)).issues.errors, [], f.far);
+      dropAirframe(id);
+    } else {
+      const { part, issues } = adoptJetPart(f.slot, id, await shipped(f.file));
+      assert.deepEqual(issues.errors, [], f.file);
+      assert.equal(part.ownOnly, p.ownOnly === true, `${f.id}: JET_PARTS.ownOnly and the file's own_only`);
+      if (f.slot === 'nozzle') assert.equal(part.shape, p.shape, `${f.id}: shape`);
+      assert.ok(jetFiles().some((x) => x.slot === 'airframe' && x.id === p.of), `${f.id}: made for an airframe that has a file`);
+      if (f.far) assert.deepEqual(adoptJetPartFar(f.slot, id, await shipped(f.far)).issues.errors, [], f.far);
+      dropJetPart(f.slot, id);
+    }
   }
 });

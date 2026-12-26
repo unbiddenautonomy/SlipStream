@@ -1,7 +1,7 @@
 // scripts/lib/testJets.mjs — jet part files for tests, built in memory.
 //
-// No jet has been modelled yet, so no file of the jet part standard (contracts.js set 11) ships with the game. These
-// builders make the scenes a loader would hand over for one: small boxes under the standard's node names, with its
+// The tests of the jet part standard (contracts.js set 11) do not depend on the modelled jets in public/jets/. These
+// builders make the scenes a loader would hand over for a file: small boxes under the standard's node names, with its
 // markers, custom properties and material names. Each returns the root of a glTF scene (a Group).
 import { Group, Object3D, Mesh, BoxGeometry, CylinderGeometry, MeshStandardMaterial } from 'three';
 

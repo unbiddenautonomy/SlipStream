@@ -15,14 +15,23 @@
 // The files are meshopt-compressed (`npx @gltf-transform/cli meshopt in.glb out.glb`, which keeps markers, names and
 // custom properties). `node scripts/check-part.mjs public/jets/<file>` shows what the game reads from one.
 //
-// No jet has been modelled yet: the tables are empty, the built-in jet is the catalog, and nothing is fetched.
+// The built-in jet (talon_vg) has no files: it is drawn by render/jetRig.js.
 import { adoptAirframe, adoptAirframeFar, adoptedAirframe, adoptJetPart, adoptJetPartFar, adoptedJetPart } from './jetStandard.js';
 
 export const JET_DIR = 'jets/';
-export const AIRFRAME_FILES = Object.freeze({});
-export const AIRFRAME_FAR_FILES = Object.freeze({});
-export const JET_PART_FILES = Object.freeze({ wings: Object.freeze({}), nozzle: Object.freeze({}), fins: Object.freeze({}) });
-export const JET_PART_FAR_FILES = Object.freeze({ wings: Object.freeze({}), nozzle: Object.freeze({}), fins: Object.freeze({}) });
+export const AIRFRAME_FILES = Object.freeze({ silver_delta: 'silver_delta.glb' });
+export const AIRFRAME_FAR_FILES = Object.freeze({ silver_delta: 'silver_delta_far.glb' });
+export const JET_PART_FILES = Object.freeze({
+  wings: Object.freeze({ silver_delta_wings: 'silver_delta_wing.glb' }),
+  nozzle: Object.freeze({ silver_delta_nozzle: 'silver_delta_nozzle.glb' }),
+  fins: Object.freeze({ silver_delta_fins: 'silver_delta_fin.glb' }),
+});
+// the nozzle has 272 triangles: it needs no reduced copy
+export const JET_PART_FAR_FILES = Object.freeze({
+  wings: Object.freeze({ silver_delta_wings: 'silver_delta_wing_far.glb' }),
+  nozzle: Object.freeze({}),
+  fins: Object.freeze({ silver_delta_fins: 'silver_delta_fin_far.glb' }),
+});
 /** Every file, with what it is: [{ slot, id, file, far }], the airframes first. `far`: its reduced copy, or null. */
 export const jetFiles = (airframes = AIRFRAME_FILES, airframesFar = AIRFRAME_FAR_FILES, parts = JET_PART_FILES, partsFar = JET_PART_FAR_FILES) => [
   ...Object.entries(airframes).map(([id, file]) => ({ slot: 'airframe', id, file, far: airframesFar[id] || null })),
