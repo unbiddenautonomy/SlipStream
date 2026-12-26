@@ -58,6 +58,7 @@ export const describeJet = (loadout) => { const l = sanitizeJetLoadout(loadout);
 
 export const RIVAL_JET_SALT = 0x4a4c4f44;      // 'JLOD'
 export const RIVAL_JET_LOOK_SALT = 0x4a4c4f4b; // 'JLOK'
+export const RIVAL_JET_BAG_SALT = 0x4a4c4f42;  // 'JLOB'
 /**
  * The jets of the rivals of one jet race: `count` builds, index = racer id - 1. Deterministic in (seed, raceSeed).
  *   - Airframes are dealt from shuffled bags, so every airframe of the catalog flies about equally often; each other
@@ -65,15 +66,18 @@ export const RIVAL_JET_LOOK_SALT = 0x4a4c4f4b; // 'JLOK'
  *   - Paint: the rivals' liveries (loadouts.RIVAL_LIVERY_IDS) the player is not wearing, shuffled, one each.
  *   - Glow: the six palettes, shuffled, in turn. (In a race the rig colours a rival's lamps by RIVAL_GLOWS.)
  * `player`: the build the grid is drawn around, or null for none (a daily race, so every player meets the same grid).
- * The order of the draws is part of the contract: the liveries, the glows, the airframes, then per rival its slots.
+ * The order of the draws is part of the contract: the liveries, the glows, then per rival its slots. The airframes
+ * are dealt from a stream of their own (how many bags a grid needs depends on `count`), so a grid of fewer rivals is
+ * the start of a longer one whatever the number of airframes in the catalog.
  */
 export function rivalJetLoadouts({ seed, raceSeed = 0, count = 7, player = null, table = JET_PARTS }) {
   const rng = mulberry32(hash32(seed >>> 0, raceSeed >>> 0, RIVAL_JET_SALT));
-  const shuffle = (list) => { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = randInt(rng, i + 1), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
+  const brng = mulberry32(hash32(seed >>> 0, raceSeed >>> 0, RIVAL_JET_BAG_SALT));
+  const shuffle = (list, r = rng) => { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = randInt(r, i + 1), t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
   const mine = player ? player.liveryId : null, pool = RIVAL_LIVERY_IDS.filter((id) => id !== mine);
   const liveries = shuffle(pool.length ? pool : RIVAL_LIVERY_IDS), glows = shuffle(GLOW_IDS);
   const frames = Object.keys(table).filter((id) => table[id].slot === 'airframe'), bag = [];
-  while (bag.length < count) bag.push(...shuffle(frames.length ? frames : [DEFAULT_JET_PARTS.airframe]));
+  while (bag.length < count) bag.push(...shuffle(frames.length ? frames : [DEFAULT_JET_PARTS.airframe], brng));
   const lrng = mulberry32(hash32(seed >>> 0, raceSeed >>> 0, RIVAL_JET_LOOK_SALT)), pick = (slot) => { const ids = looksOf(slot); return ids[randInt(lrng, ids.length)]; };
   const out = [];
   for (let i = 0; i < count; i++) {

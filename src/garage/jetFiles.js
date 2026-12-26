@@ -19,14 +19,14 @@
 import { adoptAirframe, adoptAirframeFar, adoptedAirframe, adoptJetPart, adoptJetPartFar, adoptedJetPart } from './jetStandard.js';
 
 export const JET_DIR = 'jets/';
-export const AIRFRAME_FILES = Object.freeze({ silver_delta: 'silver_delta.glb' });
-export const AIRFRAME_FAR_FILES = Object.freeze({ silver_delta: 'silver_delta_far.glb' });
+export const AIRFRAME_FILES = Object.freeze({ silver_delta: 'silver_delta.glb', blue_twin_boom: 'blue_twin_boom.glb' });
+export const AIRFRAME_FAR_FILES = Object.freeze({ silver_delta: 'silver_delta_far.glb', blue_twin_boom: 'blue_twin_boom_far.glb' });
 export const JET_PART_FILES = Object.freeze({
-  wings: Object.freeze({ silver_delta_wings: 'silver_delta_wing.glb' }),
-  nozzle: Object.freeze({ silver_delta_nozzle: 'silver_delta_nozzle.glb' }),
-  fins: Object.freeze({ silver_delta_fins: 'silver_delta_fin.glb' }),
+  wings: Object.freeze({ silver_delta_wings: 'silver_delta_wing.glb', blue_twin_boom_wings: 'blue_twin_boom_wing.glb' }),
+  nozzle: Object.freeze({ silver_delta_nozzle: 'silver_delta_nozzle.glb', blue_twin_boom_nozzle: 'blue_twin_boom_nozzle.glb' }),
+  fins: Object.freeze({ silver_delta_fins: 'silver_delta_fin.glb', blue_twin_boom_fins: 'blue_twin_boom_fin.glb' }),
 });
-// the nozzle has 272 triangles: it needs no reduced copy
+// the Silver Delta's nozzle has 272 triangles and the Blue Twin Boom's parts under 800 each: they need no reduced copy
 export const JET_PART_FAR_FILES = Object.freeze({
   wings: Object.freeze({ silver_delta_wings: 'silver_delta_wing_far.glb' }),
   nozzle: Object.freeze({}),

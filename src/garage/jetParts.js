@@ -28,6 +28,10 @@ export const JET_PARTS = Object.freeze({
   silver_delta_wings: { slot: 'wings', of: 'silver_delta', name: 'Delta Wings' },
   silver_delta_nozzle: { slot: 'nozzle', of: 'silver_delta', name: 'Toothed Box Nozzles', shape: 'rect' },
   silver_delta_fins: { slot: 'fins', of: 'silver_delta', name: 'Swept Blade Fins' },
+  blue_twin_boom: { slot: 'airframe', name: 'Blue Twin Boom', takes: ['wings', 'nozzle', 'fins'], shape: 'rect' },
+  blue_twin_boom_wings: { slot: 'wings', of: 'blue_twin_boom', name: 'Stub Wings' },
+  blue_twin_boom_nozzle: { slot: 'nozzle', of: 'blue_twin_boom', name: 'Eight-Sided Nozzles', shape: 'rect' },
+  blue_twin_boom_fins: { slot: 'fins', of: 'blue_twin_boom', name: 'Capped Fins' },
 });
 export const JET_PART_IDS = Object.freeze(Object.keys(JET_PARTS));
 export const DEFAULT_JET_PARTS = Object.freeze({ airframe: 'talon_vg', wings: 'talon_wings', nozzle: 'talon_nozzle', fins: 'talon_fins' });
@@ -41,6 +45,10 @@ export const JET_PART_TEXT = Object.freeze({
   silver_delta_wings: 'Broad swept delta wings with a tip plate and thin lines in the glow colour.',
   silver_delta_nozzle: 'Box nozzles in dark metal with a row of teeth along the top edge.',
   silver_delta_fins: 'Two swept fins in the second colour, each with a glowing top edge.',
+  blue_twin_boom: 'Hover racer on four lift pads: two long booms, a cockpit pod between them and two box engines with slatted intakes.',
+  blue_twin_boom_wings: 'Short swept wings with a broad border in the second colour and a shoe along the root.',
+  blue_twin_boom_nozzle: 'Eight-sided nozzles in dark metal behind a grey ring.',
+  blue_twin_boom_fins: 'Two low swept fins with a cap and a leading edge in the second colour.',
 });
 export const JET_SLOT_LABEL = Object.freeze({ airframe: 'Airframe', wings: 'Wings', nozzle: 'Nozzles', fins: 'Tail fins' });
 
@@ -99,6 +107,7 @@ const BOTH = Object.freeze([KIT_STOCK, KIT_NONE]), FIXED = Object.freeze([KIT_ST
 export const JET_KITS = Object.freeze({
   talon_vg: Object.freeze({ airbrake: FIXED }),
   silver_delta: Object.freeze({ nose: FIXED, foreplanes: BOTH, intakes: FIXED, airbrake: FIXED, cover: FIXED }),
+  blue_twin_boom: Object.freeze({ nose: FIXED, intakes: FIXED, airbrake: FIXED, cover: FIXED, belly: BOTH }),
 });
 /** The kit list of an airframe read from a file that JET_KITS does not know (tests, a jet being tried out). */
 export const jetKitOfPieces = (names) => Object.fromEntries(JET_KIT_SLOTS.filter((s) => names.includes(s)).map((s) => [s, JET_KIT_REMOVABLE.includes(s) ? BOTH : FIXED]));

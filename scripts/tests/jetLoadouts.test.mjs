@@ -29,7 +29,7 @@ const T = Object.freeze({
 });
 const TD = { airframe: 'alpha', wings: 'alpha_w', nozzle: 'alpha_n', fins: 'alpha_f' };
 
-test('the jet catalog: the built-in jet and the silver delta, each one airframe and its three parts', () => {
+test('the jet catalog: the built-in jet, the silver delta and the blue twin boom, each one airframe and its three parts', () => {
   assert.deepEqual(Object.keys(DEFAULT_JET_PARTS), [...JET_PART_SLOTS]);
   for (const [slot, id] of Object.entries(DEFAULT_JET_PARTS)) { assert.equal(JET_PARTS[id].slot, slot); assert.ok(jetFits(DEFAULT_JET_PARTS.airframe, slot, id)); }
   for (const id of JET_PART_IDS) {
@@ -41,11 +41,12 @@ test('the jet catalog: the built-in jet and the silver delta, each one airframe 
     if (p.slot === 'nozzle') assert.equal(p.shape, JET_PARTS[p.of].shape, 'a nozzle has the shape of its own airframe\'s engines');
   }
   assert.deepEqual(Object.keys(JET_SLOT_LABEL), [...JET_PART_SLOTS]); assert.deepEqual(Object.keys(JET_KIT_LABEL), [...JET_KIT_SLOTS]);
-  // two airframes: each takes either wing and either fin, and only its own nozzle (round engine faces on one, box faces on the other)
-  const builds = jetBuilds(); assert.deepEqual(builds[0], DEFAULT_JET_PARTS); assert.equal(builds.length, 8);
+  // three airframes: each takes any wing and any fin; a nozzle goes on engine faces of its own shape only (round on the
+  // built-in jet: 3 x 1 x 3 builds; box faces on the two modelled jets, which share their nozzles: 3 x 2 x 3 builds each)
+  const builds = jetBuilds(); assert.deepEqual(builds[0], DEFAULT_JET_PARTS); assert.equal(builds.length, 45);
   assert.equal(new Set(builds.map((b) => JET_PART_SLOTS.map((s) => b[s]).join())).size, builds.length);
   for (const b of builds) for (const slot of JET_PART_SLOTS) assert.ok(jetFits(b.airframe, slot, b[slot]), `${b.airframe} ${slot} ${b[slot]}`);
-  assert.deepEqual(jetPartsFor('silver_delta', 'nozzle'), ['silver_delta_nozzle']); assert.deepEqual(jetPartsFor('talon_vg', 'nozzle'), ['talon_nozzle']);
+  assert.deepEqual(jetPartsFor('silver_delta', 'nozzle'), ['silver_delta_nozzle', 'blue_twin_boom_nozzle']); assert.deepEqual(jetPartsFor('blue_twin_boom', 'nozzle'), ['silver_delta_nozzle', 'blue_twin_boom_nozzle']); assert.deepEqual(jetPartsFor('talon_vg', 'nozzle'), ['talon_nozzle']);
   assert.deepEqual(fitJetParts({ ...DEFAULT_JET_PARTS, airframe: 'silver_delta' }), { airframe: 'silver_delta', wings: 'talon_wings', nozzle: 'silver_delta_nozzle', fins: 'talon_fins' }, 'the wings and fins stay, the round nozzle gives way');
   // every airframe lists its body pieces: its own first, 'none' only where a piece may come off
   for (const [id, kit] of Object.entries(JET_KITS)) {
@@ -161,7 +162,7 @@ test('what the garage lists for a jet, and what picking a card does', () => {
   assert.deepEqual([...C.modes], []); assert.equal(C.stats, false); assert.equal(C.test, false); assert.deepEqual(C.kind, { livery: 'livery', glow: 'glow' });
   assert.equal(C.isPart('wings'), true); assert.equal(C.isPart('livery'), false); assert.equal(C.isKit('belly'), true); assert.equal(C.isKit('wings'), false);
   // the lists
-  assert.deepEqual(jetItemsOf(D, 'airframe'), ['talon_vg', 'silver_delta']); assert.deepEqual(jetItemsOf(D, 'wings'), ['talon_wings', 'silver_delta_wings']); assert.deepEqual(jetItemsOf(D, 'nozzle'), ['talon_nozzle']); assert.deepEqual(jetItemsOf(D, 'fins'), ['talon_fins', 'silver_delta_fins']);
+  assert.deepEqual(jetItemsOf(D, 'airframe'), ['talon_vg', 'silver_delta', 'blue_twin_boom']); assert.deepEqual(jetItemsOf(D, 'wings'), ['talon_wings', 'silver_delta_wings', 'blue_twin_boom_wings']); assert.deepEqual(jetItemsOf(D, 'nozzle'), ['talon_nozzle']); assert.deepEqual(jetItemsOf(D, 'fins'), ['talon_fins', 'silver_delta_fins', 'blue_twin_boom_fins']);
   assert.equal(jetItemsOf(D, 'livery'), LIVERY_IDS); assert.equal(jetItemsOf(D, 'glow'), GLOW_IDS); assert.deepEqual(jetItemsOf(D, 'finish'), Object.keys(LOOKS.finish)); assert.deepEqual(jetItemsOf(D, 'trail'), Object.keys(LOOKS.trail));
   for (const slot of JET_KIT_SLOTS) assert.deepEqual(jetItemsOf(D, slot), [], 'a body piece with one choice is not listed');
   // the fitted item of each
