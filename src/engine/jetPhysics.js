@@ -21,7 +21,7 @@ const SIN_PITCH_MAX = Math.sin(J.PITCH_MAX), SIN_BANK_MAX = Math.sin(J.BANK_MAX)
 /** The private flight state of one jet (race.aux[id].jet). */
 export function createJetAux() {
   return { gamma: 0, bank: 0, pitchIn: 0, brake: 0, rollT: 0, rollDir: 0, outside: false, overGap: false, nextPlaneK: -1, nextPlaneS: Infinity,
-    easy: false };                                    // easy: this jet flies with the steering assist (RaceConfig.steerAssist)
+    easy: false, manual: false };                     // this jet flies with the steering assist (RaceConfig.steerAssist), with a throttle (manualThrust)
 }
 
 // ------------------------------------------------------------------------------------------------ decks and tunnels
@@ -127,6 +127,24 @@ function easyStick(steer, state, aux, tk, q, v, aBank, aYaw) {
   return stickFor((k * v * v) / den + clamp(EASY.K_PSI * (side - vx), -aMax, aMax), aBank, aYaw);
 }
 
+/**
+ * The brake marker of the HUD: 0 while the jet is slow enough for every bend within its braking distance, else the side
+ * that bend turns to (-1 left, 1 right). It asks at what speed the stick still holds each point of the road ahead from
+ * where the jet flies now, and whether a brake pressed REACT seconds from here would get it down to that in time.
+ */
+export function brakeAhead(state, aux, tk) {
+  const v = state.speed, M = J.MARK, a = M.SHARE * J.A_TURN * aux.spec.lateralGrip * aux.gripMul, b = M.SHARE * J.YAW_RATE;
+  const near = v * M.REACT, end = near + (v * v) / (2 * M.DECEL), i0 = frameIdx(tk, aux.s);
+  let most = 0, side = 0;
+  for (let n = 0, d = 0; d < end; n++, d += tk.ds) {
+    const i = (i0 + n) % tk.N, k = tk.kL[i], bend = Math.abs(k) / Math.max(J.SDOT_DEN_MIN, 1 - k * state.x - tk.kV[i] * state.y);
+    if (bend < 1e-4) continue;
+    const hold = (b + Math.sqrt(b * b + 4 * bend * a)) / (2 * bend), over = v * v - hold * hold - 2 * M.DECEL * Math.max(0, d - near);
+    if (over > most) { most = over; side = k > 0 ? 1 : -1; }
+  }
+  return side;
+}
+
 // ------------------------------------------------------------------------------------------------ the step
 const CAN = { rho: 0, cy: 0 };
 
@@ -160,8 +178,9 @@ function step(state, input, env, dt) {
   }
 
   // 3. flight path: heading psi against the tangent, climb angle gamma against the track. The air-brake opens and
-  //    closes at AIRBRAKE_RATE; open, it slows the jet and tightens the turn
-  j.brake += clamp((input.airBrake ? 1 : 0) - j.brake, -J.AIRBRAKE_RATE * dt, J.AIRBRAKE_RATE * dt);
+  //    closes at AIRBRAKE_RATE; open, it slows the jet and tightens the turn. A jet with a throttle has a brake pedal too
+  const pedal = j.manual ? clamp(input.brake, 0, 1) : 0;
+  j.brake += clamp((input.airBrake ? 1 : pedal) - j.brake, -J.AIRBRAKE_RATE * dt, J.AIRBRAKE_RATE * dt);
   const brake = j.brake;
   const agility = sp.lateralGrip * aux.gripMul * (1 + (J.AIRBRAKE_TURN - 1) * brake);
   const steer = easy ? easyStick(state.steer, state, aux, tk, q, v, (J.A_TURN * agility) / SIN_BANK_MAX, (J.YAW_RATE + brake * sp.airBrakeTurnRate) * Math.max(v, J.V_MIN_DYN)) : state.steer;
@@ -191,11 +210,11 @@ function step(state, input, env, dt) {
   j.gamma += (clamp(J.GAMMA_LAMBDA * (gCmd - j.gamma), -gRate, gRate) - (1 - J.FOLLOW) * kn * sdot) * dt;
   j.gamma = clamp(j.gamma, -HALF_PI * 0.9, HALF_PI * 0.9);
 
-  // 4. speed: thrust is automatic, the air-brake is the only brake
+  // 4. speed: thrust is automatic unless the jet has a throttle, the air-brake is the only brake
   let mult = Math.min(1 + aux.speedBonus + (state.boostTimer > 0 ? state.boostPower : 0), C.VEFF_MULT_CAP);
   if (state.isLimpMode) mult *= E.LIMP_SPEED;
   const Veff = sp.topSpeed * cfg.speedScale * mult * aux.handicap;
-  const thr = aux.throttleLock ? 0 : 1 - brake;             // the air-brake throttles the engines back as it opens
+  const thr = aux.throttleLock ? 0 : (1 - brake) * (j.manual ? clamp(input.throttle, 0, 1) : 1);    // the air-brake throttles the engines back as it opens
   const climb = Ty * cg + Ny * Math.sin(j.gamma);          // how steeply the flight path rises in the world
   const aLong = thr * sp.accel * aux.accelMul * (1 - (v / Veff) * (v / Veff)) - (1 - thr) * sp.aerodynamicDrag * v * v
     - brake * J.AIRBRAKE_DECEL - J.G_CLIMB * climb - J.TURN_DRAG * Math.abs(aLat);
@@ -284,7 +303,7 @@ function step(state, input, env, dt) {
   state.vx = state.speed * Math.cos(j.gamma) * Math.sin(aux.psiV);
   state.vy = state.speed * Math.sin(j.gamma);
   state.isAirborne = true;
-  state.throttle = thr;
+  state.throttle = thr; state.airBrakeOpen = brake;
   state.pitch = j.gamma + J.ALPHA_VIS * j.pitchIn;
   state.yawSlip = (J.SLIP_VIS * j.bank) / J.BANK_MAX;
   const u = state.barrelTimer > 0 ? 1 - state.barrelTimer / J.ROLL_TIME : 0;
@@ -301,7 +320,7 @@ export function resetJet(state, aux, y) {
   const j = aux.jet;
   j.gamma = 0; j.bank = 0; j.pitchIn = 0; j.brake = 0; j.rollT = 0; j.rollDir = 0; j.outside = false; j.overGap = false;
   state.y = y; state.vy = 0; state.pitch = 0; state.roll = 0; state.isAirborne = true; state.isScraping = false;
-  state.barrelTimer = 0; state.boundary = 0;
+  state.barrelTimer = 0; state.boundary = 0; state.airBrakeOpen = 0;
 }
 
 // ------------------------------------------------------------------------------------------------ jet against jet

@@ -11,7 +11,8 @@
 // Stage 4 (prompt 8.7), shown only in a jet race: the altitude bar (CHASE view; the ladder has it in first person), the
 // boundary warning (after 0.15 s outside the corridor, on the side crossed), the roll indicator in place of the drift
 // readout (ready, cooling, unavailable; VORTEX during the burst), the ring counter of the lap, the jet's keys in the pause
-// menu, and the toast wreck:corridor.
+// menu, and the toast wreck:corridor. The brake marker (jetPhysics.brakeAhead) says BRAKE, with arrows to the side the bend
+// turns to, while the jet is too fast for a bend ahead: it blinks until the brake opens and goes out when the speed fits.
 // Stage 5 (prompt 8.3, 8.4): setMedals(times) shows, in a standard race, the next medal time above this race's best lap
 // under the lap timer, and a short line at the end of a lap that earns a better medal; the results screen shows the award
 // of metaGame.lastSummary() (awardView.js). setConcealed(on) hides the race HUD for Photo Mode without resetting it.
@@ -21,6 +22,7 @@
 // FINAL LAP and OUT OF BOUNDS. The Flow number pulses when it changes; the drift and slipstream readouts show only in use.
 import { THEME_PALETTES, DIFFICULTY_TIERS, deltaT } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
+import { brakeAhead } from '../engine/jetPhysics.js';
 import { medalFor } from '../meta/progression.js';
 import { controlRows, drawRows } from './controlsCard.js';
 import { renderAward, renderCupSummary, renderDailySummary, dailyBestLine, MEDAL_NAMES } from './awardView.js';
@@ -40,6 +42,7 @@ const FLOW_PULSE = 0.5;                         // s the Flow number pulses afte
 const nowS = () => performance.now() / 1000;
 const J = TUNING.jet;
 const BOUNDARY_SHOW = 0.15;                    // s outside the corridor before the warning shows (a brush does not flicker)
+const BRAKE_HOLD = 0.25;                       // s the brake marker stays once the speed fits (between two bends it does not flicker)
 /** The pause menu's items: Resume, Restart, Quit, and in a jet race the five jet settings (prompt 8.9) with their state. */
 export const PAUSE_ITEMS = Object.freeze([['Resume', 'resume'], ['Restart', 'restart'], ['Quit to menu', 'quit']]);
 export function pauseItems(jet, settings = {}, touch = false) {
@@ -68,7 +71,7 @@ export function resultItems(summary, touch = false) {
 
 /** The jet's keys for the pause menu's controls card. */
 export const JET_KEYS = Object.freeze([
-  ['A / D', 'bank and turn'], ['S / W', 'climb / dive'], ['Shift / Space', 'air-brake (thrust is automatic)'], ['Z / X, double tap A / D', 'barrel roll'],
+  ['W / S or Shift', 'speed up / brake'], ['Down / Up arrow', 'climb / dive'], ['A / D', 'bank and turn'], ['Z / X, double tap A / D', 'barrel roll'],
   ['E', 'Overdrive (wings sweep)'], ['F / R', 'fire / absorb'], ['C', 'camera'],
 ]);
 
@@ -180,6 +183,8 @@ export function createHud(root, handlers = {}) {
   band.style.left = `${(100 * REV_PERFECT[0]) / REV_MAX}%`; band.style.width = `${(100 * (REV_PERFECT[1] - REV_PERFECT[0])) / REV_MAX}%`;
   el('div', 'label', revWrap, 'LAUNCH');
   const toastBox = el('div', 'toasts', centre);
+  const brakeEl = el('div', 'brake-mark hidden', centre);
+  for (const part of ['left', 'word', 'right']) el('span', part, brakeEl, part === 'word' ? 'BRAKE' : '');
   const reticle = el('div', 'reticle hidden', hud);
   // Stage 4: the altitude bar (left edge) and the boundary warning
   const altEl = el('div', 'alt hidden', hud);
@@ -201,6 +206,7 @@ export function createHud(root, handlers = {}) {
   let lastSpeedAt = -1, countUntil = 0, lastLap = -1, toasts = [];
   let curView = null, raceBestLap = Infinity;          // hardening: the lap toast's reference
   let jetShown = false, outsideSince = -1, vortexUntil = 0, ringsLap = 0, ringsLapOf = -1;   // Stage 4
+  let brakeUntil = -1, brakeSide = 0;                  // the brake marker, on the race clock
   const shown = new Set();
 
   // ---------------------------------------------------------------------------------------------- minimap
@@ -355,7 +361,7 @@ export function createHud(root, handlers = {}) {
       jetShown = jet;
       for (const n of driftParts) setClass(n, 'hidden', jet);
       setClass(rollRow, 'hidden', !jet); setClass(ringsEl, 'hidden', !jet);
-      if (!jet) { setClass(altEl, 'hidden', true); setClass(edgeEl, 'hidden', true); }
+      if (!jet) { setClass(altEl, 'hidden', true); setClass(edgeEl, 'hidden', true); setClass(brakeEl, 'hidden', true); }
     }
     if (!jet) return;
     const tk = view.corridor, p = view.player || me, i = Math.floor(p.t * tk.N) % tk.N, xs = tk.jet.xs[i], yh = tk.jet.yh[i];
@@ -378,6 +384,12 @@ export function createHud(root, handlers = {}) {
     const warn = outsideSince >= 0 && race.time - outsideSince >= BOUNDARY_SHOW;
     setClass(edgeEl, 'hidden', !warn);
     for (const sd of ['left', 'right', 'top', 'bottom']) setClass(edgeEl, sd, warn && side === sd);
+    // brake marker
+    const bend = race.phase === 'racing' && !me.finished && !(me.respawnTimer > 0) ? brakeAhead(me, race.aux[0], tk) : 0;
+    if (bend) { brakeSide = bend; brakeUntil = race.time + BRAKE_HOLD; }
+    const markLeft = brakeUntil - race.time;               // a new race's clock starts lower: an old time is no reason to show
+    setClass(brakeEl, 'hidden', !(markLeft > 0 && markLeft <= BRAKE_HOLD) || race.phase !== 'racing' || me.finished);
+    setClass(brakeEl, 'turn-left', brakeSide < 0); setClass(brakeEl, 'turn-right', brakeSide > 0); setClass(brakeEl, 'braking', me.airBrakeOpen > 0.5);
     // roll indicator: ready, cooling down (an arc over the cooldown), unavailable; VORTEX +22 % during the burst
     const able = !me.isLimpMode && me.capacitor > J.ROLL_COST, cooling = me.barrelCooldown > 0;
     setClass(rollRow, 'off', !able); setClass(rollRow, 'cooling', able && cooling); setClass(rollRow, 'ready', able && !cooling);

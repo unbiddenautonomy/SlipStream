@@ -246,6 +246,9 @@ const jet = {
     STEER_RATE_IN: 4, BANK_RATE: 2.6,           // 1/s, rad/s: slower than the plain stick's 6 and 4.2
     ROLL_SHARE: 0.6, LEAN: 12 * DEG,            // the jet is drawn at this share of its bank, and leans LEAN more into a held stick
   },
+  // the brake marker (brakeAhead): a bend counts from the speed that needs SHARE of the full turn (above 1: short bends and
+  // the room beside the line forgive that much), the jet slows by DECEL m/s², and the player has REACT s to press the key
+  MARK: { SHARE: 1.25, DECEL: 28, REACT: 0.5 },
   FOLLOW: 0.8,                                  // share of the track's vertical curvature a jet follows by itself
   ASSIST_K: 2.5, ASSIST_MARGIN: 0.6, ASSIST_LEAD: 0.3,   // 1/s, m, s: envelope assist, climb or dive speed <= ASSIST_K x headroom
   // speed

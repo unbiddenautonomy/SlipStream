@@ -195,8 +195,8 @@ export function assembleJet(kit, request) {
       const t = clamp((dp - sides[i] * dr) * (g / JET.NOZ_MAX), -g, g);
       st.noz[i] = clamp(damp(st.noz[i], t, JET.NOZ_LAMBDA, dt), -g, g); nozzles[i].rotation.x = st.noz[i];
     }
-    // the air brake opens as the automatic thrust comes back
-    if (brake) { st.brake = clamp(damp(st.brake, B.open * (1 - clamp(cue.throttle, 0, 1)), JET.AIRBRAKE.lambda, dt), 0, B.open); brake.rotation.x = B.rest - st.brake; }
+    // the air brake: as far as the physics has it open, else (a cue without it) as the thrust comes back
+    if (brake) { st.brake = clamp(damp(st.brake, B.open * clamp(cue.airBrake ?? 1 - cue.throttle, 0, 1), JET.AIRBRAKE.lambda, dt), 0, B.open); brake.rotation.x = B.rest - st.brake; }
     // flames: longer with thrust and in a boost; they flicker in Limp Mode
     const boost = cue.boost || 0, limp = !!cue.isLimpMode, Fl = JET.FLAME, wide = 1 + 0.06 * boost;
     st.flame = damp(st.flame, Fl.base + Fl.throttle * clamp(cue.throttle, 0, 1) + Fl.boost * boost, Fl.lambda, dt);

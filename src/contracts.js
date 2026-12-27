@@ -282,6 +282,11 @@ export const KEYMAP = Object.freeze({
   rollLeft: Object.freeze(['KeyZ']), // Stage 4, jets only: barrel roll to the left. A double tap of a steerLeft key does the same.
   rollRight: Object.freeze(['KeyX']), // Stage 4, jets only: barrel roll to the right. A double tap of a steerRight key does the same.
   photoMode: Object.freeze(['KeyP']), // Stage 5: Photo Mode, wherever a race exists (countdown, race, pause, results)
+  // Contract set 13: in a jet race these four are read in place of throttle and brake, so the speed and the height have their own keys.
+  jetThrottle: Object.freeze(['KeyW']),
+  jetBrake: Object.freeze(['KeyS']), // the air-brake, as airBrake is
+  jetClimb: Object.freeze(['ArrowDown']), // the stick pulled back: nose up
+  jetDive: Object.freeze(['ArrowUp']),
 });
 
 /**
@@ -704,6 +709,8 @@ export function validateObstacleDef(def) {
  * @property {number} barrelTimer        Seconds left of the active barrel roll. Above 0 the jet deflects bolts and seekers.
  * @property {number} barrelCooldown     Seconds until the next barrel roll can start.
  * @property {number} boundary           0 inside the flight corridor, up to 1 at the hard bound (the HUD warning).
+ * @property {number} airBrakeOpen       Contract set 13. How far a jet's air-brake is open, 0..1. A jet that coasts has no throttle
+ *                                      and a closed brake, so the throttle alone does not tell. Always 0 for a car.
  */
 
 /**
@@ -764,6 +771,7 @@ export function createRacerState(id, init = {}) {
     barrelTimer: 0,
     barrelCooldown: 0,
     boundary: 0,
+    airBrakeOpen: 0,
   };
   return Object.assign(state, init);
 }
@@ -1008,6 +1016,9 @@ export function validateTrackRecipe(recipe) {
  *                                   (jetPhysics.js, easyStick) holds the bends, and the stick is a sideways speed across
  *                                   the road. Missing or false: the stick is the bank itself, as every rival flies.
  *                                   main.js sets it with the Flight assist setting; an autopilot never flies with it.
+ * @property {boolean} [manualThrust]      Contract set 13, optional, the player's jet only. true: the jet's thrust is
+ *                                   InputState.throttle and InputState.brake opens the air-brake, as the pedals of a
+ *                                   car. Missing or false: full thrust by itself, as every rival and an autopilot fly.
  */
 
 /**
@@ -1484,6 +1495,7 @@ export function jetMaterialRole(name) {
  * @property {number} [bank]       Contract set 4, optional. Radians added to the body's roll about its long axis (the
  *                                 model's own lean). Set by the garage's drift test only; the race rig never sets it.
  *                                 Not a barrel roll: |bank| <= 0.05.
+ * @property {number} [airBrake]   Contract set 13, optional, jets only: 0..1, how far the air-brake is open. Missing: 1 - throttle.
  */
 
 /**

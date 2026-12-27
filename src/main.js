@@ -808,7 +808,7 @@ function raceConfigFor(track, hooks, raceOpts, raceSeed) {
     return createRaceConfig({
       mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
       raceSeed, speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec: createJetSpec(),
-      ghostEnabled: raceOpts.ghost, flightAssist: raceOpts.flightAssist, steerAssist: raceOpts.flightAssist,
+      ghostEnabled: raceOpts.ghost, flightAssist: raceOpts.flightAssist, steerAssist: raceOpts.flightAssist, manualThrust: true,
       ...(mine ? { loadouts: [mine, ...rivals] } : {}),
     });
   }
@@ -1286,7 +1286,7 @@ renderer.setAnimationLoop((now) => {
     let steps = 0;
     while (loop.acc >= FIXED_DT && steps < maxSteps) {
       capturePrev();
-      input.sample(playerInput);
+      input.sample(playerInput, race.jetRace);
       if (settings.invertPitch === true && race.jetRace) playerInput.pitch = -playerInput.pitch;
       const t0 = performance.now();
       race.step(playerInput);
@@ -1318,7 +1318,7 @@ renderer.setAnimationLoop((now) => {
       phase: state.race.phase, paused: state.app === 'paused' || state.app === 'resuming' || still,
       finalLap: laps >= 2 && player.lap >= laps && !player.finished,
       rubbing: state.race.time - state.race.rub[0].time < RUB_FRESH && state.race.rub[0].speed > 1,
-      jet: !!state.race.jetRace, airBrake: !!playerInput.airBrake,
+      jet: !!state.race.jetRace, airBrake: state.race.racers[0].airBrakeOpen > 0.05,
     });
     if (state.hooks) state.hooks.theme.update(dtScene, { time: state.race.time, player });
     if (still) { pipeline.render(scene.scene, photo.camera, 0); return; }

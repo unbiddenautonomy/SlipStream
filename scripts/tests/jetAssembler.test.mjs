@@ -155,7 +155,8 @@ test('body pieces come off, a part without its file is the built-in one, and far
   assert.ok(all.airbrake && near(all.airbrake.position.z, 0.6)); assert.equal(all.frame.children[1].material.transparent, true, 'the canopy is see-through');
   assert.equal(all.frame.children[1].material.opacity, 0.4); assert.equal(all.material.normalMap, null, 'the panel lines are the built-in airframe\'s');
   // the air brake opens about its hinge as the thrust comes back
-  fly(all, { throttle: 0 }, 3); assert.ok(near(all.airbrake.rotation.x, -50 * DEG, 1e-3)); fly(all, { throttle: 1 }, 3); assert.ok(near(all.airbrake.rotation.x, 0, 1e-3));
+  fly(all, { throttle: 0 }, 3); assert.ok(near(all.airbrake.rotation.x, -50 * DEG, 1e-3)); fly(all, { throttle: 0, airBrake: 0 }, 3); assert.ok(near(all.airbrake.rotation.x, 0, 1e-3), 'coasting: no thrust, brake shut');
+  fly(all, { throttle: 0, airBrake: 1 }, 3); assert.ok(near(all.airbrake.rotation.x, -50 * DEG, 1e-3)); fly(all, { throttle: 1 }, 3); assert.ok(near(all.airbrake.rotation.x, 0, 1e-3));
   // foreplanes and belly pieces can be left off; the nose cannot; an unknown choice is the airframe's own piece
   const bare = build({ pieces: { foreplanes: 'none', belly: 'none', nose: 'none', airbrake: 'none' } });
   assert.ok(skin(bare).index.count < skin(all).index.count); assert.ok(bare.airbrake, 'the air brake stays');
