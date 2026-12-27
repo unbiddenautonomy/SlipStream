@@ -5,7 +5,10 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { createRaceConfig, createRacerState, createVehicleSpec } from '../../src/contracts.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { getRecipe } from '../../src/tracks/catalog.js';
-import { SHOTS, blocked, pickShot, roadHides } from '../../src/render/showCamera.js';
+import { SHOTS, TILE_SHOTS, blocked, pickShot, roadHides } from '../../src/render/showCamera.js';
+import { softness } from '../../src/render/filmPass.js';
+import { newGuard, guardStep } from '../../src/render/cinema.js';
+import { createWipe, WIPE } from '../../src/ui/wipe.js';
 import { SHOW, calmTrack, createShowRace } from '../../src/render/showRace.js';
 import { lerpPose, newPose } from '../../src/render/raceView.js';
 
@@ -75,4 +78,39 @@ test('a drawn pose lies between two steps, over the finish line and through a ha
   const before = { ...newPose(), t: 0.999, heading: 3.1, x: 1 }, r = Object.assign(createRacerState(0), { t: 0.001, x: 3, speed: 50, yawSlip: -3.1 }), out = lerpPose(before, r, 0.5, newPose());
   assert.ok(out.t < 1e-9 || out.t > 1 - 1e-9, `t ${out.t}`); assert.equal(out.x, 2);
   assert.ok(Math.abs(Math.abs(out.heading) - Math.PI) < 0.02, `heading ${out.heading}`);
+});
+
+test('menu cameras: a chosen tile has its own shots, and the camera glides to them past the car without touching it', () => {
+  for (const [tile, only] of Object.entries(TILE_SHOTS)) for (let last = -1; last < SHOTS.length; last++) assert.ok(only.includes(id(pickShot(open, last, only))), tile);
+  assert.ok(!SHOTS[pickShot({ ...open, roof: true }, 0, ['crane', 'roadside']).index].open, 'none of them works: any other');
+  const track = buildTrack(getRecipe('solar_ruins-novice-02')), camera = new PerspectiveCamera(50, 16 / 9, 0.1, 100), p = new Vector3(), q = new Vector3();
+  const config = createRaceConfig({ trackId: 'x', laps: 99, aiCount: 0, aiSkill: SHOW.skill, raceSeed: 5, playerSpec: createVehicleSpec() });
+  const scene = { setObstacles() {}, setJetRace() {}, setFogScale() {}, onEvent() {}, update() {} }, show = createShowRace({ scene, camera, track, hooks: { theme: { update() {} } }, config, length: 60 });
+  show.setFrame({ x: 0, y: 0, w: 1440, h: 560 }, 1440, 810);
+  const car = () => track.trackToWorld(show.view.racers[0].t, show.view.racers[0].x, 0.5, p), step = (n) => { let far = 0; for (let i = 0; i < n; i++) { q.copy(camera.position).sub(car()); show.update(1 / 60); assert.ok(camera.position.distanceTo(car()) > 2.8); if (!show.cut) far = Math.max(far, q.distanceTo(camera.position.clone().sub(p))); } return far; };
+  step(30); show.favour('garage'); step(120); assert.equal(show.shot, 'orbit'); assert.ok(show.focus > 3 && show.focus < 14);
+  assert.ok(step(60) < 0.6, 'seen from the car the camera moves smoothly'); show.favour('garage'); assert.ok(!show.cut);
+  show.favour('cups'); step(8); assert.equal(show.shot, 'orbit', 'a glance along the row moves nothing'); step(40); assert.ok(TILE_SHOTS.cups.includes(show.shot));
+  show.favour(null); step(60 * 12);
+});
+
+test('film look: how soft the distance is, and when it is given up', () => {
+  assert.ok(softness(33, 8, 1080) > 3 && softness(33, 8, 1080) < 0.013 * 1080 + 1e-9); assert.ok(softness(33, 30, 1080) < softness(33, 8, 1080), 'less for a car far off');
+  assert.ok(softness(20, 20, 1080) > softness(45, 20, 1080), 'more for a long lens');
+  const run = (g, fps, s) => { for (let t = 0; t < s; t += 1 / 30) guardStep(g, typeof fps === 'function' ? fps(g.level) : fps, 1 / 30); return g.level; };
+  assert.equal(run(newGuard(), 60, 60), 2); assert.equal(run(newGuard(), 47, 60), 2);
+  const weak = newGuard(); assert.equal(run(weak, 30, 5), 2, 'not at once'); assert.equal(run(weak, 30, 3), 1);
+  assert.equal(run(newGuard(), (level) => [58, 34, 24][level], 60), 0, 'it helps: it stays off');
+  assert.equal(run(newGuard(), (level) => [58, 52, 24][level], 60), 1, 'one step is enough');
+  assert.equal(run(newGuard(), 30, 60), 2, 'a display that shows 30 a second is no slower for it');
+});
+
+test('wipe: the work is done once, under cover; with reduced motion at once', async () => {
+  const made = []; const el = () => ({ className: '', setAttribute() {}, appendChild() {} }); globalThis.document = { createElement: () => { const e = el(); made.push(e); return e; } }; globalThis.requestAnimationFrame = (f) => setTimeout(f, 1);
+  try {
+    let n = 0; const still = createWipe(el(), { still: () => true }); still.run(() => n++); assert.equal(n, 1); assert.equal(still.busy, false);
+    const w = createWipe(el()); w.run(() => { n++; assert.equal(made[2].className, 'wipe full'); }); w.run(() => { n += 10; }); assert.ok(w.busy); assert.equal(n, 1);
+    await new Promise((go) => setTimeout(go, 1000 * WIPE.cover + 60)); assert.equal(n, 2); assert.equal(w.busy, false);
+    await new Promise((go) => setTimeout(go, 1000 * WIPE.leave + 120)); assert.equal(made[2].className, 'wipe hidden');
+  } finally { delete globalThis.document; delete globalThis.requestAnimationFrame; }
 });

@@ -26,6 +26,28 @@
 .tt-credits .tt-unit { font-size: 12px; font-weight: 400; color: var(--muted); }
 .tt-foot { position: absolute; left: 36px; right: 36px; bottom: 22px; }
 .tt-menu { display: flex; gap: 10px; height: clamp(150px, 25vmin, 250px); pointer-events: auto; }
+/* the start: the logo alone, and the line that asks for a key; the whole screen is its button */
+.tt-press { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: none; color: var(--silver); font: inherit; font-size: clamp(17px, 2.6vh, 26px); outline: none; cursor: pointer; pointer-events: auto; visibility: hidden; }
+.tt-press .lt { position: absolute; left: 0; right: 0; bottom: 15%; justify-content: center; animation: tt-wait 2.6s ease-in-out infinite; filter: drop-shadow(0 1px 6px rgba(12, 2, 6, 0.9)); }
+.title-screen.starting .tt-press { visibility: visible; }
+.title-screen.starting :is(.tt-foot, .tt-credits) { visibility: hidden; }
+.title-screen.starting .tt-logo { transform: none; }
+.title-screen.starting .tt-shade { background: radial-gradient(46% 62% at 50% 44%, rgba(12, 2, 6, 0.72), rgba(16, 3, 7, 0.30) 70%, rgba(12, 2, 6, 0.24)), linear-gradient(0deg, rgba(12, 2, 6, 0.7), rgba(12, 2, 6, 0) 34%); }
+@keyframes tt-wait { 50% { opacity: 0.35; } }
+/* and then the tiles, one after another */
+.title-screen.enter .tt-tile { animation: tt-rise 0.55s calc(0.05s + var(--i) * 0.055s) cubic-bezier(0.16, 0.84, 0.24, 1) backwards; }
+.title-screen.enter :is(.tt-credits, .tt-keys, .tt-facts) { animation: tt-show 0.5s 0.42s ease-out backwards; }
+.title-screen.enter .tt-shade { animation: tt-show 0.7s ease-out backwards; }
+@keyframes tt-rise { from { opacity: 0; translate: 0 70px; } }
+@keyframes tt-show { from { opacity: 0; } }
+/* the chosen tile's figures: they stand over it and slide along with the choice */
+.tt-facts { position: absolute; left: 0; bottom: 100%; display: flex; gap: 26px; padding: 0 4px 16px; white-space: nowrap; isolation: isolate; transition: translate 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.tt-facts::before { content: ''; position: absolute; inset: -22px -56px -10px; z-index: -1; background: radial-gradient(closest-side, rgba(12, 2, 6, 0.55), rgba(12, 2, 6, 0)); }
+.tt-fact { display: flex; flex-direction: column; gap: 1px; padding-left: 10px; border-left: 2px solid var(--gold); text-shadow: 0 1px 4px rgba(12, 2, 6, 0.9); animation: tt-fact 0.3s ease-out backwards; }
+.tt-fact:nth-child(2) { animation-delay: 0.05s; } .tt-fact:nth-child(3) { animation-delay: 0.1s; }
+.tt-fact i { font-style: normal; font-size: 12px; color: #dccfce; }
+.tt-fact b { font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; color: #ffffff; }
+@keyframes tt-fact { from { opacity: 0; translate: -10px 0; } }
 /* a tile: a plate with the logo's cut corners; its edge is what shows of the button round the face */
 .tt-tile { --cut: 16px; position: relative; flex: 1 1 0; min-width: 0; padding: 1px; font: inherit; color: var(--silver); text-align: left; border: 0; outline: none; cursor: pointer; background: rgba(255, 228, 214, 0.26);
   clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut))); transition: transform 0.18s ease-out; }
@@ -42,6 +64,10 @@
 .tt-tile.hi { padding: 3px; background: linear-gradient(120deg, #ffeda6, #fad25c 30%, #ff7a2a 66%, #e2203a); transform: translateY(-8px); }
 .tt-tile.hi .tt-pics { transform: scale(1.05); }
 .tt-tile.hi .lt { color: var(--gold); }
+/* light runs over it once when it is chosen */
+.tt-face::before { content: ''; position: absolute; z-index: 1; inset: 0; opacity: 0; background: linear-gradient(105deg, rgba(255, 240, 220, 0) 40%, rgba(255, 240, 220, 0.34) 50%, rgba(255, 240, 220, 0) 60%); translate: -100% 0; }
+.tt-tile.hi .tt-face::before { animation: tt-sheen 0.75s 0.05s ease-out; }
+@keyframes tt-sheen { 0% { opacity: 1; translate: -100% 0; } 100% { opacity: 1; translate: 100% 0; } }
 /* RACE: red, twice as wide, with the lap's shape */
 .tt-race { flex-grow: 1.75; }
 .tt-race .tt-face { background: linear-gradient(160deg, #e2203a, #b01026 58%, #7c0b1c); }
@@ -66,14 +92,32 @@
 .tt-keys { display: flex; justify-content: flex-end; gap: 16px; margin-top: 12px; font-size: 12px; color: #cbbcbb; }
 .tt-keys.hidden { display: none; }
 .tt-keys kbd { font: inherit; font-size: 11px; color: var(--text); padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 3px; }
-.title-screen.covered :is(.tt-foot, .tt-credits, .tt-logo) { visibility: hidden; }
+.title-screen :is(.tt-foot, .tt-credits, .tt-logo) { transition: opacity 0.22s ease, translate 0.28s ease, visibility 0s; }
+.title-screen.covered :is(.tt-foot, .tt-credits, .tt-logo) { visibility: hidden; opacity: 0; transition: opacity 0.16s ease, translate 0.2s ease, visibility 0s 0.2s; }
+.title-screen.covered .tt-foot { translate: 0 30px; }
+.title-screen:not(.hidden) ~ .meta-screen:not(.hidden) { animation: tt-panel 0.3s cubic-bezier(0.16, 0.84, 0.24, 1); }
+@keyframes tt-panel { from { opacity: 0; translate: 0 26px; } }
 .title-screen.covered .tt-shade { background: rgba(14, 3, 7, 0.66); }
 /* a screen opened from the menu lies in the middle, with the race dimmed behind it */
 :root:not(.compact) .title-screen:not(.hidden) ~ .meta-screen { background: rgba(20, 7, 11, 0.965); left: 0; right: 0; top: 4%; margin: 0 auto; width: min(1160px, 100% - 56px); max-height: 92%; }
 :root:not(.compact) .title-screen:not(.hidden) ~ .meta-screen:is(.daily-card, .settings-screen) { width: min(640px, 100% - 56px); }
 @media (max-width: 1180px) { .tt-text { left: 14px; right: 8px; } .tt-map { top: 6%; height: 54%; } .tt-tile:not(.tt-race) .tt-sub { font-size: 11.5px; } .tt-settings .tt-sub { display: none; } }
 @media (max-height: 640px) { .tt-menu { height: 132px; } }
-@media (prefers-reduced-motion: reduce) { .tt-dot { display: none; } .tt-tile, .tt-pics, .tt-gear { transition: none; } }
+@media (max-height: 640px) { .tt-facts { padding-bottom: 12px; } .tt-fact b { font-size: 16px; } }
+@media (prefers-reduced-motion: reduce) {
+  .tt-dot, .tt-face::before { display: none; } .tt-tile, .tt-pics, .tt-gear, .tt-facts, .title-screen :is(.tt-foot, .tt-credits, .tt-logo) { transition: none; }
+  .tt-press .lt, .tt-fact, .title-screen.enter :is(.tt-tile, .tt-credits, .tt-keys, .tt-facts, .tt-shade), .title-screen:not(.hidden) ~ .meta-screen:not(.hidden) { animation: none; }
+}
+
+/* ---- from one screen to another (wipe.js) ---- */
+.wipe { position: fixed; inset: 0; z-index: 30; overflow: hidden; pointer-events: auto; }
+.wipe i { position: absolute; top: 0; bottom: 0; left: -30%; width: 160%; background: linear-gradient(90deg, #fad25c, #ff7a2a 5px, #d3142f 12px, #2a0710 13px, #1a050c 50%, #2a0710 calc(100% - 13px), #d3142f calc(100% - 12px), #ff7a2a calc(100% - 5px), #fad25c); transform: translateX(110%) skewX(-14deg); will-change: transform; }
+.wipe.in i { animation: wipe-in 0.27s cubic-bezier(0.5, 0, 0.3, 1) forwards; }
+.wipe.full i { transform: skewX(-14deg); }
+.wipe.out { pointer-events: none; }
+.wipe.out i { animation: wipe-out 0.36s cubic-bezier(0.5, 0, 0.2, 1) forwards; }
+@keyframes wipe-in { from { transform: translateX(110%) skewX(-14deg); } to { transform: skewX(-14deg); } }
+@keyframes wipe-out { from { transform: skewX(-14deg); } to { transform: translateX(-110%) skewX(-14deg); } }
 
 /* ---- the pictures of the worlds and the trophies (main.js makes them: --pic-<id>), where other screens show them ---- */
 [data-pic] { background: var(--pic, none) 50% 38% / cover no-repeat; }

@@ -1,10 +1,13 @@
 // src/ui/titleScreen.js — the landing menu: the logo over a race that is running, and a row of tiles with pictures, one for
 // every part of the game (the race is src/render/showRace.js, the pictures src/render/postcards.js; this file is DOM only).
 //
-//   createTitleScreen(root, { view(), onPick(id) }) -> { open(), close(), isOpen(), refresh(), move(step), pick(), freeRect(w, h),
-//                                      setPictures(id, canvases), setFade(k), setNote(text), cover(on), focus(), root, dispose() }
-//   view() = { race: { name, detail, outline }, tracks, car: { name, detail }, cups, daily, credits, touch }   the words on the tiles
-//   onPick(id)   one of TITLE_ITEMS' ids
+//   createTitleScreen(root, { view(), onPick(id), onChoose(id, byHand), onBegin(), bootLogo, still() }) -> { open({ start }), close(), isOpen(), refresh(), move(step), pick(), freeRect(w, h),
+//                                      setPictures(id, canvases), setFade(k), setNote(text), cover(on), focus(), starting, begin(), setDevice(name), chosen, root, dispose() }
+//   view() = { race: { name, detail, outline }, tracks, car: { name, detail }, cups, daily, credits, touch, facts }   the words on the tiles
+//   onPick(id), onChoose(id, byHand)   one of TITLE_ITEMS' ids; byHand: a player moved the choice, not the menu itself
+//
+// open({ start: true }) shows the logo alone over the race, where the loading screen had it (bootLogo: its element), and waits
+// for any key: begin() sends the logo to its corner and brings the tiles. A browser gives no sound before a key or a tap.
 //
 // Keyboard and gamepad come through input.js: main.js calls move() and pick() on the menu edges, so both work the same way.
 // The chosen tile has the DOM focus as well, so Tab and a screen reader see the same choice. A mouse chooses by hovering.
@@ -39,16 +42,17 @@ export function createTitleScreen(root, deps) {
   el('div', 'tt-shade', screen);
   const logo = el('img', 'tt-logo', screen); logo.src = 'logo/slipstream.svg'; logo.alt = 'Slipstream'; logo.draggable = false;
   const credits = el('div', 'tt-credits', screen); el('span', 'coin', credits); const creditsText = el('span', '', credits); el('span', 'tt-unit', credits, 'credits');
-  const foot = el('div', 'tt-foot', screen), note = el('div', 'tt-note', foot);
+  const press = el('button', 'tt-press', screen); press.type = 'button';
+  const foot = el('div', 'tt-foot', screen), note = el('div', 'tt-note', foot), facts = el('div', 'tt-facts', foot);
   const nav = el('nav', 'tt-menu', foot); nav.setAttribute('aria-label', 'Main menu');
-  let index = 0, open = false, timer = 0;
+  let index = 0, open = false, timer = 0, starting = false, facing = '', flight = null;
   const items = TITLE_ITEMS.map(([id, label], k) => {
-    const b = el('button', `tt-tile tt-${id}`, nav); b.type = 'button';
+    const b = el('button', `tt-tile tt-${id}`, nav); b.type = 'button'; b.style.setProperty('--i', k);
     const face = el('span', 'tt-face', b), pics = el('span', 'tt-pics', face);
     const text = el('span', 'tt-text', face); text.appendChild(lettering(label));
     const sub = el('span', 'tt-sub', text);
-    b.addEventListener('click', () => { choose(k, false); deps.onPick(id); });
-    b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') choose(k, false); });
+    b.addEventListener('click', () => { choose(k, false, true); deps.onPick(id); });
+    b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') choose(k, false, true); });
     b.addEventListener('focus', () => choose(k, false));
     return { id, b, sub, pics, shown: 0 };
   });
@@ -60,11 +64,52 @@ export function createTitleScreen(root, deps) {
   const keys = el('div', 'tt-keys', foot);
   for (const [k, what] of [['← →', 'choose'], ['Enter', 'open']]) { const s = el('span', '', keys); el('kbd', '', s, k); s.append(` ${what}`); }
 
-  function choose(k, focus = true) {
+  function choose(k, focus = true, byHand = false) {
+    const changed = k !== index;
     index = k;
     items.forEach((x, i) => x.b.classList.toggle('hi', i === k));
     if (focus) items[k].b.focus({ preventScroll: true });
+    if (changed) { showFacts(); deps.onChoose?.(items[k].id, byHand); }
   }
+  /** The chosen tile's figures, over it. */
+  let figures = {};
+  function showFacts() {
+    const list = figures[items[index].id] || [], text = JSON.stringify([index, list]);
+    if (facts.dataset.key === text) return;
+    facts.dataset.key = text; facts.replaceChildren();
+    for (const [label, value] of list) { const f = el('span', 'tt-fact', facts); el('i', '', f, label); el('b', '', f, value); }
+    placeFacts();
+  }
+  function placeFacts() {
+    const at = items[index].b.offsetLeft, room = nav.offsetWidth - facts.offsetWidth;
+    facts.style.translate = `${Math.max(0, Math.min(at, room))}px 0`;
+  }
+  // ---- the start: the logo alone, where the loading screen had it, until any key
+  function placeLogo() {
+    const r = deps.bootLogo && deps.bootLogo.getBoundingClientRect(), h = r && r.height ? r.height : 0.5 * window.innerHeight;
+    logo.style.height = `${h}px`; logo.style.maxHeight = 'none';
+    logo.style.top = `${r && r.height ? r.top : 0.2 * window.innerHeight}px`; logo.style.left = r && r.width ? `${r.left}px` : '50%';
+  }
+  function freeLogo() { flight = null; for (const k of ['height', 'maxHeight', 'top', 'left']) logo.style[k] = ''; }
+  const onKey = (e) => { if (e.ctrlKey || e.altKey || e.metaKey || e.repeat || ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'].includes(e.key) || /^F\d+$/.test(e.key)) return; e.preventDefault(); e.stopPropagation(); begin(); };
+  const onResize = () => { if (starting) placeLogo(); else if (open) placeFacts(); };
+  window.addEventListener('resize', onResize);
+  function begin() {
+    if (!starting) return;
+    starting = false; window.removeEventListener('keydown', onKey, true);
+    const from = logo.getBoundingClientRect(), big = logo.getAttribute('style');
+    screen.classList.remove('starting'); enter(); refresh(); choose(index);
+    freeLogo(); const to = logo.getBoundingClientRect();
+    if (logo.animate && !deps.still?.()) {                   // it flies at its big size, so that its lines stay sharp
+      logo.setAttribute('style', big);
+      flight = logo.animate([{ transform: 'none' }, { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.height / from.height})` }], { duration: 850, easing: 'cubic-bezier(0.6, 0, 0.12, 1)', fill: 'forwards' });
+      const mine = flight; flight.onfinish = () => { mine.cancel(); if (flight === mine) freeLogo(); };
+    }
+    deps.onBegin?.();
+  }
+  press.addEventListener('click', begin);
+  /** The tiles come up one after another. */
+  function enter() { screen.classList.remove('enter'); void screen.offsetWidth; screen.classList.add('enter'); }
   function refresh() {
     if (!open) return;
     const v = deps.view(), lines = titleLines(v);
@@ -74,10 +119,12 @@ export function createTitleScreen(root, deps) {
     if (line.getAttribute('d') !== d) { line.setAttribute('d', d); lap.setAttribute('path', d); }
     map.classList.toggle('hidden', !d);
     creditsText.textContent = v.credits;
+    figures = v.facts || {}; showFacts();
     keys.classList.toggle('hidden', !!v.touch);
   }
   /** A tile with several pictures shows them in turn. */
   function turnPictures() {
+    refresh();                                           // the time to the next daily race runs
     for (const x of items) {
       const list = [...x.pics.querySelectorAll('canvas')]; if (list.length < 2) continue;
       const before = x.shown; x.shown = (x.shown + 1) % list.length;
@@ -86,14 +133,24 @@ export function createTitleScreen(root, deps) {
   }
   return {
     root: screen,
-    open() { open = true; screen.classList.remove('hidden', 'covered'); refresh(); choose(index); clearInterval(timer); timer = setInterval(turnPictures, PICTURE_TIME * 1000); },
-    close() { open = false; clearInterval(timer); screen.classList.add('hidden'); if (screen.contains(document.activeElement)) document.activeElement.blur(); },
+    open({ start = false } = {}) {
+      open = true; screen.classList.remove('hidden', 'covered'); clearInterval(timer); timer = setInterval(turnPictures, PICTURE_TIME * 1000);
+      if (start) { starting = true; screen.classList.add('starting'); placeLogo(); window.addEventListener('keydown', onKey, true); press.focus({ preventScroll: true }); }
+      else if (!starting) { enter(); refresh(); choose(index); }
+    },
+    close() {
+      if (starting) { starting = false; window.removeEventListener('keydown', onKey, true); screen.classList.remove('starting'); freeLogo(); }
+      open = false; clearInterval(timer); screen.classList.add('hidden'); if (screen.contains(document.activeElement)) document.activeElement.blur(); },
     isOpen: () => open,
+    get starting() { return starting; }, begin,
+    get chosen() { return starting ? null : items[index].id; },
+    /** What the start asks for: 'keys' | 'pad' | 'touch' (input.lastDevice). */
+    setDevice(name) { if (name === facing) return; facing = name; press.replaceChildren(lettering(name === 'touch' ? 'Tap to start' : name === 'pad' ? 'Press any button' : 'Press any key')); },
     refresh,
     /** One tile left (-1) or right (1), from the keyboard or a gamepad. */
-    move: (step) => choose(stepItem(index, step)),
+    move: (step) => choose(stepItem(index, step), true, true),
     pick: () => deps.onPick(items[index].id),
-    focus: () => choose(index),
+    focus: () => { if (!starting) choose(index); },
     cover(on) { screen.classList.toggle('covered', on); },
     /** The pictures of a tile, in the order they are shown. They fade in. */
     setPictures(id, canvases) {
@@ -109,9 +166,10 @@ export function createTitleScreen(root, deps) {
     setNote(text) { note.textContent = text; },
     /** The part of the window over the tiles, for the race's cameras. */
     freeRect(w, h) {
-      const top = foot.getBoundingClientRect().top || 0.7 * h, phone = h < 500;
+      const phone = h < 500; if (starting) return { x: 0, y: 0.3 * h, w, h: 0.7 * h };      // the car passes under the logo
+      const top = nav.getBoundingClientRect().top || 0.7 * h;
       return { x: (phone ? 0.10 : 0.06) * w, y: 0, w: (phone ? 0.84 : 0.88) * w, h: Math.max(0.4 * h, top + 0.04 * h) };
     },
-    dispose() { clearInterval(timer); screen.remove(); },
+    dispose() { clearInterval(timer); window.removeEventListener('resize', onResize); window.removeEventListener('keydown', onKey, true); screen.remove(); },
   };
 }

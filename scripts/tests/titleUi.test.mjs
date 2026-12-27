@@ -13,6 +13,8 @@ import { createStorage, DEFAULT_SETTINGS } from '../../src/engine/storage.js';
 import { DEFAULT_LOADOUT } from '../../src/garage/loadouts.js';
 import { getRecipe } from '../../src/tracks/catalog.js';
 import { CUPS } from '../../src/meta/cups.js';
+import { medalTimes } from '../../src/meta/progression.js';
+import { buildTrack } from '../../src/engine/trackGrammar.js';
 
 const recipe = getRecipe('solar_ruins-pro-02');
 const newMeta = () => createMetaGame({ storage: createStorage(null), today: () => '2026-12-24', officialKey });
@@ -31,6 +33,16 @@ test('landing menu: every entry says something, on a new save too', () => {
   assert.equal(lines.garage, 'Vesper GT');
   assert.equal(lines.tracks, '150 to race');
   assert.match(titleLines({ ...view(), touch: true }).settings, /^Controls/, 'a phone has its controls there');
+});
+
+test('landing menu: every tile has its figures, the race the next medal', () => {
+  const track = buildTrack(recipe), times = medalTimes(track), facts = (more) => menuLines({ recipe, track, settings: { ...DEFAULT_SETTINGS }, loadout: DEFAULT_LOADOUT, meta: newMeta(), touch: false, toNextDay: 19 * 60000 + 3600000, dailyWorld: 'solar_ruins', ...more }).facts;
+  for (const [id] of TITLE_ITEMS) { const list = facts()[id]; assert.ok(list.length >= 2 && list.length <= 3, id); for (const [label, value] of list) assert.ok(label && value && !/NaN|undefined/.test(label + value), id); }
+  assert.deepEqual(facts().race.map((x) => x[0]), ['Lap', 'Your best', 'Bronze from']);
+  assert.equal(facts({ best: times[1] }).race[2][0], 'Gold from', 'silver is held'); assert.deepEqual(facts({ best: times[3] }).race[2], ['Medal', 'Ace']);
+  assert.deepEqual(facts().daily, [['World', 'Solar Ruins'], ['Next race in', '1 h 19 min']]);
+  assert.deepEqual(facts({ track: null }).race, [], 'before the track is built');
+  assert.equal(facts({ settings: { ...DEFAULT_SETTINGS, muted: true } }).settings[0][1], 'Off');
 });
 
 test('landing menu: the race, cups and daily lines', () => {

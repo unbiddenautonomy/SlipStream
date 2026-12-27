@@ -1,13 +1,17 @@
 // src/ui/menuLines.js — what the landing menu says beside its entries, pure: the next track, the fitted car, cups held and
 // today's race. main.js passes the game's state; titleScreen.js shows the answer.
 //
-//   menuLines({ recipe, track, settings, loadout, meta, touch }) -> the view of createTitleScreen (titleScreen.js)
-import { DIFFICULTY_TIERS } from '../contracts.js';
-import { PARTS } from '../garage/carParts.js';
+//   menuLines({ recipe, track, settings, loadout, meta, touch, best, toNextDay, quality, dailyWorld }) -> the view of createTitleScreen (titleScreen.js)
+//     best: the stored best lap in seconds, or null    toNextDay: milliseconds until the daily changes
+import { DEFAULT_CAR_SPEC, DIFFICULTY_TIERS } from '../contracts.js';
+import { PARTS, resolveSpec } from '../garage/carParts.js';
+import { deriveStats } from '../garage/garageStats.js';
 import { LIVERIES } from '../garage/loadouts.js';
 import { CUPS, CUP, TROPHY_IDS, cupDone } from '../meta/cups.js';
 import { officialKeys } from '../meta/officialTracks.js';
-import { cupName, creditsText } from './awardView.js';
+import { medalTimes } from '../meta/progression.js';
+import { MEDAL_NAMES, cupName, creditsText, themeLabel } from './awardView.js';
+import { formatTime } from './hud.js';
 import { trackOutline } from './trackOutline.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -30,13 +34,35 @@ export function bestTrophy(state) {
   return TROPHY_IDS[Math.min(...CUPS.map((c) => (state.cups[c.id] ? state.cups[c.id].best : 99))) - 1] || TROPHY_IDS[0];
 }
 
-export function menuLines({ recipe, track = null, settings, loadout, meta, touch }) {
+const hours = (ms) => { const m = Math.ceil(ms / 60000); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; };
+const onOff = (on, level) => (on ? `${Math.round(100 * level)} %` : 'Off');
+/** Three figures for every tile, [label, value], shown over it while it is chosen. A tile may have fewer. */
+export function menuFacts({ recipe, track = null, settings, loadout, meta, best = null, toNextDay = 0, quality = 'MEDIUM', dailyWorld = '' }) {
+  const state = meta.getState(), daily = meta.daily(), run = meta.cupRun(), vehicle = recipe.vehicle === 'jet' || settings.vehicle === 'jet' ? 'jet' : 'car', car = deriveStats(resolveSpec(loadout.parts, DEFAULT_CAR_SPEC));
+  const race = [];
+  if (track && track.recipe === recipe) {
+    const times = medalTimes(track, vehicle), next = times.findIndex((t) => !(best !== null && best <= t + 1e-9));
+    race.push(['Lap', `${(track.length / 1000).toFixed(1)} km`], ['Your best', best === null ? 'No lap yet' : formatTime(best)]);
+    if (next >= 0) race.push([`${MEDAL_NAMES[next]} from`, formatTime(times[next])]); else race.push(['Medal', MEDAL_NAMES[times.length - 1]]);
+  }
+  const trophies = CUPS.filter((c) => state.cups[c.id] && state.cups[c.id].best >= 1 && state.cups[c.id].best <= TROPHY_IDS.length).length;
+  return {
+    race,
+    tracks: [['Worlds', '4'], ['Medals won', `${Object.keys(state.medals).length} of ${officialKeys().size}`]],
+    garage: [['Top speed', `${Math.round(car.topSpeed)} km/h`], ['0 to 200', `${car.sprint.toFixed(1)} s`], ['Cornering', `${car.grip.toFixed(1)} g`]],
+    cups: [['Trophies', `${trophies} of ${CUPS.length}`], ...(run && !cupDone(run) ? [['Race', `${run.race + 1} of ${CUP.RACES}`]] : [['Races a cup', String(CUP.RACES)]])],
+    daily: [...(dailyWorld ? [['World', themeLabel(dailyWorld)]] : []), ['Next race in', hours(toNextDay)], ...(daily.streak > 0 ? [['In a row', plural(daily.streak, 'day')]] : [])],
+    settings: [['Sound', onOff(!settings.muted, settings.volume)], ['Music', onOff(settings.music && !settings.muted, settings.musicVolume)], ['Picture', quality[0] + quality.slice(1).toLowerCase()]],
+  };
+}
+
+export function menuLines({ recipe, track = null, settings, loadout, meta, touch, ...more }) {
   const chassis = PARTS[loadout.parts.chassis], paint = LIVERIES[loadout.liveryId];
   return {
     race: { name: recipe.name, detail: `${DIFFICULTY_TIERS[recipe.tier]} · ${raceLine(settings)}`, outline: track && track.recipe === recipe ? trackOutline(track) : '' },
     tracks: `${officialKeys().size} to race`,
     car: { name: chassis ? chassis.name : '', detail: paint ? paint.name : '' },
     cups: cupsLine(meta.getState(), meta.cupRun()), daily: dailyLine(meta.daily()),
-    credits: creditsText(meta.getState().credits), touch,
+    credits: creditsText(meta.getState().credits), touch, facts: menuFacts({ recipe, track, settings, loadout, meta, ...more }),
   };
 }
