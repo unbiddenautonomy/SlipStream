@@ -63,11 +63,11 @@ test('settings: old saves get Touch, a bad value falls back, a choice is kept', 
   assert.ok(TOUCH_SCALES.includes(DEFAULT_SETTINGS.touchScale));
 });
 
-test('mobile.css: every rule is scoped to .touch or .compact, or styles a node only the phone shows', () => {
+test('mobile.css: every rule is scoped to .touch, .compact or .home, or styles a node only the phone shows', () => {
   const css = fs.readFileSync(new URL('../../src/ui/mobile.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const selectors = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)].map((m) => m[1].trim());
   assert.ok(selectors.length > 150);
   // a comma inside :is() does not separate selectors
-  const own = /^(:root$|\.(touch-layer|tc|tc-[a-z]+|rotate-[a-z]+|controls-[a-z]+)\b)/, scoped = /^(:is\(\.touch, \.compact\)|\.compact\b|\.touch )/;
+  const own = /^(:root$|\.(touch-layer|tc|tc-[a-z]+|rotate-[a-z]+|controls-[a-z]+)\b)/, scoped = /^(:is\(\.touch, \.compact\)|\.compact\b|\.touch |\.home\b)/;
   for (const list of selectors) for (const s of list.split(/,(?![^(]*\))/).map((x) => x.trim())) assert.ok(own.test(s) || scoped.test(s), s);
 });
