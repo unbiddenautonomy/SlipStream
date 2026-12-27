@@ -25,7 +25,7 @@ import { TUNING } from './tuning.js';
 
 const R = TUNING.race, BU = TUNING.bump, IM = TUNING.impact, SO = TUNING.solid, J = TUNING.jet;
 const EV = RACE_EVENTS;
-const SPEED_SCALE_RANGE = [0.8, 1.5];
+const SPEED_SCALE_RANGE = [0.7, 1.5];
 
 /**
  * Engine-private per-racer record (02 section 2.6), every field at its neutral value.

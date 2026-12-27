@@ -1,8 +1,10 @@
-// scripts/tests/trackLayout.test.mjs — the folded circuits of grammar version 2 (engine/trackLayout.js): shape, crossings,
-// room between two stretches, repeatability, and the older circuits that keep their layout and their key.
+// scripts/tests/trackLayout.test.mjs — the folded circuits of grammar version 3 (engine/trackLayout.js): shape, crossings,
+// loops and spirals, room between two stretches, repeatability, and the older circuits that keep their layout and their key.
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GRAMMAR_VERSION, THEME_IDS, layoutVersion } from '../../src/contracts.js';
+import { GRAMMAR_VERSION, THEME_IDS, createInputState, createRaceConfig, layoutVersion } from '../../src/contracts.js';
+import { createRace } from '../../src/engine/race.js';
 import { buildTrack, exactHash } from '../../src/engine/trackGrammar.js';
 import { buildCatalog, makeRandomRecipe, trackKey } from '../../src/tracks/catalog.js';
 import { recipeV1 } from '../lib/synthTracks.mjs';
@@ -71,11 +73,62 @@ test('two stretches of road keep apart: 40 m from edge to edge, or 24 m of heigh
     const f = t.frames, N = f.length, ds = t.length / N, skip = Math.ceil(260 / ds);
     for (let i = 0; i < N; i += 2) for (let j = i + skip; j < N && N - (j - i) >= skip; j += 2) {
       const a = f[i].position, b = f[j].position;
-      if (Math.abs(a.y - b.y) >= 23) continue;
+      if (Math.abs(a.y - b.y) >= 23 || (f[i].chunkIndex === f[j].chunkIndex && f[i].chunkId === 'vertical_loop')) continue;   // a loop: below
       const gap = Math.hypot(a.x - b.x, a.z - b.z) - 0.5 * (f[i].width + f[j].width);
       assert.ok(gap >= 38, `${catalog[k].id}: ${gap.toFixed(1)} m between frames ${i} and ${j}`);
     }
   });
+});
+
+test('every circuit has a loop or a spiral, and climbs', () => {
+  const has = (t, id) => t.chunks.some((c) => c.chunkId === id); let loops = 0, spirals = 0; const height = [0, 0, 0, 0];
+  tracks.forEach((t, k) => {
+    const loop = has(t, 'vertical_loop'), spiral = has(t, 'spiral_ramp'), y = t.frames.map((f) => f.position.y);
+    assert.ok(loop || spiral, catalog[k].id);
+    loops += loop; spirals += spiral; height[catalog[k].tier] += Math.max(...y) - Math.min(...y);
+  });
+  assert.ok(loops >= 75 && spirals >= 60, `${loops} loops, ${spirals} spirals`);
+  height.forEach((h, tier) => { const avg = h / catalog.filter((r) => r.tier === tier).length; assert.ok(avg >= 110, `tier ${tier}: ${avg.toFixed(0)} m from the lowest to the highest point`); });
+});
+
+test('a loop: over the top and out beside itself, level from side to side all the way, never tighter than a 40 m radius', () => {
+  tracks.forEach((t, k) => {
+    for (const c of t.chunks) if (c.chunkId === 'vertical_loop') {
+      const id = catalog[k].id, f = t.frames.filter((q) => q.chunkIndex === c.index), ds = t.length / t.frames.length, y = f.map((q) => q.position.y);
+      assert.ok(Math.min(...f.map((q) => q.normal.y)) < -0.95, `${id}: upside down at the top`);
+      assert.ok(f[0].normal.y > 0.97 && f[f.length - 1].normal.y > 0.97, `${id}: upright at both ends`);
+      assert.ok(f.every((q) => Math.abs(q.binormal.y) < 0.16), `${id}: a side of the road hangs`);
+      assert.ok(Math.max(...y) - y[0] > 90 && Math.max(...y) - y[0] < 135, `${id}: ${(Math.max(...y) - y[0]).toFixed(0)} m high`);
+      assert.ok(Math.max(...f.map((q) => q.curveVert)) < 1 / 40 && Math.min(...f.map((q) => q.curveVert)) > -0.004, id);
+      for (let i = 0; i < f.length; i++) for (let j = i + Math.ceil(120 / ds); j < f.length; j++) assert.ok(f[i].position.distanceTo(f[j].position) >= 1.2 * f[i].width + 1.9, `${id}: the loop touches itself`);
+    }
+  });
+});
+
+test('a spiral: once round, and its two decks well apart', () => {
+  let up = 0, down = 0, left = 0, right = 0;
+  tracks.forEach((t, k) => {
+    for (const c of t.chunks) if (c.chunkId === 'spiral_ramp') {
+      const f = t.frames.filter((q) => q.chunkIndex === c.index), ds = t.length / t.frames.length, dy = f[f.length - 1].position.y - f[0].position.y;
+      const turned = f.reduce((s, q) => s + q.curveLat, 0) * ds * 180 / Math.PI;
+      assert.ok(Math.abs(turned) > 320 && Math.abs(turned) < 380, `${catalog[k].id}: ${turned.toFixed(0)} degrees`);
+      assert.ok(Math.abs(dy) > 30 && Math.abs(dy) < 65, `${catalog[k].id}: ${dy.toFixed(0)} m`);
+      if (dy > 0) up++; else down++; if (turned > 0) right++; else left++;
+    }
+  });
+  assert.ok(Math.min(up, down, left, right) >= 15, `${up} up, ${down} down, ${left} left, ${right} right`);
+});
+
+test('a car on a loop: slow, stopped or without throttle, it stays on the road', () => {
+  const t = tracks.find((q) => q.chunks.some((c) => c.chunkId === 'vertical_loop')), c = t.chunks.find((q) => q.chunkId === 'vertical_loop'), L = t.length;
+  for (const [at, speed, throttle] of [[0.4, 0, 1], [0.5, 0, 1], [0.4, 0, 0], [0.52, 0, 0], [0.3, 40, 0], [0.22, 95, 1]]) {
+    const race = createRace(t, createRaceConfig({ laps: 2, aiCount: 0, ghostEnabled: false }), {}), input = createInputState(), car = race.racers[0], aux = race.aux[0];
+    while (race.time < 0.1) race.step(input);
+    const s0 = (c.tStart + (c.tEnd - c.tStart) * at) * L; aux.s = s0; car.t = s0 / L; car.speed = speed; input.throttle = throttle;
+    for (let i = 0; i < 120 * 4; i++) { race.step(input); assert.ok(!car.isAirborne && car.speed >= 0 && car.respawnTimer === 0, `${at} ${speed}`); }
+    assert.ok(aux.s >= s0 - 0.01, `${at} ${speed}: it rolled back ${(s0 - aux.s).toFixed(1)} m`);
+    if (throttle) assert.ok(aux.s - s0 > 80, `${at} ${speed}: ${(aux.s - s0).toFixed(0)} m`);
+  }
 });
 
 test('a recipe builds the same circuit every time, and any seed builds', () => {
@@ -87,13 +140,18 @@ test('a recipe builds the same circuit every time, and any seed builds', () => {
 });
 
 test('older circuits keep their layout: version 1 recipes, hand-built sequences and codes made before', () => {
-  assert.equal(GRAMMAR_VERSION, 2);
+  assert.equal(GRAMMAR_VERSION, 3);
   const now = catalog[0], old = recipeV1(now.id);
-  assert.deepEqual([layoutVersion(now), layoutVersion(old), layoutVersion({ ...now, chunkSequence: ['straight_sprint'] })], [2, 1, 1]);
+  assert.deepEqual([layoutVersion(now), layoutVersion(old), layoutVersion({ ...now, chunkSequence: ['straight_sprint'] }), layoutVersion({ ...now, v: 2 })], [3, 1, 1, 2]);
   assert.notEqual(trackKey(now), trackKey(old));                                         // so an old best lap is never compared with a new one
   assert.deepEqual(buildTrack(old).crossings, []);
   const at = (i) => catalog[i] || null, fresh = decodeShare(encodeShare({ recipe: now, catalogIndex: 0 }), at), aged = decodeShare(encodeShare({ recipe: old, catalogIndex: 0 }), at);
-  assert.ok(fresh.ok && fresh.recipe.id === now.id && layoutVersion(fresh.recipe) === 2);
+  assert.ok(fresh.ok && fresh.recipe.id === now.id && layoutVersion(fresh.recipe) === 3);
   assert.ok(aged.ok && aged.recipe.id === `${now.id}-v1` && trackKey(aged.recipe) === trackKey(old));
   assert.equal(exactHash(buildTrack(aged.recipe)), exactHash(buildTrack(old)));
+  // version 2, against its fixture (validate's golden check does all 120)
+  const second = { ...now, v: 2 }, coded = decodeShare(encodeShare({ recipe: second, catalogIndex: 0 }), at);
+  assert.ok(coded.ok && coded.recipe.id === `${now.id}-v2` && trackKey(coded.recipe) === trackKey(second) && trackKey(second).startsWith('g2-'));
+  const fixture = JSON.parse(fs.readFileSync(new URL('../golden/catalog.v2.json', import.meta.url), 'utf8')).tracks;
+  for (const k of [0, 45, 90, 119]) assert.equal(exactHash(buildTrack({ ...catalog[k], v: 2 })), fixture.find((q) => q.id === catalog[k].id).exactHash, catalog[k].id);
 });

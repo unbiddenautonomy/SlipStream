@@ -73,11 +73,13 @@ export function transport(r, xi, ti, xj, tj) {
 
 /**
  * Raw frames of a closed loop.
- * cps: [{pos, roll, width, profile, gap, rails, split, lift, chunk}] (cps[0] is the start line; width is a multiplier).
+ * cps: [{pos, roll, width, profile, gap, rails, split, lift, chunk, side}] (cps[0] is the start line; width is a multiplier).
+ * `side` is set inside a loop: the road's up is then side x tangent, also upside down, and not the world's up.
  * rollWinding: total designed roll accumulated over the lap (a multiple of 2*PI). cps[0] seen from the end of the lap
  * carries roll = cps[0].roll + rollWinding.
  * Returns { frames, L, ds, kMax, pitchMax, holonomy, maxDrift, wrapGap, maxStep }. Each raw frame has
- * s, pos, T, N, B, roll, widthMul, split, lift, profile, gap, rails, chunk, curveLat, curveVert (plus nPT and lam).
+ * s, pos, T, N, B, roll, widthMul, split, lift, profile, gap, rails, chunk, side, curveLat, curveVert (plus nPT and lam).
+ * pitchMax leaves loops out.
  */
 export function buildFrames(cps, rollWinding) {
   const N = FRAME_COUNT, M = cps.length;
@@ -100,7 +102,7 @@ export function buildFrames(cps, rollWinding) {
     frames.push({
       s, pos, T: tan, roll: a.roll + (rollB - a.roll) * g, widthMul: a.width + (b.width - a.width) * g,
       split: a.split + (b.split - a.split) * g, lift: a.lift + (b.lift - a.lift) * g,
-      profile: b.profile, gap: b.gap, rails: b.rails, chunk: b.chunk,
+      profile: b.profile, gap: b.gap, rails: b.rails, chunk: b.chunk, side: b.side || null,
     });
   }
   // 1. parallel transport
@@ -117,8 +119,8 @@ export function buildFrames(cps, rollWinding) {
   const PITCH_OK = dsin(SPLINE.PITCH_LOCK); let prevLam = 0, maxDrift = 0;
   for (let i = 0; i < N; i++) {
     const fr = frames[i];
-    if (Math.abs(fr.T.y) <= PITCH_OK) {
-      const up = Y.clone().addScaledVector(fr.T, -Y.dot(fr.T)).normalize();
+    if (fr.side || Math.abs(fr.T.y) <= PITCH_OK) {
+      const up = fr.side ? new V3().crossVectors(fr.side, fr.T).normalize() : Y.clone().addScaledVector(fr.T, -Y.dot(fr.T)).normalize();
       let lam = signedAngle(fr.nPT, up, fr.T);
       lam += Math.round((prevLam - lam) / TAU) * TAU; fr.lam = lam; prevLam = lam;
       maxDrift = Math.max(maxDrift, Math.abs(lam));
@@ -140,7 +142,7 @@ export function buildFrames(cps, rollWinding) {
   for (let i = 0; i < N; i++) {
     const a = frames[(i + N - 1) % N].T, b = frames[(i + 1) % N].T; const dT = new V3().subVectors(b, a).multiplyScalar(1 / (2 * ds));
     kLraw[i] = dT.dot(frames[i].B); kVraw[i] = dT.dot(frames[i].N);
-    kMax = Math.max(kMax, dT.length()); pitchMax = Math.max(pitchMax, Math.abs(dasin(clamp(frames[i].T.y, -1, 1))));
+    kMax = Math.max(kMax, dT.length()); if (!frames[i].side) pitchMax = Math.max(pitchMax, Math.abs(dasin(clamp(frames[i].T.y, -1, 1))));
   }
   const sm = (arr) => { const o = new Float64Array(N); for (let i = 0; i < N; i++) o[i] = (arr[(i + N - 2) % N] + 4 * arr[(i + N - 1) % N] + 6 * arr[i] + 4 * arr[(i + 1) % N] + arr[(i + 2) % N]) / 16; return o; };
   const kL = sm(kLraw), kV = sm(kVraw);

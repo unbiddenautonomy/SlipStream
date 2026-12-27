@@ -1,4 +1,4 @@
-// src/engine/trackLayout.js — circuit layouts of GRAMMAR_VERSION 2: a folded plan with hairpins, esses and crossings.
+// src/engine/trackLayout.js — circuit layouts of GRAMMAR_VERSION 2 and 3: a folded plan with hairpins, esses and crossings.
 //
 // GENERATOR FILE: exact arithmetic only (dmath.js, Math.sqrt and the exact Math helpers), random values drawn in the
 // order written, fixed iteration counts. The grammar of version 1 (trackGrammar.js) walks 65 % of a lap and closes it with
@@ -11,7 +11,12 @@
 //   6. runPlan         the turtle walks the plan and emits control points, chunk instances and the lead-in
 //   7. raise           hills, the height the set pieces lost or won, and the clearance of every crossing
 // `planLayout` tries many skeletons per attempt and keeps the best-scoring one.
+//
+// Version 3 is version 2 with two more set pieces, the vertical loop and the spiral ramp, and with higher hills (TL3).
+// Whatever only it does is behind `v3`, draws from streams of its own or after everything version 2 draws, so a
+// version 2 recipe still builds bit for bit what it always built.
 import { Vector3 } from 'three';
+import { layoutVersion } from '../contracts.js';
 import { mulberry32, hash32, uniform as U, randInt, weightedIndex, clamp, smoothstep as smooth } from './prng.js';
 import { dsin, dcos, datan2, dhypot, dwrapPi, PI, TAU, DEG } from './dmath.js';
 import { dirOf, newState, runPrimitive } from './turtle.js';
@@ -59,6 +64,20 @@ export const TL = Object.freeze({
   CROSS_DY: 30, BUMP: 360, HILLS: [7, 11, 15, 18], RAISE_PASSES: 10,
   CP: [11, 20], INT_DS: 2,
 });
+
+/** What version 3 adds or sets anew. */
+export const TL3 = Object.freeze({
+  STREAM_SPREAD: 0x53505233,
+  // what a lap has of the new pieces, by weight: a loop, a spiral, or both. They are placed before anything else, the loop
+  // first, because it needs 450 m of a side
+  WANT: [[['vertical_loop'], 0.42], [['spiral_ramp'], 0.25], [['vertical_loop', 'spiral_ramp'], 0.33]],
+  PIECES: [4, 5, 6, 7], JUMP_W: 2.5,             // set pieces by tier; a jump weighs this much more, or loops would crowd it out
+  HILLS: [13, 18, 22, 26],                       // twice as high as version 2 on the lower tiers
+  LONGER: 900,                                   // metres of road a loop and a spiral together can add to TL.LENGTH
+  HOLD: 90,                                      // metres in which the hills fade out before a loop or a spiral, and in after it
+  LOOP_WIDTH: 1.2, LOOP_GAP: 2, LOOP_SKIP: 120,  // a loop passes beside itself with this many metres free on a road this much wider (roadOptions.js); points nearer than LOOP_SKIP along the road do not count
+});
+const WIDE = new Set(['vertical_loop', 'spiral_ramp']);   // the pieces that leave the line of their side
 
 // ------------------------------------------------------------------ 1. cells
 function growCells(rng, n, span) {
@@ -241,8 +260,8 @@ const TURN_ID = (t) => (t.halfpipe ? 'halfpipe_canyon' : t.kind === 'hairpin' ? 
 const STEEP = [24 * DEG, 30 * DEG, 36 * DEG, 41 * DEG];
 const plain = (prims) => prims.map((p) => (p.turn ? { ...p, turn: 0, bank: 0 } : p));    // a side of the polygon is straight
 /** One variant of every set piece: { id, parts: [[chunkId, prims]…], flat (metres in plan), dy }. */
-function pieceBook(rng, tier) {
-  const c = { dir: 1, tier, tight: 1 }, a = STEEP[tier];
+function pieceBook(rng, tier, v3) {
+  const c = { dir: 1, tier, tight: 1, width: TIER_WIDTH[tier] }, a = STEEP[tier];
   const drop = (s) => [{ len: 110, dPitch: s * a * U(rng, 0.9, 1.1) }, { len: U(rng, 20, 60) }, { len: 140 }];
   const slope = (s) => { const p = drop(s); p[2].dPitch = -p[0].dPitch; return p; };
   const book = [
@@ -259,14 +278,16 @@ function pieceBook(rng, tier) {
     ['narrow_abyss_bridge', [['narrow_abyss_bridge', plain(BUILD.narrow_abyss_bridge(rng, c))]]],
     ['gauntlet_weave', [['gauntlet_weave', BUILD.gauntlet_weave()]]],
   ];
+  if (v3) for (const id of WIDE) book.push([id, [[id, BUILD[id](rng, c)]]]);
   return book.map(([id, parts]) => {
-    const st = newState(); for (const [, prims] of parts) for (const p of prims) runPrimitive(st, p, () => {});
-    return { id, parts, flat: -st.p.z, dy: st.p.y };
+    const st = newState(); for (const [, prims] of parts) for (const p of prims) runPiece(st, p, () => {});
+    return { id, parts, flat: -st.p.z, dy: st.p.y, len: st.s };
   });
 }
+const runPiece = (st, p, emit) => (p.arc ? runTurn(st, p.arc, emit) : runPrimitive(st, p, emit));
 
 function fillPlan(recipe, rng, plan) {
-  const { tier, themeId } = recipe, { sides, turns } = plan, W = TIER_WIDTH[tier];
+  const { tier, themeId } = recipe, { sides, turns } = plan, W = TIER_WIDTH[tier], v3 = layoutVersion(recipe) === 3;
   // the start: a side that crosses nothing, with room for the lead-in and the start straight
   const lead = U(rng, TL.LEAD[0], TL.LEAD[1]), starts = sides.filter((s) => !s.crossings.length && room(s) >= lead + TL.START + TL.SLACK);
   if (!starts.length) return null;
@@ -280,16 +301,17 @@ function fillPlan(recipe, rng, plan) {
     });
     if (best >= 0) { const t = turns[best]; t.R = max(t.R, bestR * U(rng, 0.8, 1)); t.in = t.out = t.unit * t.R; t.sweeper = true; }
   }
-  const book = pieceBook(rng, tier), counts = {}, sig = new Set(), mul = THEME_MUL[themeId] || {};
-  const target = TL.PIECES[tier] + randInt(rng, 2), steepMax = rng() < TL.STEEP_TWICE ? 2 : 1; let placed = 0, steep = 0;
+  const book = pieceBook(rng, tier, v3), counts = {}, sig = new Set(), mul = THEME_MUL[themeId] || {};
+  const target = (v3 ? TL3 : TL).PIECES[tier] + randInt(rng, 2), steepMax = rng() < TL.STEEP_TWICE ? 2 : 1; let placed = 0, steep = 0;
   for (let k = 0; k < target; k++) {
     const list = [], w = [];
     for (const s of sides) {
       if (s.crossings.length || s.pieces.length > 1) continue;
       for (const p of book) {
+        if (k < plan.want.length ? p.id !== plan.want[k] : WIDE.has(p.id)) continue;
         if ((counts[p.id] || 0) >= (p.id === 'mobius_half_flip' ? 1 : CAPS[p.id])) continue;
         if (p.id === 'overdrive_recharge_strip' && s.start) continue;
-        if (p.dy > 20 || p.dy < -20) { if (steep >= steepMax) continue; }
+        if (!WIDE.has(p.id) && (p.dy > 20 || p.dy < -20)) { if (steep >= steepMax) continue; }
         const before = s.pieces.length ? s.pieces[s.pieces.length - 1].p.parts : null, first = p.parts[0][0], last = p.parts[p.parts.length - 1][0];
         const inId = before ? before[before.length - 1][0] : s.start ? 'straight_sprint' : TURN_ID(s.a), outId = TURN_ID(s.b);
         const pre = adjacency(inId, first) ? TL.PIECE_GAP : TL.STRAIGHT_MIN + 10, post = adjacency(last, outId) ? TL.PIECE_GAP : TL.STRAIGHT_MIN + 10;
@@ -297,12 +319,12 @@ function fillPlan(recipe, rng, plan) {
         const need = p.flat + pre + post; if (room(s) - TL.SLACK < need) continue;
         const fresh = SIGNATURE.has(p.id) && !sig.has(sigFamily(p.id));
         list.push([s, p, pre, post, need]);
-        w.push(TIER_W[p.id][tier] * (mul[p.id] || 1) * (TL.PIECE_W[p.id] || 1) * (fresh ? 3 : 1) * (s.pieces.length ? 0.4 : 1));
+        w.push(TIER_W[p.id][tier] * (mul[p.id] || 1) * (TL.PIECE_W[p.id] || 1) * (v3 && p.id === 'zero_g_launch_ramp' ? TL3.JUMP_W : 1) * (fresh ? 3 : 1) * (s.pieces.length ? 0.4 : 1));
       }
     }
-    let tot = 0; for (const x of w) tot += x; if (!(tot > 0)) break;
+    let tot = 0; for (const x of w) tot += x; if (!(tot > 0)) { if (k < plan.want.length) return null; break; }
     const [s, p, pre, post, need] = list[weightedIndex(rng, w)];
-    s.pieces.push({ p, pre, post }); s.used += need; placed++; if (p.dy > 20 || p.dy < -20) steep++;
+    s.pieces.push({ p, pre, post }); s.used += need; placed++; if (!WIDE.has(p.id) && (p.dy > 20 || p.dy < -20)) steep++;
     counts[p.id] = (counts[p.id] || 0) + 1; if (SIGNATURE.has(p.id)) sig.add(sigFamily(p.id));
   }
   // radii: every turn asks for one of three characters and grows into the room its two sides have left
@@ -324,7 +346,11 @@ function fillPlan(recipe, rng, plan) {
   if (sig.size < TL.SIG_MIN[tier]) return null;
   let L = 0; for (const t of turns) L += turnLength(t.theta, t.R); for (const s of sides) L += room(s) + s.used;
   if (L < TL.LENGTH[tier][0] * 0.92 || L > min(TL.LENGTH[tier][1] * 1.06, 7900)) return null;
-  plan.length = L; plan.placed = placed; plan.rare = 0; for (const id in TL.RARE) if (counts[id]) plan.rare += TL.RARE[id]; plan.target = target; plan.width = W;
+  plan.length = L; plan.placed = placed; plan.rare = 0; for (const id in TL.RARE) if (counts[id]) plan.rare += TL.RARE[id]; plan.target = target; plan.width = W; plan.v3 = v3;
+  if (v3) {
+    for (const s of sides) for (const { p } of s.pieces) if (WIDE.has(p.id)) plan.length += p.len - p.flat;
+    if (plan.length > 7900) return null;
+  }
   return plan;
 }
 
@@ -369,18 +395,50 @@ function planClear(plan) {
     if (p && q && hit(p.a.B, p.b.A, q.a.B, q.b.A)) continue;
     return false;
   }
-  return true;
+  return !plan.v3 || wideClear(plan, pts, L, need);
+}
+/**
+ * Version 3: the same for the pieces that leave the line of their side. A spiral goes round to the side that has the room;
+ * its `theta` is set here. `pts` are the points of planClear: [x, y, metres along the lap, side or side + 0.5 for a turn].
+ */
+function wideClear(plan, pts, L, need) {
+  const { sides } = plan, all = pts.slice();
+  for (let k = 0; k < sides.length; k++) {
+    const side = sides[k], dx = (side.b.A.x - side.a.B.x) / side.len, dy = (side.b.A.y - side.a.B.y) / side.len, first = pts.find((q) => q[3] === k);
+    let at = side.spread.lead + side.spread.run;
+    side.pieces.forEach(({ p }, j) => {
+      at += side.spread.gaps[j]; const from = at; at += p.flat;
+      if (!WIDE.has(p.id) || !all.length) return;
+      const arc = p.parts[0][1][0].arc, extra = p.len - p.flat;
+      for (let turned = 0; turned < (arc ? 2 : 1); turned++) {
+        if (turned) arc.theta = -arc.theta;
+        const st = newState(), mine = [];
+        for (const prim of p.parts[0][1]) runPiece(st, prim, (cp) => { const f = side.a.out + from - cp.pos.z, r = cp.pos.x; mine.push([side.a.B.x + dx * f - dy * r, side.a.B.y + dy * f + dx * r, first[2] + from + st.s, k]); });
+        const free = mine.every((a) => all.every((b) => {
+          if (b[3] === k) return true;                                   // its own side: the piece itself keeps clear
+          const sb = b[2] > first[2] + from ? b[2] + extra : b[2], ds = abs(sb - a[2]); if (min(ds, L + extra - ds) < 230) return true;
+          const x = a[0] - b[0], y = a[1] - b[1]; return x * x + y * y >= need * need;
+        }));
+        if (free) { all.push(...mine); return; }
+      }
+      all.length = 0;
+    });
+  }
+  return all.length > 0;
 }
 
 /** The best plan of an attempt, or null. Deterministic in (recipe.seed, tier, themeId, attempt). */
 export function planLayout(recipe, attempt) {
-  const list = [], N = TL.PLANS[recipe.tier], want = weightedIndex(mulberry32(hash32(recipe.seed, attempt, TL.STREAM_PLAN)), TL.TWISTS[recipe.tier]);
+  const list = [], N = TL.PLANS[recipe.tier], v3 = layoutVersion(recipe) === 3, want = weightedIndex(mulberry32(hash32(recipe.seed, attempt, TL.STREAM_PLAN)), TL.TWISTS[recipe.tier]);
+  const wide = v3 ? TL3.WANT[weightedIndex(mulberry32(hash32(recipe.seed, attempt, TL3.STREAM_SPREAD)), TL3.WANT.map((x) => x[1]))][0] : [];
   for (let k = 0; k < N; k++) {
     const rng = mulberry32(hash32(recipe.seed, attempt, k, TL.STREAM_PLAN));
     const poly = skeleton(recipe, rng, k < N - TL.FREE_PLANS ? want : -1); if (!poly) continue;
     const plan = turnsOf(poly); if (!plan) continue;
     const x = crossingsOf(plan); if (!x) continue;
+    plan.want = wide;
     if (!fillPlan(recipe, mulberry32(hash32(recipe.seed, attempt, k, TL.STREAM_FILL)), plan)) continue;
+    if (plan.v3) { const r = mulberry32(hash32(recipe.seed, attempt, k, TL3.STREAM_SPREAD)); for (const s of plan.sides) s.spread = spread(s, r); }
     plan.crossings = x.count; plan.k = k; plan.score = scorePlan(plan, recipe.tier) - 4 * abs(x.count - want); list.push(plan);
   }
   list.sort((a, b) => b.score - a.score || a.k - b.k);
@@ -392,17 +450,33 @@ export function planLayout(recipe, attempt) {
 function runTurn(st, t, emit) {
   const len = turnLength(t.theta, t.R), n = max(4, Math.ceil(len / clamp(0.22 * t.R, TL.CP[0], TL.CP[1]))), psi0 = st.psi, w0 = st.w, d = new V3();
   const lean = (t.theta > 0 ? 1 : -1) * clamp(9 * DEG + 1150 * DEG / t.R, 0, 29 * DEG) * min(1, abs(t.theta) / (40 * DEG));
-  const bulge = t.halfpipe ? 0.25 : t.kind === 'hairpin' ? 0.15 : 0, m = max(1, Math.ceil(len / n / TL.INT_DS));
+  const bulge = t.halfpipe ? 0.25 : t.kind === 'hairpin' ? 0.15 : 0, y0 = st.p.y, m = max(1, Math.ceil(len / n / TL.INT_DS));
   for (let k = 1; k <= n; k++) {
     for (let j = 0; j < m; j++) { dirOf(psi0 + t.theta * turnEase((k - 1 + (j + 0.5) / m) / n), 0, d); st.p.addScaledVector(d, len / n / m); }
     const u = k / n, e = smooth(min(1, min(u, 1 - u) / 0.34));
-    st.psi = psi0 + t.theta * turnEase(u); st.s += len / n;
+    st.psi = psi0 + t.theta * turnEase(u); st.s += len / n; if (t.rise) st.p.y = y0 + t.rise * smooth(u);
     emit({ pos: st.p.clone(), roll: st.roll + (t.halfpipe ? 0 : lean * e), width: w0 + bulge * e, profile: t.halfpipe ? 'halfpipe' : 'open', gap: false, rails: true, split: 0, lift: 0, psi: st.psi, phi: 0 });
   }
 }
 function runStraight(st, len, emit) {
   const n = max(1, Math.round(len / TL.CP[1])), d = dirOf(st.psi, 0);
   for (let k = 1; k <= n; k++) { st.p.addScaledVector(d, len / n); st.s += len / n; emit({ pos: st.p.clone(), roll: st.roll, width: st.w, profile: 'open', gap: false, rails: true, split: 0, lift: 0, psi: st.psi, phi: 0 }); }
+}
+
+/**
+ * How the free metres of a side are shared out: `lead` before the start line and `run` after it (0 but on the start side),
+ * then `gaps[k]` metres of straight before piece k; the last gap is what follows the last piece.
+ */
+function spread(s, rng) {
+  const K = s.pieces.length, gaps = []; let free = room(s), lead = 0, run = 0;
+  if (s.start) {
+    const extra = K ? min(60, 0.25 * free) : min(80, 0.3 * free); lead = s.lead + extra; free -= extra;
+    const more = K ? 0.4 * free : free; run = TL.START + more; free -= more;
+  }
+  if (!K) return { lead, run, gaps: [free] };
+  const w = []; let tot = 0; for (let k = 0; k <= K; k++) { const x = k === 0 && s.start ? 0 : U(rng, 0.4, 1); w.push(x); tot += x; }
+  for (let k = 0; k <= K; k++) gaps.push((k ? s.pieces[k - 1].post : 0) + (k < K ? s.pieces[k].pre : 0) + free * w[k] / tot);
+  return { lead, run, gaps };
 }
 
 /** Walks a plan from the start line. Same result as the grammar's chain: { cps, inst, st, crossings }. */
@@ -415,20 +489,16 @@ export function runPlan(recipe, attempt, plan) {
   const straight = (len, glue) => { if (len < 0.5) return; if (len >= TL.STRAIGHT_MIN && !glue) push('straight_sprint', [['s', len]]); else if (list.length && !list[list.length - 1].start) list[list.length - 1].ops.push(['s', len]); else carry += len; };
   let leadIn = 0;
   for (let q = 0; q < n; q++) {
-    const s = sides[(i0 + q) % n], K = s.pieces.length; let free = room(s);
-    if (s.start) {
-      const extra = K ? min(60, 0.25 * free) : min(80, 0.3 * free); leadIn = s.lead + extra; free -= extra;
-      const more = K ? 0.4 * free : free; push('straight_sprint', [['s', TL.START + more]], true); free -= more;
-    }
+    const s = sides[(i0 + q) % n], K = s.pieces.length, { lead, run, gaps } = s.spread || spread(s, rng), free = gaps[0];
+    if (s.start) { leadIn = lead; push('straight_sprint', [['s', run]], true); }
     if (!K) { if (!s.start) { if (free >= TL.STRAIGHT_MIN) straight(free); else { list[list.length - 1].ops.push(['s', free / 2]); carry += free / 2; } } }
     else {
-      const w = []; let tot = 0; for (let k = 0; k <= K; k++) { const x = k === 0 && s.start ? 0 : U(rng, 0.4, 1); w.push(x); tot += x; }
       for (let k = 0; k <= K; k++) {
-        const len = (k ? s.pieces[k - 1].post : 0) + (k < K ? s.pieces[k].pre : 0) + free * w[k] / tot;
+        const len = gaps[k];
         // a recharge strip is a straight already: what lies beside it belongs to the turns
         const glue = (k > 0 && s.pieces[k - 1].p.id === 'overdrive_recharge_strip') || (k < K && s.pieces[k].p.id === 'overdrive_recharge_strip');
         if (k === K && (len < TL.STRAIGHT_MIN || glue)) carry += len; else straight(len, glue);
-        if (k < K) for (const [id, prims] of s.pieces[k].p.parts) push(id, prims.map((p) => ['p', p]));
+        if (k < K) for (const [id, prims] of s.pieces[k].p.parts) push(id, prims.map((p) => (p.arc ? ['t', p.arc] : ['p', p])));
       }
     }
     const t = s.b; const ops = carry > 0 ? [['s', carry], ['t', t]] : [['t', t]]; carry = 0;
@@ -446,16 +516,30 @@ export function runPlan(recipe, attempt, plan) {
   cps.pop(); cps[0].chunk = leadIdx;              // the last point is the start line again
   // what the quadrature left open (centimetres), spread over the lap
   for (const c of cps) { c.pos.x -= st.p.x * c.s / st.s; c.pos.z -= st.p.z * c.s / st.s; }
-  const crossings = raise(cps, st, rng, recipe.tier);
+  if (plan.v3) hillClock(cps, inst);
+  const crossings = raise(cps, st, rng, recipe.tier, plan.v3);
   return { cps, inst, st, crossings, leadIn, plan };
 }
 
 // ------------------------------------------------------------------ 7. heights
-function raise(cps, st, rng, tier) {
-  const S = st.s, dy = st.p.y, n = cps.length, y = new Float64Array(n), amp = TL.HILLS[tier], wave = [];
+/**
+ * Version 3: `h` of a control point is its place on the hill profile. It runs like `s` but stands still inside a loop and a
+ * spiral, so the hills neither bend a loop nor take from the room between the two decks of a spiral.
+ */
+function hillClock(cps, inst) {
+  const hold = inst.filter((it) => WIDE.has(it.id)); let h = 0;
+  for (let i = 0; i < cps.length; i++) {
+    const s = cps[i].s, ds = i ? s - cps[i - 1].s : 0; let k = 1;
+    for (const it of hold) if (s > it.s0 && s <= it.s1) k = 1 - smooth(min(1, min(s - it.s0, it.s1 - s) / TL3.HOLD));
+    h += ds * k; cps[i].h = h;
+  }
+}
+function raise(cps, st, rng, tier, v3) {
+  const hOf = (c) => (v3 ? c.h : c.s), last = cps[cps.length - 1];
+  const S = v3 ? last.h + st.s - last.s : st.s, dy = st.p.y, n = cps.length, y = new Float64Array(n), amp = (v3 ? TL3 : TL).HILLS[tier], wave = [];
   for (let k = 2; k <= 6; k++) wave.push([k, amp * U(rng, 0.35, 1) * 2.6 / (k + 0.6), U(rng, 0, TAU)]);
   for (let i = 0; i < n; i++) {
-    const s = cps[i].s, near = min(s, S - s), w = smooth(clamp((near - 120) / 500, 0, 1)); let h = 0;
+    const s = hOf(cps[i]), near = min(s, S - s), w = smooth(clamp((near - 120) / 500, 0, 1)); let h = 0;
     for (const [k, a, p] of wave) h += a * dsin(TAU * k * s / S + p);
     y[i] = cps[i].pos.y - dy * smooth(s / S) + h * w;
   }
@@ -464,14 +548,14 @@ function raise(cps, st, rng, tier) {
   for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
     if (i === 0 && j === n - 1) continue;
     const a = cps[i], b = cps[i + 1], c = cps[j], d = cps[(j + 1) % n], h = hit({ x: a.pos.x, y: a.pos.z }, { x: b.pos.x, y: b.pos.z }, { x: c.pos.x, y: c.pos.z }, { x: d.pos.x, y: d.pos.z });
-    if (h) X.push({ i, j, u: h.u, v: h.v, sA: a.s + (b.s - a.s) * h.u, sB: c.s + ((j + 1 === n ? S : d.s) - c.s) * h.v, over: 0 });
+    if (h) X.push({ i, j, u: h.u, v: h.v, sA: a.s + (b.s - a.s) * h.u, sB: c.s + ((j + 1 === n ? st.s : d.s) - c.s) * h.v, hA: hOf(a) + (hOf(b) - hOf(a)) * h.u, hB: hOf(c) + ((j + 1 === n ? S : hOf(d)) - hOf(c)) * h.v, over: 0 });
   }
   const at = (i, u) => y[i] + (y[(i + 1) % n] - y[i]) * u;
-  const bump = (s0, h) => { for (let i = 0; i < n; i++) { let d = abs(cps[i].s - s0); d = min(d, S - d); if (d < TL.BUMP) y[i] += h * 0.5 * (1 + dcos(PI * d / TL.BUMP)); } };
+  const bump = (s0, h) => { for (let i = 0; i < n; i++) { let d = abs(hOf(cps[i]) - s0); d = min(d, S - d); if (d < TL.BUMP) y[i] += h * 0.5 * (1 + dcos(PI * d / TL.BUMP)); } };
   for (const x of X) x.over = at(x.i, x.u) >= at(x.j, x.v) ? 1 : -1;
   for (let pass = 0; pass < TL.RAISE_PASSES; pass++) for (const x of X) {
     const short = TL.CROSS_DY - x.over * (at(x.i, x.u) - at(x.j, x.v)); if (short <= 0) continue;
-    bump(x.sA, x.over * short * 0.55); bump(x.sB, -x.over * short * 0.55);
+    bump(x.hA, x.over * short * 0.55); bump(x.hB, -x.over * short * 0.55);
   }
   const y0 = y[0]; for (let i = 0; i < n; i++) cps[i].pos.y = y[i] - y0;
   return X.map((x) => ({ sA: x.sA, sB: x.sB, over: x.over }));

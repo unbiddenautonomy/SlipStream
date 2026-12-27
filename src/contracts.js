@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 10;
+export const CONTRACT_VERSION = 11;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -43,10 +43,11 @@ export const CONTRACT_VERSION = 10;
  * Recipes, ghosts and Stage 5 share codes carry it.
  *   1  a walked chain closed by one return arc (trackGrammar.js)
  *   2  folded plans with hairpins, esses and crossings (trackLayout.js)
+ *   3  version 2 with vertical loops, spiral ramps, higher hills and rows spaced by what they ask of a driver
  */
-export const GRAMMAR_VERSION = 2;
-/** The generator a recipe asks for: 1 for recipes of version 1 and for every chunk sequence (a hand-built circuit, a jet course), else 2. */
-export function layoutVersion(recipe) { return recipe.v === 1 || recipe.chunkSequence ? 1 : 2; }
+export const GRAMMAR_VERSION = 3;
+/** The generator a recipe asks for: 1 for recipes of version 1 and for every chunk sequence (a hand-built circuit, a jet course), 2 for recipes of version 2, else 3. */
+export function layoutVersion(recipe) { return recipe.v === 1 || recipe.chunkSequence ? 1 : recipe.v === 2 ? 2 : 3; }
 
 // ---------------------------------------------------------------------------
 // Fixed numeric contracts
@@ -172,6 +173,14 @@ export const CHUNK_IDS = Object.freeze([
   'narrow_abyss_bridge',
   'gauntlet_weave',
 ]);
+
+/**
+ * Chunk types only the planner of version 3 lays (contract set 12; src/engine/trackLayout.js). No chunk sequence and no
+ * share code names one, so CHUNK_IDS keeps its 20 and its order.
+ *   vertical_loop  the road climbs over its own back and comes down beside itself
+ *   spiral_ramp    a full banked turn that climbs over, or drops under, the road it came from
+ */
+export const LAYOUT_CHUNK_IDS = Object.freeze(['vertical_loop', 'spiral_ramp']);
 
 /**
  * The six jet-only chunk types (contract set 5). They exist only in the sequences of jet courses (recipes with
@@ -946,7 +955,7 @@ export function validateTrackRecipe(recipe) {
  *
  * @typedef {Object} TrackDef
  * @property {TrackRecipe} recipe
- * @property {number} grammarVersion         The generator that built it (layoutVersion of the recipe): 1 or 2.
+ * @property {number} grammarVersion         The generator that built it (layoutVersion of the recipe): 1, 2 or 3.
  * @property {{tA: number, tB: number, over: 1|-1}[]} crossings  Contract set 9. Where the lap crosses itself in plan: the two
  *                                           arc positions, and which branch is on top (1: the one at tA). Empty for version 1.
  * @property {number} attempt                Generator attempt index that produced this track.
@@ -968,6 +977,9 @@ export function validateTrackRecipe(recipe) {
  * @property {(t: number, out?: TrackFrame) => TrackFrame} getFrameAt   Interpolated frame at any t (wraps).
  * @property {(worldPos: Vector3, hintT?: number, out?: {t: number, x: number, y: number}) => {t: number, x: number, y: number}} worldToTrack
  * @property {(t: number, x: number, y: number, out?: Vector3) => Vector3} trackToWorld
+ * @property {{roadWidth: number, obstacles: number}} [options]   Contract set 12. Only on a copy made by
+ *                                           engine/roadOptions.js for a race with other rules: the factors it was made with.
+ * @property {TrackDef} [standardTrack]      ... and the track it was made from. Both are absent on a track of the generator.
  */
 
 // ---------------------------------------------------------------------------
@@ -981,8 +993,9 @@ export function validateTrackRecipe(recipe) {
  * @property {number} aiCount        0..7.
  * @property {number} aiSkill        0..1. Scales rival pace and decision quality.
  * @property {number} speedScale     Multiplier on every racer's topSpeed and accel. 1 in the baseline, validated
- *                                   from 0.8 to 1.5. Above 1 the race activates fewer obstacle rows, so the
- *                                   time between rows at design speed never drops below 1.35 s.
+ *                                   from 0.7 to 1.5. Above 1 the race activates fewer obstacle rows, so the
+ *                                   time between rows at design speed never drops below 1.35 s
+ *                                   (2 s before a hard row of a track of version 3: obstacles.js, O3).
  * @property {boolean} ghostEnabled
  * @property {VehicleSpec} playerSpec
  * @property {number} raceSeed       Unsigned 32-bit integer. Varies rival order, AI decisions and weapon grants.
@@ -1077,7 +1090,8 @@ export function createRaceEvent(type, racerId, time, value = 0, detail = '', oth
  * @property {'single'|'cup'|'daily'|'challenge'|'testDrive'} kind
  * @property {TrackRecipe|null} recipe
  * @property {VehicleType} vehicle
- * @property {boolean} standard    speedScale 1 and crest hops on: the only races that count for medals
+ * @property {boolean} standard    speedScale 1, crest hops on and the road as the generator made it (no TrackDef.options):
+ *                                 the only races that count for medals
  * @property {boolean} autopilot   the developer autopilot drove: nothing is paid or recorded
  * @property {number} multiplier   3 for the day's first Daily Challenge run, else 1
  * @property {string} dayKey       'YYYY-MM-DD', the UTC date of the day a daily run started on, else ''

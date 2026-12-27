@@ -22,7 +22,7 @@ const of = (r, type) => r.events.filter((e) => e.type === type);
 const run = (race, secs, input = null, onStep = null) => { const ev = []; for (let k = 0; k < Math.round(secs / DT); k++) { race.step(input); race.drainEvents((e) => ev.push(e)); if (onStep) onStep(k); } return ev; };
 
 test('contract sets 7 and 10: version 9, three appended events, the damage field, barricades break by default', () => {
-  assert.equal(CONTRACT_VERSION, 10);
+  assert.equal(CONTRACT_VERSION, 11);
   assert.deepEqual(Object.values(RACE_EVENTS).slice(35), ['impact', 'obstacle_break', 'spin']);
   assert.ok(createRacerState(0).damage === 0 && createRacerState(0).spinTimer === 0);
   assert.equal(createRaceConfig().breakables, true);
@@ -142,13 +142,14 @@ test('applyHeavyHit says what it did, and a hit without an impact keeps the kind
   assert.equal(applyHeavyHit(race, car, 'pylon', -1), HEAVY.OUT);
 });
 
-test('durability: a car takes a quarter more than the numbers of the hits say, before it goes limp and before it is a crash', () => {
+test('durability: a car takes a quarter more hits than their numbers say before it goes limp, and a solid wrecks it from 260 km/h', () => {
   assert.equal(H.DURABILITY, 1.25);
   const { race, car } = rigRace({ x: 12 });
   let hits = 0;
   while (!car.isLimpMode) { car.invulnTimer = 0; applyHeavyHit(race, car, 'pylon', -1); hits++; }
   assert.equal(hits, 5);                                               // 25 each of 100: 4 without it
-  for (const [speed, resets] of [[52, 0], [60, 1]]) assert.equal(of(crash({ square: 1, speed, secs: 2 }), 'wreck').length, resets, `${speed} m/s head on`);      // 45 m/s without it
+  // the start speeds; the car picks up about 1.5 m/s on the way to the turret, and 260 km/h is 72.2 m/s
+  for (const [speed, resets] of [[60, 0], [70, 0], [72, 1]]) assert.equal(of(crash({ square: 1, speed, secs: 2 }), 'wreck').length, resets, `${speed} m/s head on`);
 });
 
 // ------------------------------------------------------------------------------------------------ barricades that go down
