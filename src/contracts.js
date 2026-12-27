@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 9;
+export const CONTRACT_VERSION = 10;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -318,6 +318,7 @@ export const STORAGE_KEYS = Object.freeze({
   progression: 'slipstream.v1.progression', // Stage 5
   curation: 'slipstream.v1.curation', // the owner's catalog curation picks (Studio ?curate=1)
   garage: 'slipstream.v1.garage', // Stage 3: the fitted build, { v: 1, loadout: PartLoadout }
+  jetGarage: 'slipstream.v1.jetGarage', // contract set 11: the fitted jet build, { v: 1, loadout: JetLoadout }
 });
 
 // ---------------------------------------------------------------------------
@@ -995,6 +996,7 @@ export function validateTrackRecipe(recipe) {
  *                                   list or entry means the default car. Each given spec must be valid.
  * @property {PartLoadout[]} [loadouts]    Contract set 4, optional. loadouts[id] is the build racer `id` shows (0 = the
  *                                   player). The engine only carries it: the car rig, the results and the ghost read it.
+ *                                   In a jet race (contract set 11) the entries are JetLoadouts.
  * @property {number} [designTopSpeed]     Contract set 4, optional, m/s. The race's design speed is speedScale times the
  *                                   larger of this and the fastest topSpeed on the grid. main.js passes the fastest top
  *                                   speed any build can reach, so a track has the same active obstacle rows in every
@@ -1328,6 +1330,118 @@ export function carMaterialRole(name) {
   return best;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Contract set 11: the jet part standard, beside set 8. One saved model file per PART, never one per build: an
+// airframe (the body), a wing, an engine nozzle, a tail fin. An airframe carries named mounts with their sizes, and a
+// part is scaled to the mount it goes on, so a wing, a nozzle or a fin of one jet can be fitted to another. Jet parts
+// change what a jet looks like and nothing else: every jet flies on the one jet spec and is hit as JET_DIMENSIONS.
+//
+// A part file is in jet space as glTF writes it: metres, +Y up, +X right, the nose toward -Z. The origin of an
+// airframe is the middle of its body (the point the engine calls (x, y)), NOT a height above a road: a jet never
+// lands, so it has no wheels, no landing gear and no stand. A wing, nozzle or fin file has its origin at its mount.
+
+/** The slots of a jet build (garage/jetParts.js JET_SLOTS). The airframe has the mounts the other three plug into. */
+export const JET_PART_SLOTS = Object.freeze(['airframe', 'wings', 'nozzle', 'fins']);
+/** In a jet build: the id of a slot the airframe has no mount for (an airframe without bolt-on wings or fins). */
+export const JET_PART_NONE = 'none';
+/**
+ * Body pieces: nose, foreplanes, air intakes, air brake, engine cover, belly pieces. They follow one airframe's skin,
+ * so each airframe brings its own (`kit_<slot>` nodes, as on a car) and has only the slots its file has nodes for.
+ * `airbrake` is the one that moves: it opens about X through its own origin, which is its hinge at its front edge.
+ */
+export const JET_KIT_SLOTS = Object.freeze(['nose', 'foreplanes', 'intakes', 'airbrake', 'cover', 'belly']);
+/** The body pieces a jet can go without. The others close a hole in the body, so they are always fitted. */
+export const JET_KIT_REMOVABLE = Object.freeze(['foreplanes', 'belly']);
+/** Look slots of a jet: the car's, less the rims. */
+export const JET_LOOK_SLOTS = Object.freeze(['finish', 'accent', 'tint', 'decal', 'trail']);
+
+/**
+ * The nominal envelope of a jet (jet space, metres): the built-in jet's, and the box JET_DIMENSIONS stands for. A saved
+ * airframe is modelled to this length. A wing is never drawn past `halfSpan`, a fin never above `top`, each plus
+ * JET_FIT_SLACK: a part of another jet that would reach further is shrunk.
+ */
+export const JET_FOOTPRINT = Object.freeze({ halfSpan: 2.4, nose: -2.9, tail: 2.5, top: 0.96, belly: -0.34 });
+export const JET_FIT_SLACK = 0.05;
+
+/** The outline of an engine's mounting face and of the nozzle that goes on it. A nozzle fits a face of its own shape only. */
+export const JET_ENGINE_SHAPES = Object.freeze(['round', 'rect', 'tri']);
+export const JET_ENGINE_MAX = 4;
+/** The most a nozzle tilts with the stick (radians): `gimbal` of a nozzle file is clamped to it. */
+export const JET_GIMBAL_MAX = 16 * Math.PI / 180;
+/** The most an air brake opens and a wing sweeps back (radians). */
+export const JET_BRAKE_MAX = 60 * Math.PI / 180, JET_SWEEP_MAX = 30 * Math.PI / 180;
+
+/**
+ * The mounts of an airframe: markers (empty nodes) in its model file. A marker's position is the mount, its rotation
+ * turns the part (a tail fin leans as its marker leans), its custom properties (glTF extras) give the seat: the size
+ * of the mounting face, in metres. A marker without its size gets the seat below, which is the built-in jet's.
+ *   wing     `mount_wing_l`: the middle of the flat face the LEFT wing ends on, a face in the direction of flight
+ *            (its normal is -X). Seat `chord`: the length of that face. The right wing is the mirror image; a
+ *            `mount_wing_r` is not needed and, if present, must be that mirror image.
+ *   fin      `mount_fin_l`: the middle of the base of the LEFT fin of a pair, mirrored for the right. `mount_fin`: a
+ *            single fin on the centre line. Seat `chord`: the length of the base. An airframe may have both.
+ *   engine   `mount_engine_1` to `mount_engine_4`: the centre of each engine's rear face, +Z rearward. Seat `radius`:
+ *            half the height of the face. Custom property `shape` on the first: 'round' (default), 'rect' or 'tri'.
+ * An airframe without `mount_wing_l` has no wing slot, one without a fin marker no fin slot; at least one engine is
+ * required. `own_only` (CAR_OWN_ONLY) on a marker: this airframe takes only the part that was made for it there.
+ */
+export const JET_MOUNTS = Object.freeze({
+  wing: Object.freeze({ node: 'mount_wing_l', mirror: 'mount_wing_r', slot: 'wings', seat: Object.freeze({ chord: 2.54 }) }),
+  fin: Object.freeze({ node: 'mount_fin_l', mirror: 'mount_fin_r', centre: 'mount_fin', slot: 'fins', seat: Object.freeze({ chord: 1.0 }) }),
+  engine: Object.freeze({ prefix: 'mount_engine_', slot: 'nozzle', seat: Object.freeze({ radius: 0.24 }) }),
+});
+
+/** Mesh nodes of an airframe file: `airframe` is everything fixed to it, `kit_<slot>` (kitNodeName) a body piece. */
+export const JET_BODY_NODE = 'airframe';
+/**
+ * A wing, a nozzle or a fin saved as a model file. `JET_PART_NODES[slot]` is the node that holds its meshes; the
+ * node's origin goes on the mount. Sizes are metres and custom properties of the node, measured from the mesh when
+ * missing. The materials are JET_MATERIALS.
+ *   jet_wing    the LEFT wing: its root face lies in the plane x = 0 around the origin, the wing reaches toward -X,
+ *               the leading edge toward -Z. `chord`: the length of the root face. Scaled uniformly to the seat's
+ *               chord. `sweep` (degrees, optional) with a child empty `pivot`: the wing swings back about the vertical
+ *               axis through the pivot in Overdrive. A child empty `tip` (optional): where the wingtip vapour leaves.
+ *   jet_nozzle  ONE nozzle, drawn once per engine: its front face in the plane z = 0 around the origin, the exit
+ *               toward +Z, dark inside (the game draws the flame). `radius`: half the height of the front face.
+ *               `shape` as on the engine. Scaled uniformly to the seat's radius. A child empty `flame` (optional):
+ *               the centre of the exit, with `radius`, or `width` and `height` for a flame that is not round.
+ *               `gimbal` (degrees, optional; default 16 for a round nozzle, 0 for any other): how far it tilts.
+ *   jet_fin     the LEFT fin of a pair, or a single one: its base in the plane y = 0 around the origin, the fin
+ *               reaches toward +Y, the leading edge toward -Z. `chord`: the length of the base. Scaled uniformly
+ *               to the seat's chord. It stands as its mount stands: the lean is the marker's.
+ */
+export const JET_PART_NODES = Object.freeze({ wings: 'jet_wing', nozzle: 'jet_nozzle', fins: 'jet_fin' });
+export const JET_WING_PIVOT_NODE = 'pivot', JET_WING_TIP_NODE = 'tip', JET_FLAME_NODE = 'flame';
+
+/**
+ * The material names of a jet's part files: CAR_MATERIALS without the wheels', and one more.
+ *   lamp_nav   a navigation light: red on the left of the jet, green on the right. The game picks the side: by where
+ *              the light is on an airframe, and by the side a wing or a fin is fitted on.
+ * `lamp_tail` is a red light on either side. A jet has no head lamps: `ss_lamp_head` is drawn as a dark lens.
+ */
+export const JET_MATERIALS = Object.freeze({
+  paint: 'ss_paint', trim: 'ss_trim', accent: 'ss_accent', glass: 'ss_glass', glow: 'ss_glow', lamp_nav: 'ss_lamp_nav', lamp_tail: 'ss_lamp_tail', lamp_head: 'ss_lamp_head',
+});
+/** The JET_MATERIALS key a material name stands for, or null for a material that keeps its saved look. Longest prefix wins. */
+export function jetMaterialRole(name) {
+  let best = null;
+  if (typeof name === 'string') for (const k of Object.keys(JET_MATERIALS)) if (name.startsWith(JET_MATERIALS[k]) && (best === null || JET_MATERIALS[k].length > JET_MATERIALS[best].length)) best = k;
+  return best;
+}
+
+/**
+ * A jet build. `parts` maps each JET_PART_SLOTS entry to a part id of garage/jetParts.js JET_PARTS, or JET_PART_NONE
+ * where the airframe has no mount for the slot. Paints and glow palettes are the cars' (garage/loadouts.js).
+ * Treat it as immutable; one from storage or a ghost record goes through sanitizeJetLoadout first.
+ * @typedef {Object} JetLoadout
+ * @property {'jet'} vehicle             Tells a jet build from a car's PartLoadout.
+ * @property {Object<string, string>} parts
+ * @property {string} liveryId
+ * @property {string} glowId
+ * @property {Object<string, string>} [look]  One id per JET_LOOK_SLOTS entry. Missing: the default look.
+ * @property {Object<string, string>} [kit]   One id per JET_KIT_SLOTS entry the airframe has. Missing: its own piece.
+ */
+
 /**
  * @typedef {Object} PartLoadoutHooks
  * @property {() => PartLoadout} getDefaultLoadout
@@ -1343,6 +1457,11 @@ export function carMaterialRole(name) {
  * @property {(base: VehicleSpec) => number} [fastestTopSpeed]
  *   Contract set 4. The highest topSpeed any build reaches from `base`, in m/s. main.js passes it as
  *   RaceConfig.designTopSpeed.
+ * @property {() => JetLoadout|null} [getJetLoadout]
+ *   Contract set 11. The fitted jet build, or null (the default): the built-in jet in the colours of the request.
+ * @property {(request: {seed: number, raceSeed: number, count: number, player: JetLoadout|null}) => JetLoadout[]} [rivalJetLoadouts]
+ *   Contract set 11. One jet build per rival of a jet race, index k for racer k + 1. Deterministic in (seed, raceSeed).
+ *   The default returns [], which means the built-in jet for every rival.
  */
 
 /**
@@ -1389,7 +1508,8 @@ export function carMaterialRole(name) {
  * @property {number} [trail]          Contract set 8, optional. 0xRRGGBB of the exhaust flame and the trails. Default: `glow`.
  * @property {PartLoadout|null} loadout  The racer's build. Since contract set 4 also set for a rival and for the ghost
  *                                     when the race carries one (RaceConfig.loadouts, race.ghost.loadout); null still
- *                                     means "no build": the stock look.
+ *                                     means "no build": the stock look. For a jet (contract set 11) a JetLoadout;
+ *                                     anything else means the built-in jet in the colours `body` and `glow`.
  * @property {string} quality          A QualityLevel.
  * @property {number} [racerId]        Contract set 4, optional. 0 the player, 1 to 7 rivals, 8 the ghost.
  * @property {Object|null} [envMap]    Contract set 4, optional. A PMREM texture for the model's own materials, or null
@@ -1412,6 +1532,8 @@ export function createPartLoadoutHooks(overrides = {}) {
     onLoadoutChanged: noop,
     rivalLoadouts: () => [],
     fastestTopSpeed: (base) => base.topSpeed,
+    getJetLoadout: () => null,
+    rivalJetLoadouts: () => [],
     ...overrides,
   };
 }

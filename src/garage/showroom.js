@@ -85,7 +85,8 @@ export function createStudio({ pipeline, scene, reflect = true }) {
     env, stage, key, fill, floor, dome,
     /** Turn the turntable (radians); the shadow under the car turns with it. */
     setTurn(a) { stage.rotation.y = a; u.uTurn.value = a; },
-    setShadow(k) { u.uShadow.value = k; },
+    /** The strength of the soft shadow under the model and, with `size`, its half width and half length on the floor (metres). */
+    setShadow(k, size = null) { u.uShadow.value = k; if (size) u.uShadowSize.value.set(size[0], size[1]); },
     dispose() { env.dispose(); domeGeo.dispose(); dome.material.dispose(); floorGeo.dispose(); if (floor.isReflector) floor.dispose(); else floor.material.dispose(); scene.remove(dome, key, fill, stage, floor); },
   };
 }

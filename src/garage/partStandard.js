@@ -49,23 +49,25 @@ function toCarSpace(mesh, surf, origin = null) {
   if (a.color) { const t = g.attributes.aTint; for (let i = 0; i < n; i++) t.setXYZ(i, t.getX(i) * a.color.getX(i), t.getY(i) * a.color.getY(i), t.getZ(i) * a.color.getZ(i)); }
   return g;
 }
-const join = (list) => { if (list.length === 1) return list[0]; const g = mergeGeometries(list, false); for (const x of list) x.dispose(); return g; };
+export const join = (list) => { if (list.length === 1) return list[0]; const g = mergeGeometries(list, false); for (const x of list) x.dispose(); return g; };
 
 /**
  * Every mesh of a file, sorted by the piece it belongs to. `names`: { <node name>: <piece> }; `origins` (optional):
  * { <piece>: Vector3 } the point a piece's coordinates are counted from. With `panes`, see-through glass is kept apart.
+ * `roleOf` and `surfaceOf` are the material names of the standard a file is read by and the surface each stands for:
+ * the car's by default, a jet's from jetStandard.js.
  */
-function gather(object, names, where, errors, warnings, { panes = false, origins = null } = {}) {
+export function gather(object, names, where, errors, warnings, { panes = false, origins = null, roleOf = carMaterialRole, surfaceOf = (role) => SURF[MATERIAL_SURFACE[role]] } = {}) {
   const solid = {}, glass = new Map(), saved = new Set(), roles = new Set();
   object.traverse((o) => {
     if (!o.isMesh) return;
     const piece = pieceOf(o, object, names);
     if (!piece) { errors.push(`mesh ${o.name || '(no name)'} is in no piece: put it under ${where}`); return; }
     if (Array.isArray(o.material)) { errors.push(`mesh ${o.name} has several materials: split it by material`); return; }
-    const mat = o.material, role = carMaterialRole(mat.name);
+    const mat = o.material, role = roleOf(mat.name);
     if (role) roles.add(role); else saved.add(mat.name || '(no name)');
     if (mat.map || mat.normalMap || mat.roughnessMap) warnings.push(`material ${mat.name} carries textures, which the car material does not draw`);
-    const surf = role ? SURF[MATERIAL_SURFACE[role]] : { color: mat.color.getHex(), metal: mat.metalness ?? 0, rough: mat.roughness ?? 0.5 };
+    const surf = role ? surfaceOf(role) : { color: mat.color.getHex(), metal: mat.metalness ?? 0, rough: mat.roughness ?? 0.5 };
     const g = toCarSpace(o, surf, origins ? origins[piece] : null);
     if (panes && role === 'glass' && mat.transparent && mat.opacity < 1) { const k = piece + '|' + mat.opacity; if (!glass.has(k)) glass.set(k, { piece, opacity: mat.opacity, list: [] }); glass.get(k).list.push(g); }
     else (solid[piece] ??= []).push(g);
@@ -75,7 +77,7 @@ function gather(object, names, where, errors, warnings, { panes = false, origins
 }
 
 /** The value of an `own_only` property: true, false, or null for a value that is neither. */
-const ownFlag = (x) => (x === undefined || x === false || x === 0 ? false : x === true || x === 1 ? true : null);
+export const ownFlag = (x) => (x === undefined || x === false || x === 0 ? false : x === true || x === 1 ? true : null);
 
 export function readChassis(object) {
   const errors = [], warnings = [], mounts = {}, seats = {}, own = {};
@@ -138,10 +140,10 @@ export function adoptChassisFar(id, object) {
 }
 
 // ---------------------------------------------------------------------------------------------- wheels, reactors, wings
-const worldPos = (node) => new Vector3().setFromMatrixPosition(node.matrixWorld);
-const boxOf = (...geos) => { const b = new Box3(); for (const g of geos) if (g) { g.computeBoundingBox(); b.union(g.boundingBox); } return b; };
+export const worldPos = (node) => new Vector3().setFromMatrixPosition(node.matrixWorld);
+export const boxOf = (...geos) => { const b = new Box3(); for (const g of geos) if (g) { g.computeBoundingBox(); b.union(g.boundingBox); } return b; };
 /** The sizes a part saves as custom properties of its node; a missing one is measured from the mesh. */
-function sizes(node, measured, errors, warnings, slack = 0.01) {
+export function sizes(node, measured, errors, warnings, slack = 0.01) {
   const out = {};
   for (const k of Object.keys(measured)) {
     const x = node.userData[k];

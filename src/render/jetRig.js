@@ -5,6 +5,8 @@
 // JET                                   every number of the model
 // createJetKit({ quality })             geometries and recycled materials, built once per detail level and session
 // buildJetModel(kit, request)           -> ShipModel { root, update(cue, dt), tips, eye, flames, info, dispose(), … }
+// jetStandIns(quality)                  the same jet as the four parts of the jet part standard (contract set 11):
+//                                       what garage/jetAssembler.js draws; buildJetModel stays the rig's own fallback
 //
 // Local axes are the car's: +X right, +Y up, -Z forward; the origin is the centre of the jet's body box, the point the
 // engine calls (x, y). Nothing in update allocates.
@@ -12,6 +14,7 @@ import { Group, Mesh, ShaderMaterial, AdditiveBlending, Color, Vector3, BufferAt
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createCarMaterial, createGhostMaterial, setLivery, tag, CAR_GLOW } from '../garage/carMaterial.js';
 import { FLAME_VERT, FLAME_FRAG } from '../garage/carAssembler.js';
+import { NAV_LAMP } from '../garage/jetStandard.js';
 import { plain, merge, mirrorX, pchip, loft, rbox, plateXZ, plateYZ, lathe, fixWinding } from '../garage/carGeo.js';
 import { makeLayers, paint, normalFromHeight } from './proceduralTextures.js';
 import { GLOW, RENDER_ORDER, glowColor } from './glow.js';
@@ -168,13 +171,13 @@ function fixOutward(g) {
 
 // --------------------------------------------------------------------------------------------------------- the rest of the airframe
 const CA = JET.CANOPY;
-function canopy(q) {
+function canopy(q, glassSurf = S.glass) {
   // a glass bubble standing on the spine; its floor is buried in the body
   const top = pchip([CA.z0, -1.40, CA.zTop, -0.60, CA.z1], [0.31, 0.53, CA.top, 0.56, 0.42]);
   const half = pchip([CA.z0, -1.40, CA.zTop, -0.60, CA.z1], [0.06, 0.30, CA.half, 0.30, 0.08]);
   const zs = [CA.z0, -1.55, -1.40, -1.20, CA.zTop, -0.75, -0.60, -0.45, CA.z1];
   const st = zs.map((z) => ({ z, w: half(z), y0: 0.14, y1: top(z), f: 0.15, pt: 2.2, pb: 2.0 }));   // the lower part is buried in the spine
-  const glass = part(loft(st, { ds: q.ds, sides: Math.max(12, q.sides - 8) }), S.glass);
+  const glass = part(loft(st, { ds: q.ds, sides: Math.max(12, q.sides - 8) }), glassSurf);
   // the frame bow: a thin band of the canopy's section, 3 % larger
   const bow = [-0.03, 0.03].map((d) => ({ z: CA.bow + d, w: half(CA.bow) * 1.04 + 0.012, y0: 0.12, y1: top(CA.bow) + 0.015, f: 0.15, pt: 2.2, pb: 2.0 }));
   return [glass, part(loft(bow, { ds: 0.06, sides: Math.max(12, q.sides - 8) }), S.steel)];
@@ -254,7 +257,7 @@ export function panelHeights(size) {
   });
   return L;
 }
-function panelMap() {
+export function createPanelMap() {
   const size = JET.MAP, data = normalFromHeight(panelHeights(size), 1.6, false);
   const tex = new DataTexture(new Uint8Array(data.buffer), size, size, RGBAFormat);
   tex.colorSpace = NoColorSpace; tex.wrapS = ClampToEdgeWrapping; tex.wrapT = RepeatWrapping;
@@ -281,7 +284,7 @@ export function createJetKit({ quality = 'high' } = {}) {
   };
   const cone = (r0, r1, len) => new CylinderGeometry(r1, r0, len, q.nozzle, 4, true).rotateX(Math.PI / 2).translate(0, 0, len / 2);
   const plume = [cone(1, 0.22, 1), cone(0.56, 0.08, 0.5)], flameGeo = mergeGeometries(plume); for (const g of plume) g.dispose();
-  const normalMap = q.map && typeof document !== 'undefined' ? panelMap() : null;      // the map needs a GPU; Node builds without it
+  const normalMap = q.map && typeof document !== 'undefined' ? createPanelMap() : null;      // the map needs a GPU; Node builds without it
   const pool = { lit: [], ghost: [], flame: [] }; let gone = false;
   return {
     quality: level, geo, flameGeo, normalMap,
@@ -300,7 +303,7 @@ export function createJetKit({ quality = 'high' } = {}) {
 const damp = (cur, target, lambda, dt) => cur + (target - cur) * (1 - Math.exp(-lambda * dt));
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 /** The racer's colour mixed toward a hot white (sRGB hex in, hex out). */
-function hotWhite(hex, k = JET.FLAME_WHITE) {
+export function hotWhite(hex, k = JET.FLAME_WHITE) {
   const w = [0xff, 0xf2, 0xe4], ch = (sh, i) => Math.round(((hex >> sh) & 255) * (1 - k) + w[i] * k);
   return (ch(16, 0) << 16) | (ch(8, 1) << 8) | ch(0, 2);
 }
@@ -390,5 +393,51 @@ export function buildJetModel(kit, request) {
     setGlow(hex) { st.glow = hex; st.flameHex = hotWhite(hex); if (ghost) glowColor(hex, CAR_GLOW.ghost, material.color); else lamps(); },
     /** Hands the materials back to the kit, once. The geometries belong to the kit. */
     dispose() { if (freed) return; freed = true; kit.give(ghost ? 'ghost' : 'lit', material); for (const f of flames) kit.give('flame', f.material); },
+  };
+}
+
+// --------------------------------------------------------------------------------------------------------- the standard's parts
+/**
+ * The built-in jet taken apart into the parts of the jet part standard (contract set 11), each a record of the shape
+ * garage/jetStandard.js reads from a model file. garage/jetAssembler.js draws the built-in jet from them, and draws
+ * one of them in place of any part whose model file has not loaded. Put together on their own mounts they are the jet
+ * of buildJetModel, with three differences that a build needs: the canopy takes the window tint, the body paint takes
+ * the decal, and a nozzle tilts about its collar, not its middle.
+ *   airframe  { pieces: { body }, panes, brake: { geo, pos, rest, open }, mounts: { wing, fins, engines }, shape, ownOnly, far, panelMap }
+ *   wings     the LEFT wing about the middle of its root face: { geo, chord, reach, sweep, pivot, tip, far }
+ *   nozzle    one nozzle about the middle of its front face: { geo, radius, length, shape, flame, gimbal, far }
+ *   fins      the LEFT fin about the middle of its base, upright (its mount leans it): { geo, chord, height, far }
+ * The caller owns the geometries.
+ */
+export function jetStandIns(quality = 'high') {
+  const q = JET.QUALITY[quality === 'low' ? 'low' : 'high'], N = JET.NOZZLE, A = JET.AIRBRAKE, pv = JET.PIVOT;
+  // the body: everything fixed to it but the fins. Its paint takes the decal (it is in jet space), its canopy the tint.
+  const body = fuse([...fuselage(q), ...canopy(q, { paint: 4 }), ...intakes(), ...gloves()]), su = body.attributes.aSurf.array;
+  for (let i = 0; i < su.length; i += 4) if (su[i] === 1) su[i + 1] = 1;
+  const yFront = fuselagePoint(A.z0, Math.PI / 2)[1], yRear = Math.max(fuselagePoint(A.z1, Math.PI / 2)[1], fuselagePoint(A.z1, Math.atan2(0.3, A.w / 2))[1]);
+  // the wing: the outer panel, cut where it goes under the glove; its root face runs from the leading edge to the glove's end
+  const le = leAt(PN.x0), mid = (le + G.te) / 2, panel = panelRight(), left = uvBy(mirrorX(panel), (x, y, z) => wingUV(x, z)); panel.dispose();
+  // its navigation light carries the standard's tag: red here, green on the mirrored right wing (jetStandard.mirrorJet)
+  const wing = fuse([tag(left, S.paint), navLight(q, -NAV_X, { ...S.navL, lamp: NAV_LAMP })]).translate(PN.x0, -PN.y, -mid);
+  // the fin: upright, as buildJetModel's before it is leaned
+  const h = F.height / Math.cos(F.cant), tipZ0 = F.z1 - F.tipChord, bury = 0.16, base0 = F.z0 - 0.10, finMid = (base0 + F.z1) / 2;
+  const leZ = (y) => F.z0 + (tipZ0 - F.z0) * (y / h), yb = F.bandAt * h;
+  const outline = [[base0, -bury], [F.z1, -bury], [F.z1, h], [tipZ0, h]];
+  const bandOutline = [[leZ(yb - F.band / 2) + 0.01, yb - F.band / 2], [F.z1 - 0.01, yb - F.band / 2], [F.z1 - 0.01, yb + F.band / 2], [leZ(yb + F.band / 2) + 0.01, yb + F.band / 2]];
+  const fin = fuse([part(plateYZ(outline, F.t, 0, 0.008), S.paint, (x, y, z) => wingUV(1.6 + F.y + y, z)), part(plateYZ(bandOutline, F.t + 0.006, 0, 0), S.band)]).translate(0, 0, -finMid);
+  const I = [0, 0, 0, 1];
+  return {
+    airframe: {
+      pieces: { body }, panes: [], brake: { geo: airbrake(), pos: [0, yFront - 0.012, A.z0], rest: Math.atan2(yFront - yRear, A.z1 - A.z0), open: A.open },
+      mounts: {
+        wing: { pos: [-PN.x0, PN.y, mid], quat: I, chord: G.te - le },
+        fins: [{ pos: [-F.x, F.y, finMid], quat: [0, 0, Math.sin(F.cant / 2), Math.cos(F.cant / 2)], pair: true, chord: F.z1 - base0 }],
+        engines: [-1, 1].map((side) => ({ pos: [side * N.x, N.y, N.exit - N.len], quat: I, radius: N.r0 })),
+      },
+      shape: 'round', ownOnly: [], far: null, panelMap: true,
+    },
+    wings: { geo: wing, chord: G.te - le, reach: PN.tip - PN.x0, sweep: JET.SWEEP_MAX, pivot: [PN.x0 - pv[0], 0, pv[1] - mid], tip: [PN.x0 - NAV_X, 0, NAV_Z - mid], far: null },
+    nozzle: { geo: nozzle(q).translate(0, 0, N.len / 2), radius: N.r0, length: N.len, shape: 'round', flame: { pos: [0, 0, N.len - 0.02], r: JET.FLAME.r, sx: 1, sy: 1 }, gimbal: JET.NOZ_MAX, far: null },
+    fins: { geo: fin, chord: F.z1 - base0, height: h, far: null },
   };
 }
