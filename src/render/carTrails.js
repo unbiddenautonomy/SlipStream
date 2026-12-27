@@ -35,7 +35,7 @@ export function createCarTrails({ parent, ships }) {
     if (race && race.racers) {
       const n = Math.min(race.racers.length, RACERS);
       for (let id = 0; id < n; id++) {
-        const trail = wants(race.racers[id]) ? ships.getTrail(id) : null;
+        const trail = view.trails !== false && wants(race.racers[id]) ? ships.getTrail(id) : null;
         const m = trail ? ships.getMatrix(id) : null;
         if (!m) { releaseRacer(id); continue; }
         side.setFromMatrixColumn(m, 0).normalize();
