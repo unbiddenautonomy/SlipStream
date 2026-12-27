@@ -4,6 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Slipstream</title>
+    <!-- opened from an iPhone's Home Screen: the class must be there before the first layout (src/ui/viewport.js) -->
+    <script>if (navigator.standalone || ('standalone' in navigator && matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches)) document.documentElement.classList.add('home');</script>
     <meta name="theme-color" content="#0c0206" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />

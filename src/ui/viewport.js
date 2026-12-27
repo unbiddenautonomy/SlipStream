@@ -8,6 +8,13 @@
 // (WebKit bugs 153056 and 281063). So the height is read several times a second and set in pixels: #ui is that high, and
 // every screen inside it is placed against #ui (mobile.css). Some versions report the old height everywhere. For those
 // the bottom guard keeps the height of the missing bar free under every button, until the reported height has it.
+//
+// Opened from an iPhone's Home Screen there are no bars, and iOS makes the opposite mistake: both heights, 100% and 100dvh
+// leave out the status bar's height, also where no status bar is drawn, and the screen ends in an empty strip (WebKit
+// bugs 254868, 301994 and 313800). Only 100vh is the whole screen, and iOS gives the page that height only when <html> asks
+// for it. index.html marks that case with the class `home`, mobile.css makes the page 100vh high, and the height read
+// here is the page's. Where iOS does not give the last pixels after all, --guard keeps the buttons above them.
+//
 // A computer keeps its window's own size: there, viewSize is innerWidth and innerHeight and no rule reads the two values.
 
 export const VIEWPORT = Object.freeze({
@@ -32,13 +39,23 @@ export function bottomGuard({ ios = false, full = false, screenShort, w, h }) {
   return clamp(VIEWPORT.BARS - (screenShort - h), 0, VIEWPORT.TAB_BAR);
 }
 
+/** The height of a Home Screen app: the page's own (100vh), and never more than the screen has the way it is held. */
+export const homeHeight = ({ page, w, screenShort, screenLong }) => Math.min(Math.round(page), w > screenShort ? screenShort : screenLong);
+/** Pixels of a Home Screen app that the browser does not count as visible; `last` while a keyboard is up. */
+export function homeGuard({ h, inner, typing = false, last = 0 }) {
+  if (typing) return last;
+  return inner > VIEWPORT.KEYBOARD * h ? Math.max(0, h - inner) : 0;
+}
+
+const isHome = (win) => win.document.documentElement.classList.contains('home');
 const isPhone = (win) => { const c = win.document.documentElement.classList; return c.contains('touch') || c.contains('compact'); };
 const isTyping = (win) => !!win.document.activeElement?.matches?.('textarea, input:not([type="range"]):not([type="checkbox"])');
 
 let last = { w: 0, h: 0 };
 export function viewSize(win = window) {
-  const w = Math.max(1, win.innerWidth), inner = Math.max(1, win.innerHeight), v = win.visualViewport;
-  const h = isPhone(win) ? visibleHeight({ inner, visual: v ? v.height * v.scale : 0, typing: isTyping(win), last: last.w === w ? last.h : 0 }) : inner;
+  const w = Math.max(1, win.innerWidth), inner = Math.max(1, win.innerHeight), v = win.visualViewport, s = win.screen;
+  const h = isHome(win) ? homeHeight({ page: win.document.documentElement.getBoundingClientRect().height, w, screenShort: Math.min(s.width, s.height), screenLong: Math.max(s.width, s.height) })
+    : isPhone(win) ? visibleHeight({ inner, visual: v ? v.height * v.scale : 0, typing: isTyping(win), last: last.w === w ? last.h : 0 }) : inner;
   last = { w, h };
   return last;
 }
@@ -48,8 +65,8 @@ export function watchViewport({ win = window, every = VIEWPORT.POLL } = {}) {
   /** Read the size and write the two values; true when something changed. */
   function read() {
     const { w, h } = viewSize(win), nav = win.navigator, s = win.screen;
-    const full = nav.standalone === true || !!win.document.fullscreenElement;
-    const guard = bottomGuard({ ios: 'standalone' in nav, full, screenShort: Math.min(s.width, s.height), w, h });      // only iOS has navigator.standalone
+    const guard = isHome(win) ? homeGuard({ h, inner: win.innerHeight, typing: isTyping(win), last: was.guard })
+      : bottomGuard({ ios: 'standalone' in nav, full: !!win.document.fullscreenElement, screenShort: Math.min(s.width, s.height), w, h });      // only iOS has navigator.standalone
     if (w === was.w && h === was.h && guard === was.guard) return false;
     was.w = w; was.h = h; was.guard = guard;
     html.style.setProperty('--vh', `${h}px`); html.style.setProperty('--guard', `${guard}px`);
