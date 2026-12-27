@@ -367,7 +367,7 @@ export function buildJetModel(kit, request) {
       st.noz[i] = clamp(damp(st.noz[i], t, JET.NOZ_LAMBDA, dt), -JET.NOZ_MAX, JET.NOZ_MAX); nozzles[i].rotation.x = st.noz[i];
     }
     // the air-brake opens as the automatic thrust comes back
-    st.brake = clamp(damp(st.brake, JET.AIRBRAKE.open * (1 - clamp(cue.throttle, 0, 1)), JET.AIRBRAKE.lambda, dt), 0, JET.AIRBRAKE.open);
+    st.brake = clamp(damp(st.brake, JET.AIRBRAKE.open * clamp(cue.airBrake ?? 1 - cue.throttle, 0, 1), JET.AIRBRAKE.lambda, dt), 0, JET.AIRBRAKE.open);
     brake.rotation.x = closed - st.brake;
     // flames: longer with thrust and in a boost; they flicker in Limp Mode
     const boost = cue.boost || 0, limp = !!cue.isLimpMode, Fl = JET.FLAME;

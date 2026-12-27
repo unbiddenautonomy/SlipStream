@@ -55,8 +55,8 @@ export const storage = createStorage();
 export const DEFAULT_SETTINGS = Object.freeze({
   v: 1, cameraMode: 'CHASE', muted: false, volume: 0.8, music: true, musicVolume: 0.6, reducedMotion: false, ghost: true,
   mode: 'speed', laps: 3, aiCount: 7, aiSkill: 0.6, lastRecipeId: 'cyber_grid-novice-01', raceCounter: 0,
-  // Stage 4: the vehicle class and the four jet settings (prompt 8.9)
-  vehicle: 'car', flightAssist: true, invertPitch: false, doubleTapRoll: true, rollCamera: 'steady',
+  // Stage 4: the vehicle class and the jet settings (prompt 8.9); levelCamera: the jet's views stay nearly level in a turn
+  vehicle: 'car', flightAssist: true, invertPitch: false, doubleTapRoll: true, rollCamera: 'steady', levelCamera: true,
   // the phone: what steers, and whether leaning it is a car's gas and brake; gas held or by itself from GO, arrows for the
   // stick, mirrored sides, the buttons' size, and whether the card that names the controls was shown for each vehicle
   controlMode: 'touch', tiltGas: false, touchThrottle: 'hold', touchSteer: 'stick', touchSwap: false, touchScale: 1, seenCarCard: false, seenJetCard: false, haptics: true,

@@ -112,7 +112,10 @@ export function createRace(track, config, options = {}) {
     const slot = track.grid[slotOf[id]], row = slot.index >> 1;
     a.s = -(R.GRID_S0 + R.GRID_ROW * row); a.lastGroundS = a.s; a.maxProgress = a.s / L;
     state.x = slot.x; state.t = wrap01(a.s / L); state.capacitor = specs[id].capacitorMax; state.progress = a.maxProgress;
-    if (jetRace) resetJet(state, a, J.GRID_Y);
+    if (jetRace) {
+      const flown = id === 0 && !options.playerAutopilot;      // by a person: the only jet with a steering assist or a throttle
+      resetJet(state, a, J.GRID_Y); a.jet.easy = flown && config.steerAssist === true; a.jet.manual = flown && config.manualThrust === true;
+    }
     racers.push(state); aux.push(a); inputs.push(createInputState());
   }
 

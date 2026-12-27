@@ -9,7 +9,7 @@ import { JET_DIMENSIONS } from '../contracts.js';
 import { clamp } from './prng.js';
 import { sample, frameIdx } from './carPhysics.js';
 import { blockedIntervals } from './obstacles.js';
-import { deckHeight } from './jetPhysics.js';
+import { deckHeight, stickFor } from './jetPhysics.js';
 import { JE, aerialBox } from './jetElements.js';
 import { TUNING } from './tuning.js';
 
@@ -266,9 +266,7 @@ export function jetDrive(state, aux, tk, time, cfg, out) {
     if (lead >= 0) vT = Math.min(vT, racers[lead].speed + A.FOLLOW_GAIN * (dLead - A.FOLLOW_GAP));
   }
   ai.brake = v > vT + (ai.brake ? A.BRAKE_OFF : A.BRAKE_BAND);
-  // the stick that holds the turn: a_bank sin(u BANK_MAX) + a_yaw u = aNeed, two Newton steps from the linear guess
-  let u = clamp(aNeed / (aBank * SIN_BANK_MAX + aYaw), -1, 1);
-  for (let it = 0; it < 2; it++) u = clamp(u + (aNeed - aBank * Math.sin(u * J.BANK_MAX) - aYaw * u) / (aBank * J.BANK_MAX * Math.cos(u * J.BANK_MAX) + aYaw), -1, 1);
+  const u = stickFor(aNeed, aBank, aYaw);
   // sideways speed toward the target: a spring close to it, further out never more than what the acceleration left
   // over by the turn can stop again in the distance to go (LAT_STOP of it)
   const e = xT - x, sgn = e >= 0 ? 1 : -1;

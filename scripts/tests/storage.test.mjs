@@ -78,7 +78,7 @@ test('settings: missing or mistyped fields take their defaults', () => {
 test('settings: the five jet settings load with typed defaults (Stage 4)', () => {
   const st = createStorage(fakeLocalStorage());
   const d = loadSettings(st);
-  assert.deepEqual([d.vehicle, d.flightAssist, d.invertPitch, d.doubleTapRoll, d.rollCamera], ['car', true, false, true, 'steady']);
+  assert.deepEqual([d.vehicle, d.flightAssist, d.invertPitch, d.doubleTapRoll, d.rollCamera, d.levelCamera], ['car', true, false, true, 'steady', true]);
   st.set(STORAGE_KEYS.settings, { v: 1, vehicle: 'jet', flightAssist: false, invertPitch: true, doubleTapRoll: false, rollCamera: 'spin' });
   const s = loadSettings(st);
   assert.deepEqual([s.vehicle, s.flightAssist, s.invertPitch, s.doubleTapRoll, s.rollCamera], ['jet', false, true, false, 'spin']);

@@ -282,7 +282,7 @@ export function createAudio(options = {}) {
 
     /**
      * Once per rendered frame while a race exists. `player` is the player's RacerState, `info` = { phase, finalLap, paused },
-     * rubbing while it slides along another car, and in a jet race (Stage 4) jet: true and airBrake (the player's held input).
+     * rubbing while it slides along another car, and in a jet race (Stage 4) jet: true and airBrake (it is open).
      * @param {any} player @param {any} track @param {number} dt @param {{phase: string, finalLap: boolean, paused: boolean, rubbing?: boolean, jet?: boolean, airBrake?: boolean}} info
      */
     update(player, track, dt, info) {
