@@ -137,8 +137,10 @@ export const LIMITS = Object.freeze({
     topSpeed: 104.0375,         // soft: the design speed (carParts.fastestTopSpeed: never under the fastest build of the first catalog); main.js passes it as designTopSpeed
     builds: 325, rivalRaces: 1300,   // hard: every build that fits (carParts.allBuilds); grids drawn, the player's build walking through every build 4 times
     lapTracks: [3, 41, 79, 116], pace: 0.9,   // one catalog track per theme and tier
-    falls: 0, wallSeconds: 1.0, spreadMax: 4.0,   // soft
-    ref: { wall: '0', spread: '3.78' },      // 3.76 with the white and green cars alone; 1.82 on the tracks of grammar version 1
+    // the spread was 3.78 (limit 4) on the circuits of version 2. Loops, spirals and hills ask for more grip, so the Swan-Neck Wing
+    // gains on them: over twelve circuits the spread is 3.18 on version 2 and 3.93 on version 3 (3.86 with the turrets where they were)
+    falls: 0, wallSeconds: 1.0, spreadMax: 4.3,   // soft
+    ref: { wall: '0.04', spread: '4.09' },   // 3.76 with the white and green cars alone; 1.82 on the tracks of grammar version 1
   },
   cars: {                       // Stage 3: every part and every build as geometry, both detail levels, and their streamlines
     builds: 325, clipMax: 0.001, groundMin: 0.005, flowRatioMin: 1.01,   // hard (reference 0.0000 / 0.0004 m, 0.008 m, 1.0150)
