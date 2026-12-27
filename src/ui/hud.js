@@ -40,7 +40,7 @@ const FLOW_PULSE = 0.5;                         // s the Flow number pulses afte
 const nowS = () => performance.now() / 1000;
 const J = TUNING.jet;
 const BOUNDARY_SHOW = 0.15;                    // s outside the corridor before the warning shows (a brush does not flicker)
-/** The pause menu's items: Resume, Restart, Quit, and in a jet race the four jet settings (prompt 8.9) with their state. */
+/** The pause menu's items: Resume, Restart, Quit, and in a jet race the five jet settings (prompt 8.9) with their state. */
 export const PAUSE_ITEMS = Object.freeze([['Resume', 'resume'], ['Restart', 'restart'], ['Quit to menu', 'quit']]);
 export function pauseItems(jet, settings = {}, touch = false) {
   const on = (v) => (v ? 'ON' : 'OFF');
@@ -51,6 +51,7 @@ export function pauseItems(jet, settings = {}, touch = false) {
   if (!jet) return touch ? [...PAUSE_ITEMS, ...phone, ...photo] : PAUSE_ITEMS;
   const items = [...PAUSE_ITEMS, ...phone,
     [`Flight assist: ${on(settings.flightAssist !== false)} (next race)`, 'flightAssist'],
+    [`Level camera: ${on(settings.levelCamera !== false)}`, 'levelCamera'],
     [`Invert pitch: ${on(settings.invertPitch === true)}`, 'invertPitch'],
     [`Double-tap roll: ${on(settings.doubleTapRoll !== false)}`, 'doubleTapRoll'],
     [`Roll camera: ${settings.rollCamera === 'spin' ? 'SPIN' : 'STEADY'}`, 'rollCamera']];
@@ -67,7 +68,7 @@ export function resultItems(summary, touch = false) {
 
 /** The jet's keys for the pause menu's controls card. */
 export const JET_KEYS = Object.freeze([
-  ['A / D', 'bank and turn'], ['S / W', 'climb / dive'], ['Shift / Space', 'air-brake'], ['Z / X, double tap A / D', 'barrel roll'],
+  ['A / D', 'bank and turn'], ['S / W', 'climb / dive'], ['Shift / Space', 'air-brake (thrust is automatic)'], ['Z / X, double tap A / D', 'barrel roll'],
   ['E', 'Overdrive (wings sweep)'], ['F / R', 'fire / absorb'], ['C', 'camera'],
 ]);
 

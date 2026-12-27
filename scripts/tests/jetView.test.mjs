@@ -105,3 +105,51 @@ test('chase camera: its bank follows a quarter of the jet bank and never passes 
   assert.ok(r.bank <= 16 * DEG + 1e-12, `bank ${r.bank / DEG}`);
   assert.ok(r.bank > 15.5 * DEG, 'a full stick reaches the limit');
 });
+
+/** Fly a circuit with the stick held for a second at `hz` frames a second: the camera's real roll against the road, in radians, at its most. */
+function heldTurn(mode, level, hz) {
+  const track = course('cyber_grid-novice-01'), race = jetRace(track), me = race.racers[0], inp = createInputState(), fr = createTrackFrame();
+  const cam = new PerspectiveCamera(70, 16 / 9, 0.3, 6000), rig = createCameraRig(cam), X = new Vector3(), U = new Vector3();
+  rig.setMode(mode); rig.setLevelCamera(level);
+  while (race.time < 1) race.step(inp);
+  const t0 = race.time, view = { track, player: null, corridor: race.tk, speedScale: 1 };
+  let worst = 0;
+  for (let k = 0, acc = 0; k < 2 * hz; k++) {
+    for (acc += 1 / hz; acc >= FIXED_DT; acc -= FIXED_DT) { inp.steer = race.time < t0 + 1 ? 1 : 0; race.step(inp); }
+    view.player = { t: me.t, x: me.x, y: me.y, heading: 0, pitch: me.pitch, roll: me.roll, suspension: 0, speed: me.speed, vx: me.vx, vy: me.vy, yawSlip: me.yawSlip, boostTimer: 0, steer: me.steer, barrelTimer: 0, boundary: 0, jet: true };
+    rig.update(view, 1 / hz);
+    cam.updateMatrixWorld(); track.getFrameAt(me.t, fr);
+    X.setFromMatrixColumn(cam.matrixWorld, 0); U.setFromMatrixColumn(cam.matrixWorld, 1);
+    worst = Math.max(worst, Math.abs(Math.atan2(-X.dot(fr.normal), U.dot(fr.normal))));
+  }
+  return worst;
+}
+
+test('camera: a held turn leans the picture itself by the bank and no more, at every frame rate; level, hardly at all', () => {
+  for (const hz of [30, 60, 120]) {
+    const chase = heldTurn('CHASE', false, hz), first = heldTurn('FIRST_PERSON', false, hz);
+    assert.ok(chase > 14 * DEG && chase < 18 * DEG, `chase at ${hz} Hz: ${chase / DEG}`);
+    assert.ok(first > 35 * DEG && first < 41 * DEG, `first person at ${hz} Hz: ${first / DEG}`);
+    for (const mode of ['CHASE', 'FIRST_PERSON']) { const l = heldTurn(mode, true, hz); assert.ok(l < 5 * DEG, `level ${mode} at ${hz} Hz: ${l / DEG}`); }
+  }
+});
+
+test('level camera: a banked road does not tilt the picture, a road overhead still turns it over', () => {
+  const track = course('jet-cyber_grid-novice-01'), race = jetRace(track), tk = race.tk, fr = createTrackFrame();      // sweepers and a run upside down
+  const cam = new PerspectiveCamera(70, 16 / 9, 0.3, 6000), rig = createCameraRig(cam), U = new Vector3(), X = new Vector3(), D = new Vector3();
+  rig.setMode('CHASE'); rig.setLevelCamera(true);
+  let banked = 0, worst = 0, over = 0, settled = 0;
+  for (let k = 0; k < tk.N * 2; k++) {
+    const t = (k % tk.N) / tk.N;
+    rig.update({ track, corridor: tk, speedScale: 1, player: { t, x: 0, y: 8, heading: 0, pitch: 0, roll: 0, suspension: 0, speed: 20, vx: 0, vy: 0, yawSlip: 0, boostTimer: 0, steer: 0, barrelTimer: 0, boundary: 0, jet: true } }, tk.ds / 20);
+    cam.updateMatrixWorld(); track.getFrameAt(t, fr);
+    X.setFromMatrixColumn(cam.matrixWorld, 0); U.setFromMatrixColumn(cam.matrixWorld, 1); cam.getWorldDirection(D);
+    const road = Math.acos(Math.max(-1, Math.min(1, fr.normal.y))), tilt = Math.abs(Math.atan2(X.y, U.y));
+    settled = road < 28 * DEG && Math.abs(fr.tangent.y) < 0.3 ? settled + tk.ds / 20 : 0;
+    if (settled > 1.5) { worst = Math.max(worst, tilt); if (road > 10 * DEG) banked++; }
+    if (road > 170 * DEG && U.y < -0.9) over++;
+  }
+  assert.ok(banked > 10, `${banked} banked frames`);
+  assert.ok(worst < 5 * DEG, `tilt on a banked road ${worst / DEG}`);
+  assert.ok(over > 10, 'upside down with the road');
+});

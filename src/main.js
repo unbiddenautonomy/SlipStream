@@ -224,6 +224,7 @@ input.setDoubleTap(settings.doubleTapRoll !== false);            // Stage 4: a d
  *  for the next race (the race's config holds it); invert pitch is read every step. */
 function applyJetOption(key) {
   if (key === 'doubleTapRoll') input.setDoubleTap(settings.doubleTapRoll !== false);
+  if (key === 'levelCamera') cameraRig.setLevelCamera(settings.levelCamera !== false);
   if (key === 'rollCamera' && !params.has('rollCamera')) cameraRig.setRollCamera(settings.rollCamera);
 }
 // browsers allow audio only after a user gesture, and a gamepad button is not one (01 item F6)
@@ -708,6 +709,7 @@ let cameraMode = urlCam || (settings.cameraMode === 'FIRST_PERSON' ? 'FIRST_PERS
 scene.setReducedMotion?.(params.get('reducedMotion') === '1' || settings.reducedMotion);
 cameraRig.setReducedMotion(params.get('reducedMotion') === '1' || settings.reducedMotion);
 cameraRig.setRollCamera(params.get('rollCamera') || settings.rollCamera);   // Stage 4: 'steady' (default) or 'spin'
+cameraRig.setLevelCamera(settings.levelCamera !== false);
 /** Geometries, textures and programs for the debug overlay (the scene's own count when it has one). */
 function sceneInfo() {
   if (scene.info) return scene.info();
@@ -805,7 +807,7 @@ function raceConfigFor(track, hooks, raceOpts, raceSeed) {
     return createRaceConfig({
       mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
       raceSeed, speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec: createJetSpec(),
-      ghostEnabled: raceOpts.ghost, flightAssist: raceOpts.flightAssist,
+      ghostEnabled: raceOpts.ghost, flightAssist: raceOpts.flightAssist, steerAssist: raceOpts.flightAssist,
       ...(mine ? { loadouts: [mine, ...rivals] } : {}),
     });
   }
@@ -991,7 +993,7 @@ function leavePhoto() {
 /** Which cup difficulties are open: a cup of the tier is unlocked (Stage 5). */
 const openTiers = () => DIFFICULTY_TIERS.map((_, tier) => isUnlocked('cup', CUPS.find((c) => c.tier === tier).id));
 
-const JET_OPTIONS = ['flightAssist', 'invertPitch', 'doubleTapRoll', 'rollCamera'];
+const JET_OPTIONS = ['flightAssist', 'levelCamera', 'invertPitch', 'doubleTapRoll', 'rollCamera'];
 const isJetRace = () => !!(state.race && state.race.jetRace);
 function menuPick(menu, item) {
   if (menu === 'pause' && JET_OPTIONS.includes(item)) {        // Stage 4: a jet setting, changed in place

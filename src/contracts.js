@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 10;
+export const CONTRACT_VERSION = 12;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -1004,6 +1004,10 @@ export function validateTrackRecipe(recipe) {
  * @property {boolean} [flightAssist]      Contract set 5, optional, jets only. Missing or true: the envelope assist keeps
  *                                   the pitch stick from flying a jet through the ceiling or into the deck. false: the
  *                                   stick alone decides, and the soft corridor and the drone are the only limits.
+ * @property {boolean} [steerAssist]       Contract set 13, optional, the player's jet only. true: the steering assist
+ *                                   (jetPhysics.js, easyStick) holds the bends, and the stick is a sideways speed across
+ *                                   the road. Missing or false: the stick is the bank itself, as every rival flies.
+ *                                   main.js sets it with the Flight assist setting; an autopilot never flies with it.
  */
 
 /**

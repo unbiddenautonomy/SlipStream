@@ -37,7 +37,7 @@ const count = (events, type, detail) => events.filter((e) => e.type === type && 
 
 // ------------------------------------------------------------------------------------------------ contract set 5
 test('contract set 5: version 4, four appended events, the jet spec, jet chunks and aerial kinds', () => {
-  assert.equal(CONTRACT_VERSION, 10);                                  // 7 since contract set 8 (car customization)
+  assert.equal(CONTRACT_VERSION, 12);                                  // 7 since contract set 8 (car customization)
   assert.deepEqual(Object.values(RACE_EVENTS).slice(31, 35), ['barrel_roll', 'deflect', 'ring', 'boundary']);
   assert.deepEqual(JET_CHUNK_IDS, ['abyss_canyon_slalom', 'vertical_reactor_shaft', 'inverted_sky_rings', 'orbital_debris_field', 'twin_helix_weave', 'atmosphere_reentry_dive']);
   assert.deepEqual(AERIAL_KINDS, ['sky_net', 'drone_curtain', 'debris_block', 'shutter']);
@@ -379,4 +379,44 @@ test('ghost and helpers: a jet heading is psi in a climb, the roll rides in five
   let rolled = 0;
   while (again.time < 40) { again.step(null); again.drainEvents(() => {}); if (again.ghost.visible) rolled = Math.max(rolled, Math.abs(again.ghost.state.roll)); }
   assert.ok(rolled > 0.3 && again.ghost.state.y >= J.Y_MIN - 0.01);
+});
+
+// ------------------------------------------------------------------------------------------------ the steering assist
+test('steering assist: a player who only slows for the bends stays on the road; the plain stick slides off it', () => {
+  const flight = (steerAssist) => {
+    const race = jetRace(catalogTrack('solar_ruins-hyper-06'), { laps: 9, steerAssist }), c = race.racers[0], a = race.aux[0], tk = race.tk;
+    let out = 0, n = 0;
+    fly(race, 60, (r, inp) => {                              // no steering at all: the air-brake ahead of a bend, and the height held
+      let k = 0; for (let d = 0; d < 0.9 * c.speed; d += 10) k = Math.max(k, Math.abs(tk.kL[Math.floor((a.s + d) / tk.ds) % tk.N]));
+      inp.airBrake = k * c.speed > 0.4; inp.pitch = Math.max(-1, Math.min(1, (8 - c.y) / 10));
+      n++; if (a.s > 0 && Math.abs(c.x) > tk.W[Math.floor(a.s / tk.ds) % tk.N] / 2) out++;
+    });
+    return out / n;
+  };
+  const plain = flight(false), easy = flight(true);
+  assert.ok(plain > 0.15, `plain ${plain}`);
+  assert.ok(easy < 0.01, `easy ${easy}`);
+});
+
+test('steering assist: the stick is a sideways speed, letting go flies straight on, and a held stick stays in the corridor', () => {
+  const race = jetRace(novice(), { steerAssist: true }), c = race.racers[0], a = race.aux[0], ev = [];
+  let top = 0, bank = 0;
+  fly(race, 1.5, null, ev);
+  const x0 = c.x, t0 = race.time;
+  fly(race, 1, (r, inp) => { inp.steer = 1; top = Math.max(top, c.vx); bank = Math.max(bank, Math.abs(c.roll)); }, ev);
+  assert.ok(c.x - x0 > 5 && top <= J.EASY.SIDE_V + 1, `moved ${c.x - x0} m, ${top} m/s`);
+  assert.ok(bank > 20 * DEG && bank < 45 * DEG, `drawn at ${bank / DEG} degrees`);
+  fly(race, 1.2, null, ev);
+  assert.ok(Math.abs(a.psiV) < 1 * DEG && race.time > t0, `heading ${a.psiV / DEG} after letting go`);
+  const straight = jetRace(novice(), { steerAssist: true }), s = straight.racers[0], sev = [];
+  fly(straight, 3.5, (r, inp) => { inp.steer = 1; }, sev);
+  assert.equal(count(sev, 'boundary'), 0);
+  assert.ok(s.x > 15, `${s.x}`);
+});
+
+test('steering assist: the player only, never an autopilot or a rival, and a race without it is the race it was', () => {
+  const cfg = { aiCount: 3, steerAssist: true };
+  assert.deepEqual(jetRace(novice(), cfg).aux.map((a) => a.jet.easy), [true, false, false, false]);
+  assert.deepEqual(jetRace(novice(), cfg, { playerAutopilot: true }).aux.map((a) => a.jet.easy), [false, false, false, false]);
+  assert.equal(jetRace(novice(), {}).aux[0].jet.easy, false);
 });

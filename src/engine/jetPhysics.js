@@ -13,14 +13,15 @@ import { sample, frameIdx, giveBoost } from './carPhysics.js';
 import { TUNING } from './tuning.js';
 
 const J = TUNING.jet, C = TUNING.car, E = TUNING.energy;
-const EV = RACE_EVENTS;
+const EV = RACE_EVENTS, EASY = J.EASY;
 const HALF_PI = Math.PI / 2, D70 = (70 * Math.PI) / 180, TWO_PI = 2 * Math.PI;
 const SIN_CANOPY = Math.sin(J.CANOPY_HALF), COS_CANOPY = Math.cos(J.CANOPY_HALF);
 const SIN_PITCH_MAX = Math.sin(J.PITCH_MAX), SIN_BANK_MAX = Math.sin(J.BANK_MAX);
 
 /** The private flight state of one jet (race.aux[id].jet). */
 export function createJetAux() {
-  return { gamma: 0, bank: 0, pitchIn: 0, brake: 0, rollT: 0, rollDir: 0, outside: false, overGap: false, nextPlaneK: -1, nextPlaneS: Infinity };
+  return { gamma: 0, bank: 0, pitchIn: 0, brake: 0, rollT: 0, rollDir: 0, outside: false, overGap: false, nextPlaneK: -1, nextPlaneS: Infinity,
+    easy: false };                                    // easy: this jet flies with the steering assist (RaceConfig.steerAssist)
 }
 
 // ------------------------------------------------------------------------------------------------ decks and tunnels
@@ -103,6 +104,29 @@ export function jetToWorld(track, t, x, y, out, frame) {
   return out.copy(f.position).addScaledVector(f.binormal, x).addScaledVector(f.normal, y);
 }
 
+// ------------------------------------------------------------------------------------------------ the stick
+/** The stick (-1 to 1) whose turn is `aNeed` (m/s²): aBank sin(u BANK_MAX) + aYaw u = aNeed, two Newton steps from the linear guess. */
+export function stickFor(aNeed, aBank, aYaw) {
+  let u = clamp(aNeed / (aBank * SIN_BANK_MAX + aYaw), -1, 1);
+  for (let it = 0; it < 2; it++) u = clamp(u + (aNeed - aBank * Math.sin(u * J.BANK_MAX) - aYaw * u) / (aBank * J.BANK_MAX * Math.cos(u * J.BANK_MAX) + aYaw), -1, 1);
+  return u;
+}
+
+/**
+ * The steering assist: the stick it flies for a player who holds `steer`. It holds the bend by itself and reads the
+ * player's stick as a sideways speed across the road (up to SIDE_V), so letting go flies on along the road. Near a side
+ * of the soft corridor that speed falls with the room left, like the envelope assist's climb under the ceiling. It has
+ * no more turn than the stick has: a bend that is too tight for the speed still carries the jet wide.
+ */
+function easyStick(steer, state, aux, tk, q, v, aBank, aYaw) {
+  const qA = q + (EASY.LEAD * v) / tk.ds, x = state.x;
+  const k = sample(tk.kL, qA), den = Math.max(J.SDOT_DEN_MIN, 1 - k * x - sample(tk.kV, qA) * state.y);
+  const room = Math.max(0, Math.min(sample(tk.jet.xs, q), sample(tk.jet.xs, qA)) - EASY.EDGE_MARGIN);
+  const side = clamp(steer * EASY.SIDE_V, EASY.EDGE_K * (-room - x), EASY.EDGE_K * (room - x));
+  const vx = v * Math.sin(aux.psiV), aMax = (Math.abs(side) < Math.abs(vx) ? EASY.SHARE_STOP : EASY.SHARE) * (aBank * SIN_BANK_MAX + aYaw);
+  return stickFor((k * v * v) / den + clamp(EASY.K_PSI * (side - vx), -aMax, aMax), aBank, aYaw);
+}
+
 // ------------------------------------------------------------------------------------------------ the step
 const CAN = { rho: 0, cy: 0 };
 
@@ -122,13 +146,12 @@ function step(state, input, env, dt) {
 
   // 2. controls: slewed stick, bank, barrel roll
   const sT = clamp(input.steer * aux.steerMul, -1, 1);
-  const sRate = (Math.abs(sT) > Math.abs(state.steer) && sT * state.steer >= 0 ? J.STEER_RATE_IN : J.STEER_RATE_OUT) * dt;
+  const easy = j.easy && !state.finished;                  // after the finish the autopilot flies, and it flies the plain stick
+  const sRate = (Math.abs(sT) > Math.abs(state.steer) && sT * state.steer >= 0 ? (easy ? EASY.STEER_RATE_IN : J.STEER_RATE_IN) : J.STEER_RATE_OUT) * dt;
   state.steer += clamp(sT - state.steer, -sRate, sRate);
   const pT = clamp(input.pitch, -1, 1);
   const pRate = (Math.abs(pT) > Math.abs(j.pitchIn) && pT * j.pitchIn >= 0 ? J.PITCH_RATE_IN : J.PITCH_RATE_OUT) * dt;
   j.pitchIn += clamp(pT - j.pitchIn, -pRate, pRate);
-  const steer = state.steer;
-  j.bank += clamp(steer * J.BANK_MAX - j.bank, -J.BANK_RATE * dt, J.BANK_RATE * dt);
   state.barrelCooldown = Math.max(0, state.barrelCooldown - dt);
   if (input.roll !== 0 && state.barrelTimer === 0 && state.barrelCooldown === 0 && !state.isLimpMode && !state.finished && state.capacitor > J.ROLL_COST) {
     state.barrelTimer = J.ROLL_TIME; state.barrelCooldown = J.ROLL_COOLDOWN; j.rollT = 0; j.rollDir = input.roll > 0 ? 1 : -1;
@@ -141,10 +164,13 @@ function step(state, input, env, dt) {
   j.brake += clamp((input.airBrake ? 1 : 0) - j.brake, -J.AIRBRAKE_RATE * dt, J.AIRBRAKE_RATE * dt);
   const brake = j.brake;
   const agility = sp.lateralGrip * aux.gripMul * (1 + (J.AIRBRAKE_TURN - 1) * brake);
+  const steer = easy ? easyStick(state.steer, state, aux, tk, q, v, (J.A_TURN * agility) / SIN_BANK_MAX, (J.YAW_RATE + brake * sp.airBrakeTurnRate) * Math.max(v, J.V_MIN_DYN)) : state.steer;
+  const bRate = (easy ? EASY.BANK_RATE : J.BANK_RATE) * dt;
+  j.bank += clamp(steer * J.BANK_MAX - j.bank, -bRate, bRate);
   const aLat = (J.A_TURN * agility * Math.sin(j.bank)) / SIN_BANK_MAX;
   const cg = Math.cos(j.gamma);
   const sdot = (v * cg * Math.cos(aux.psiV)) / Math.max(J.SDOT_DEN_MIN, 1 - kb * state.x - kn * state.y);
-  const assist = Math.abs(steer) < J.STEER_DEADZONE ? J.K_AUTO * aux.psiV : 0;
+  const assist = !easy && Math.abs(steer) < J.STEER_DEADZONE ? J.K_AUTO * aux.psiV : 0;
   aux.psiV += (aLat / Math.max(v, J.V_MIN_DYN) + (J.YAW_RATE + brake * sp.airBrakeTurnRate) * steer - kb * sdot - assist) * dt;
   aux.psiV = clamp(aux.psiV, -J.PSI_MAX, J.PSI_MAX);
 
@@ -262,7 +288,7 @@ function step(state, input, env, dt) {
   state.pitch = j.gamma + J.ALPHA_VIS * j.pitchIn;
   state.yawSlip = (J.SLIP_VIS * j.bank) / J.BANK_MAX;
   const u = state.barrelTimer > 0 ? 1 - state.barrelTimer / J.ROLL_TIME : 0;
-  state.roll = j.bank + j.rollDir * TWO_PI * (u * u * (3 - 2 * u));
+  state.roll = (j.easy ? EASY.ROLL_SHARE * j.bank + EASY.LEAN * state.steer : j.bank) + j.rollDir * TWO_PI * (u * u * (3 - 2 * u));
   aux.aLat = aLat;
   if (!fr.isGap) aux.lastGroundS = aux.s;
 }

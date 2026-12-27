@@ -33,7 +33,7 @@ test('pause menu on touch: the controls and, in Tilt, the gas switch; a computer
   const keys = (jet, s, touch) => pauseItems(jet, s, touch).slice(3).map((x) => x[1]).join(' '), tilt = { controlMode: 'tilt' };
   assert.equal(keys(false, tilt, false), '');
   assert.equal(keys(false, {}, true), 'controlMode photo'); assert.equal(keys(false, tilt, true), 'controlMode tiltGas photo');
-  assert.equal(keys(true, tilt, true), 'controlMode flightAssist invertPitch rollCamera photo');
+  assert.equal(keys(true, tilt, true), 'controlMode flightAssist levelCamera invertPitch rollCamera photo');
   assert.deepEqual(pauseItems(false, { controlMode: 'tilt', tiltGas: true }, true).slice(3).map((x) => x[0]), ['Controls: TILT', 'Tilt gas: ON', 'Photo']);
 });
 
