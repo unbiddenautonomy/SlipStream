@@ -49,10 +49,10 @@ export const O2 = Object.freeze({
 export const O3 = Object.freeze({
   HARD_TIME: 2, HARD_PATTERNS: ['P2b', 'L1', 'C2', 'R1'],
   HARD_SNAP: 160, EASIER: { P2b: 'P2', L1: 'B2', C2: 'C1', R1: 'B2' },   // how far a hard row may move on; what stands there instead
-  // metres from a side turret to the rail, and from it to a turret beside it: room for a car (1.8 m) and a mistake. With the
-  // 2.2 to 2.9 m of the versions before, nine tries in ten at that gap were hits. On a narrow road the share, so that two side
-  // turrets always leave the corridor (O.CORRIDOR) between them
-  RAIL_GAP: 4, RAIL_SHARE: (1 - O.CORRIDOR - 2 * O.PYLON_WR) / 2,
+  // metres from a side turret to the rail by tier, and from it to a turret beside it: room for a car (1.8 m) and a mistake, less
+  // of it on the hardest tier. With the 2.2 to 2.9 m of the versions before, nine tries in ten at that gap were hits. On a narrow
+  // road the share of its width, so that two side turrets always leave the corridor (O.CORRIDOR) between them
+  RAIL_GAP: [4, 4, 4, 3.3], RAIL_SHARE: (1 - O.CORRIDOR - 2 * O.PYLON_WR) / 2,
 });
 /** Metres before a hard row, over metres before any other: the race's thinning scales both alike. */
 const HARD_SCALE = O3.HARD_TIME / O.REACTION_TIME;
@@ -65,12 +65,13 @@ const frac = (x) => x - Math.floor(x);
 
 /**
  * Where the middle of an obstacle stands on a road of width W, metres from the centreline: its lane, or for a turret with
- * `fromRail` (version 3) the place counted from the rail on that side: 1 the first turret, 2 the one beside it.
+ * `fromRail` (version 3) the place counted from the rail on that side, `railGap` metres free before each: 1 the first turret,
+ * 2 the one beside it.
  */
 export function obstacleX(def, W) {
   if (!def.fromRail) return def.lane * W / 3;
   const n = Math.abs(def.fromRail);
-  return Math.sign(def.fromRail) * (W / 2 - n * Math.min(O3.RAIL_GAP, O3.RAIL_SHARE * W) - (n - 0.5) * def.widthRatio * W);
+  return Math.sign(def.fromRail) * (W / 2 - n * Math.min(def.railGap, O3.RAIL_SHARE * W) - (n - 0.5) * def.widthRatio * W);
 }
 
 /**
@@ -122,9 +123,9 @@ export function buildPattern(key, rng) {
 }
 
 /** Version 3: the turrets of a row stand RAIL_GAP from the rail, and from each other when two stand side by side. No rng() call. */
-function setFromRail(defs) {
+function setFromRail(defs, tier) {
   const side = defs.find((d) => d.kind === 'pylon' && d.lane !== 0);
-  for (const d of defs) if (d.kind === 'pylon') { if (d.lane !== 0) d.fromRail = d.lane; else if (side) d.fromRail = 2 * side.lane; }
+  if (side) for (const d of defs) if (d.kind === 'pylon') { d.fromRail = d.lane || 2 * side.lane; d.railGap = O3.RAIL_GAP[tier]; }
   return defs;
 }
 
@@ -213,7 +214,7 @@ export function planObstacles(track) {
       if (i >= 0) found = i; else pi = O.PATTERN_KEYS.indexOf(O3.EASIER[O.PATTERN_KEYS[pi]]);
     }
     const defs = buildPattern(O.PATTERN_KEYS[pi], rng);
-    general.push({ i: found, authored: false, defs: v3 ? setFromRail(defs) : defs });
+    general.push({ i: found, authored: false, defs: v3 ? setFromRail(defs, tier) : defs });
     s = found * ds + spacing * U(rng, O.JITTER[0], O.JITTER[1]);
   }
   // 3. cap general rows by even thinning
@@ -377,7 +378,7 @@ export function standingIntervals(def, W, time, brokenUntil, panelsDown, out) {
 
 export function obstacleHash(defs) {
   let h = 0x811c9dc5; const KINDS = ['pylon', 'barrier_low', 'laser_sweep', 'crusher', 'pulse_ring'];
-  for (const d of defs) { h = hashStep(h, Math.round(d.t * 800)); h = hashStep(h, d.lane + 1); h = hashStep(h, KINDS.indexOf(d.kind)); h = hashStep(h, Math.round(d.phaseOffset * 1e6)); h = hashStep(h, Math.round(d.widthRatio * 1000)); if (d.fromRail) h = hashStep(h, d.fromRail + 8); }
+  for (const d of defs) { h = hashStep(h, Math.round(d.t * 800)); h = hashStep(h, d.lane + 1); h = hashStep(h, KINDS.indexOf(d.kind)); h = hashStep(h, Math.round(d.phaseOffset * 1e6)); h = hashStep(h, Math.round(d.widthRatio * 1000)); if (d.fromRail) h = hashStep(hashStep(h, d.fromRail + 8), Math.round(d.railGap * 100)); }
   return h >>> 0;
 }
 export function padHash(pads) {

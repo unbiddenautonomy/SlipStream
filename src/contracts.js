@@ -618,6 +618,7 @@ export function completeVehicleSpec(spec) {
  * @property {number} widthRatio    Fraction of track width (see per-kind meaning above).
  * @property {-2|-1|1|2} [fromRail] Contract set 12, turrets of version 3: the place counted from the rail on that side instead
  *                                  of the lane's middle (obstacles.js, obstacleX). Absent: the middle of the lane.
+ * @property {number} [railGap]     With fromRail: metres free between the rail and the first turret, and between two turrets.
  */
 
 /**
@@ -645,6 +646,7 @@ export function validateObstacleDef(def) {
   if (!(def.frequency >= 0)) problems.push('frequency must be >= 0');
   if (!(def.widthRatio > 0 && def.widthRatio < 1)) problems.push('widthRatio must be in (0, 1)');
   if (def.fromRail !== undefined && !(def.kind === 'pylon' && [-2, -1, 1, 2].includes(def.fromRail))) problems.push('fromRail must be -2, -1, 1 or 2, on a pylon');
+  if ((def.fromRail === undefined) !== (def.railGap === undefined) || (def.railGap !== undefined && !(def.railGap > 0))) problems.push('railGap must be > 0 and come with fromRail');
   const dynamic = DYNAMIC_OBSTACLE_KINDS.includes(def.kind);
   if (dynamic && !(def.frequency > 0)) problems.push(`${def.kind} needs frequency > 0`);
   if (!dynamic && def.frequency !== 0) problems.push(`${def.kind} is static: frequency must be 0`);

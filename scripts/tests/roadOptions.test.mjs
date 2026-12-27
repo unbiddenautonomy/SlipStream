@@ -91,12 +91,12 @@ test('version 3: a hard row has 2 s of clear road before it at the reference spe
   assert.equal(rowGap(old, defs('laser_sweep'), MIN_SPACING), MIN_SPACING, 'an old layout keeps the old rule');
 });
 
-test('version 3: a side turret stands 4 m from the rail, a turret beside it 4 m further, and the corridor stays free', () => {
-  assert.equal(O3.RAIL_GAP, 4);
+test('version 3: a side turret stands 4 m from the rail (3.3 m on the hardest tier), a turret beside it as far again, and the corridor stays free', () => {
+  assert.deepEqual(O3.RAIL_GAP, [4, 4, 4, 3.3]);
   const iv = [0, 0, 0, 0], seen = [0, 0];
   for (const tr of tracks) for (const track of [tr, roadVariant(tr, { roadWidth: 0.8 }), roadVariant(tr, { roadWidth: 1.2 })]) for (const row of prepRows(track)) {
-    const W = row.W, gap = Math.min(4, O3.RAIL_SHARE * W), span = (d) => { blockedIntervals(d, W, 0, iv); return [iv[0], iv[1]]; };
-    if (track === tr) assert.ok(gap > 3.9, `${gap.toFixed(2)} m on the narrowest standard road`);
+    const W = row.W, want = O3.RAIL_GAP[tr.recipe.tier], gap = Math.min(want, O3.RAIL_SHARE * W), span = (d) => { blockedIntervals(d, W, 0, iv); return [iv[0], iv[1]]; };
+    if (track === tr) assert.equal(gap, want, 'the standard road has room for all of it');
     const first = row.defs.filter((d) => Math.abs(d.fromRail) === 1), second = row.defs.find((d) => Math.abs(d.fromRail) === 2);
     for (const d of row.defs) if (d.kind === 'pylon' && d.lane !== 0) assert.equal(d.fromRail, d.lane);
     for (const d of first) { const [lo, hi] = span(d); assert.ok(Math.abs((d.lane > 0 ? W / 2 - hi : lo + W / 2) - gap) < 1e-9); seen[0]++; }

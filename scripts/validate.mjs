@@ -248,13 +248,13 @@ export const LIMITS = Object.freeze({
     // jets 0x0e98f684, 0x72d383c6, 0x786cc2aa, 0x9839f62a
     // re-pinned when the reset got shorter (RESPAWN_TIME 1.4 to 0.7) and cars tougher (DURABILITY): before it speed 0xda097365, combat
     // 0x398d42f6, fast 0x07c00d82, jets in Combat 0x08d33607, 0x2c33e3b1. laps and the jets in Speed did not move
-    // re-pinned for the circuits of grammar version 3 (loops, spirals, higher hills, hard rows 2 s apart, turrets 4 m from the rail) and the wreck speed of
+    // re-pinned for the circuits of grammar version 3 (loops, spirals, higher hills, hard rows 2 s apart, turrets 4 or 3.3 m from the rail) and the wreck speed of
     // 260 km/h: before it laps 0xac1e7147, speed 0xed30a77c, combat 0xd653b340, fast 0xc6c644d2, jets 0x423b2ecd, 0xf330685b.
     // The jet courses are what they were, and their two values did not move
-    22: { laps: 0x17d591b6, speed: 0x6f33e8fa, combat: 0xd6cafdf2, fast: 0xcec2f587,
-      jetSpeed: 0xcd228cb4, jetCombat: 0xe91268c4, jetCourseSpeed: 0x9cbc5e1f, jetCourseCombat: 0xcfa2099d },
-    24: { laps: 0x17d591b6, speed: 0x6f33e8fa, combat: 0xd6cafdf2, fast: 0xcec2f587,
-      jetSpeed: 0xcd228cb4, jetCombat: 0xe91268c4, jetCourseSpeed: 0x9cbc5e1f, jetCourseCombat: 0xcfa2099d },
+    22: { laps: 0xf7736355, speed: 0xb57fbd05, combat: 0xf1bb5c81, fast: 0xda8b6b22,
+      jetSpeed: 0xbde40e74, jetCombat: 0x51f7de17, jetCourseSpeed: 0x9cbc5e1f, jetCourseCombat: 0xcfa2099d },
+    24: { laps: 0xf7736355, speed: 0xb57fbd05, combat: 0xf1bb5c81, fast: 0xda8b6b22,
+      jetSpeed: 0xbde40e74, jetCombat: 0x51f7de17, jetCourseSpeed: 0x9cbc5e1f, jetCourseCombat: 0xcfa2099d },
   },
 });
 

@@ -18,6 +18,9 @@ const JET_ONLY = new Set(['barrel_roll', 'deflect', 'ring', 'boundary']);   // S
 const J = TUNING.jet;
 const TIME_LIMIT_PER_LAP = 140;
 const INSIDE = 0.05;                              // m a car may be inside a solid or another car after a step
+// but for a car that comes down on another from a jump (carContact.js, `sunk`): the two slide apart at SINK_V, so what they
+// overlap has to shrink every step, to nothing. SLIDE is nine tenths of a step of it: their own speeds move them a little too
+const SLIDE = 0.9 * TUNING.contact.SINK_V * FIXED_DT;
 
 /**
  * @param {object} track
@@ -37,7 +40,7 @@ export function runRace(track, opts = {}) {
     unfinished: 0, falls: 0, stuck: 0, landings: 0, hardLandings: 0, wall: 0, bumps: 0, obstacleHits: 0, weaponHits: 0,
     hits: 0, nearMisses: 0, vMax: 0, winnerLap: null, overdrive: 0, boostPads: 0, hops: 0, flowSum: 0, flowSamples: 0,
     limps: 0, spread: null, orderChanges: 0, rowsActive: 0, rowsAll: 0, rowCrossings: 0, shieldBlocks: 0, projectileBlocks: 0,
-    fired: {}, pickups: 0, absorbs: 0, limpHitWrecks: 0, hash: 0x811c9dc5, violations: [], counts: {},
+    fired: {}, pickups: 0, absorbs: 0, limpHitWrecks: 0, landedOn: 0, hash: 0x811c9dc5, violations: [], counts: {},
     ranks: null, overdriveBy: new Array(n).fill(0),     // per racer id: final rank, seconds of Overdrive (lists: sumRaces skips them)
   };
   const fail = (msg) => { if (st.violations.length < (opts.maxViolations ?? 20)) st.violations.push(`${st.id} t=${race.time.toFixed(3)}: ${msg}`); };
@@ -55,7 +58,7 @@ export function runRace(track, opts = {}) {
   st.rowCrossings = st.rowsActive * laps * n;
 
   const progress = race.racers.map((r) => r.progress);
-  const finishedBefore = new Array(n).fill(false);
+  const finishedBefore = new Array(n).fill(false), sinking = new Float64Array(n * n);
   const limpOpen = new Array(n).fill(false);
   let order = race.racers.map((r) => r.rank).join(',');
   const onEvent = (e) => {
@@ -114,7 +117,12 @@ export function runRace(track, opts = {}) {
       } else {
         if (r.barrelTimer !== 0 || r.barrelCooldown !== 0 || r.boundary !== 0) fail(`racer ${i}: a car carries jet state`);
         if (race.solids.overlap(i) > INSIDE) fail(`racer ${i}: ${race.solids.overlap(i).toFixed(3)} m inside a solid`);
-        for (let j = i + 1; j < n; j++) if (race.contacts.overlap(i, j) > INSIDE) fail(`racer ${i}: ${race.contacts.overlap(i, j).toFixed(3)} m inside racer ${j}`);
+        for (let j = i + 1; j < n; j++) {
+          const deep = race.contacts.overlap(i, j), was = sinking[i * n + j], landed = was > 0 ? deep <= was - SLIDE : r.isAirborne || race.racers[j].isAirborne;
+          if (deep > INSIDE && !landed) fail(`racer ${i}: ${deep.toFixed(3)} m inside racer ${j}`);
+          if (deep > INSIDE && was === 0 && landed) st.landedOn++;
+          sinking[i * n + j] = deep > INSIDE ? deep : 0;
+        }
       }
       if (r.rank >= 1 && r.rank <= n) ranks[r.rank - 1]++;
       if (r.progress < progress[i]) fail(`racer ${i}: progress went from ${progress[i]} to ${r.progress}`);
