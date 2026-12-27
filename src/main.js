@@ -632,6 +632,7 @@ function openGarage() {
   v.scene.show(shownBuild());
   v.ui.root.classList.remove('hidden');
   studio.close(); title.close(); closeOverlays(); infoLine.classList.add('hidden');
+  if (cinema) cinema.off();                            // the menu's film pass would blur the showroom: it only knows the menu's camera
   const size = viewSize();
   v.scene.setFrame(v.ui.freeRect(), size.w, size.h);     // freeRect measures the shown overlay
   if (!v.compiled) {
