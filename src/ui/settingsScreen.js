@@ -2,7 +2,8 @@
 //
 //   createSettingsScreen(root, deps) -> { open(), close(), isOpen(), refresh(), dispose() }
 //   deps = { settings, saveSettings(), onSound(), quality(), setQuality(level), setRoadSkin(skin), isTouch(), setControls(change),
-//            controlNote(), canVibrate, homeHint, notices(), resetProgress() or null, onOpen(), onClose() }
+//            controlNote(), canVibrate, homeHint, notices(), resetProgress() or null, onOpen(), onClose(),
+//            shop: false while the shop is shelved (Reset does not speak of credits) }
 //
 // Every change applies at once and is stored; there is nothing to confirm but Reset progress, which asks for a typed word.
 // A page over the landing menu like the cups screen (.meta-screen in ui.css); keys pressed inside belong to it.
@@ -68,7 +69,7 @@ export function createSettingsScreen(root, deps) {
   const warn = el('div', 'st-warn', progress);
   let resetBox = null, resetInput = null;
   if (deps.resetProgress) {
-    const box = row(progress, 'Start over', 'Removes credits, medals, unlocks, cups and streaks');
+    const box = row(progress, 'Start over', deps.shop === false ? 'Removes medals, cups and streaks' : 'Removes credits, medals, unlocks, cups and streaks');
     btn(box, 'Reset progress', () => { resetBox.classList.toggle('hidden'); resetInput.value = ''; resetGo.disabled = true; resetInput.focus(); });
     resetBox = el('div', 'st-row set-reset hidden', progress);
     el('span', 'ms-note', resetBox, 'Type RESET to remove them all:');

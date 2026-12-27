@@ -1,8 +1,9 @@
 // src/ui/menuLines.js — what the landing menu says beside its entries, pure: the next track, the fitted car, cups held and
 // today's race. main.js passes the game's state; titleScreen.js shows the answer.
 //
-//   menuLines({ recipe, track, settings, loadout, meta, touch, best, toNextDay, quality, dailyWorld }) -> the view of createTitleScreen (titleScreen.js)
+//   menuLines({ recipe, track, settings, loadout, meta, touch, shop, best, toNextDay, quality, dailyWorld }) -> the view of createTitleScreen (titleScreen.js)
 //     best: the stored best lap in seconds, or null    toNextDay: milliseconds until the daily changes
+//     shop: false while the shop is shelved (progression.js, SHOP): no credits, and the daily does not say what it pays
 import { DEFAULT_CAR_SPEC, DIFFICULTY_TIERS } from '../contracts.js';
 import { PARTS, resolveSpec } from '../garage/carParts.js';
 import { deriveStats } from '../garage/garageStats.js';
@@ -26,8 +27,8 @@ export function cupsLine(state, run) {
   const held = CUPS.filter((c) => state.cups[c.id] && state.cups[c.id].best >= 1 && state.cups[c.id].best <= TROPHY_IDS.length).length;      // best is a place, 1 to 8
   return held ? `${held} of ${CUPS.length} trophies` : `${CUPS.length} cups of ${CUP.RACES} races`;
 }
-/** Today's race: what it still pays, or the days in a row. */
-export const dailyLine = (d) => (d.multiplier > 1 ? `Pays ×${d.multiplier} today` : `Done today · ${plural(d.streak, 'day')} in a row`);
+/** Today's race: what it still pays (without a shop: that it is there), or the days in a row. */
+export const dailyLine = (d, shop = true) => (d.multiplier > 1 ? (shop ? `Pays ×${d.multiplier} today` : 'New track today') : `Done today · ${plural(d.streak, 'day')} in a row`);
 
 /** The best trophy held, as the metal it is made of; gold is what there is to win while there is none. */
 export function bestTrophy(state) {
@@ -56,13 +57,13 @@ export function menuFacts({ recipe, track = null, settings, loadout, meta, best 
   };
 }
 
-export function menuLines({ recipe, track = null, settings, loadout, meta, touch, ...more }) {
+export function menuLines({ recipe, track = null, settings, loadout, meta, touch, shop = true, ...more }) {
   const chassis = PARTS[loadout.parts.chassis], paint = LIVERIES[loadout.liveryId];
   return {
     race: { name: recipe.name, detail: `${DIFFICULTY_TIERS[recipe.tier]} · ${raceLine(settings)}`, outline: track && track.recipe === recipe ? trackOutline(track) : '' },
     tracks: `${officialKeys().size} to race`,
     car: { name: chassis ? chassis.name : '', detail: paint ? paint.name : '' },
-    cups: cupsLine(meta.getState(), meta.cupRun()), daily: dailyLine(meta.daily()),
-    credits: creditsText(meta.getState().credits), touch, facts: menuFacts({ recipe, track, settings, loadout, meta, ...more }),
+    cups: cupsLine(meta.getState(), meta.cupRun()), daily: dailyLine(meta.daily(), shop),
+    credits: shop ? creditsText(meta.getState().credits) : null, touch, facts: menuFacts({ recipe, track, settings, loadout, meta, ...more }),
   };
 }

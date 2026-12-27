@@ -4,7 +4,8 @@
 //   renderAward(parent, summary, { credits, animate }) -> void
 //     summary = metaGame.lastSummary(): { award, daily, cup }. The award lines in order with their labels, the total and
 //     the new balance (counted up over half a second unless `animate` is false), then the medal row: the four medal
-//     times, this race's best lap and the medal held, with "new" on a medal just earned.
+//     times, this race's best lap and the medal held, with "new" on a medal just earned. Without `credits` (the shop is
+//     shelved: progression.js, SHOP) only the medal row.
 //   medalMark(parent, k) · creditsText(n) · AWARD_LABELS · MEDAL_NAMES · awardLabel(id)
 //
 // Plain DOM over the canvas, styled in ui.css. Colour is never the only signal: every disc carries its name.
@@ -76,16 +77,16 @@ function countUp(pairs, animate) {
  * The award block of the results screen.
  * @param {HTMLElement} parent
  * @param {{award: object|null, daily: object|null, cup: object|null}|null} summary
- * @param {{credits?: number, animate?: boolean}} [opts]  credits: the balance after the race
+ * @param {{credits?: number|null, animate?: boolean}} [opts]  credits: the balance after the race, or null: no line speaks of credits
  */
 export function renderAward(parent, summary, { credits = 0, animate = true } = {}) {
-  const a = summary && summary.award;
-  if (!a) return null;
+  const a = summary && summary.award, paid = credits !== null;
+  if (!a || !(paid || a.times)) return null;
   const box = el('div', 'award', parent);
   const daily = summary.daily, extra = daily ? daily.bountyCredits + daily.streakCredits : 0;
   const total = a.total + extra, x3 = daily && daily.multiplier > 1;
   const counts = [];
-  if (a.lines.length || extra) {
+  if (paid && (a.lines.length || extra)) {
     const list = el('div', 'award-lines', box);
     for (const line of a.lines) {
       const r = el('div', 'award-line', list);
@@ -96,13 +97,15 @@ export function renderAward(parent, summary, { credits = 0, animate = true } = {
     if (daily && daily.bountyCredits) { const r = el('div', 'award-line', list); el('span', 'award-label', r, 'Daily bounties'); el('span', 'award-credits', r, '+' + creditsText(daily.bountyCredits)); }
     if (daily && daily.streakCredits) { const r = el('div', 'award-line', list); el('span', 'award-label', r, `Daily streak (${daily.streak})`); el('span', 'award-credits', r, '+' + creditsText(daily.streakCredits)); }
   }
-  const sum = el('div', 'award-sum', box);
-  el('span', 'award-label', sum, 'Credits earned');
-  const totalN = creditsMark(sum, animate ? 0 : total, 'award-total');
-  const bal = el('div', 'award-line', box);
-  el('span', 'award-label', bal, 'Balance');
-  const balN = creditsMark(bal, animate ? credits - total : credits, 'award-balance');
-  counts.push([totalN, 0, total], [balN, credits - total, credits]);
+  if (paid) {
+    const sum = el('div', 'award-sum', box);
+    el('span', 'award-label', sum, 'Credits earned');
+    const totalN = creditsMark(sum, animate ? 0 : total, 'award-total');
+    const bal = el('div', 'award-line', box);
+    el('span', 'award-label', bal, 'Balance');
+    const balN = creditsMark(bal, animate ? credits - total : credits, 'award-balance');
+    counts.push([totalN, 0, total], [balN, credits - total, credits]);
+  }
   if (a.times) {
     const row = el('div', 'medal-row', box);
     a.times.forEach((t, k) => {
@@ -130,9 +133,9 @@ export function renderAward(parent, summary, { credits = 0, animate = true } = {
  * "Race n of 4"; after the fourth race the trophy, the prize, the champion bonus and the difficulty it opens.
  * @param {{cupId, race, done, standings, place, trophy, prize, champion}} cup   metaGame.lastSummary().cup
  * @param {object[]} results  the race's RaceResults
- * @param {{opens?: number}} info  opens: the difficulty whose cups this result opened, or -1
+ * @param {{opens?: number, shop?: boolean}} info  opens: the difficulty whose cups this result opened, or -1; shop: false, the prize is not shown
  */
-export function renderCupSummary(parent, cup, results, { opens = -1 } = {}) {
+export function renderCupSummary(parent, cup, results, { opens = -1, shop = true } = {}) {
   const def = getCup(cup.cupId);
   if (!def) return null;
   const box = el('div', 'cup-summary', parent);
@@ -152,8 +155,8 @@ export function renderCupSummary(parent, cup, results, { opens = -1 } = {}) {
   if (cup.done) {
     const res = el('div', 'cup-result', box);
     if (cup.trophy >= 0) trophyMark(res, cup.trophy); else el('span', '', res, `Place ${cup.place}: no trophy`);
-    if (cup.prize > 0) el('span', 'award-credits', res, `Prize +${cup.prize.toLocaleString('en-US')}`);
-    if (cup.champion >= 0) el('div', 'award-note', box, `${DIFFICULTY_TIERS[cup.champion]} champion: gold in all four ${DIFFICULTY_TIERS[cup.champion]} cups (bonus included in the prize)`);
+    if (shop && cup.prize > 0) el('span', 'award-credits', res, `Prize +${cup.prize.toLocaleString('en-US')}`);
+    if (cup.champion >= 0) el('div', 'award-note', box, `${DIFFICULTY_TIERS[cup.champion]} champion: gold in all four ${DIFFICULTY_TIERS[cup.champion]} cups${shop ? ' (bonus included in the prize)' : ''}`);
     if (opens >= 0) el('div', 'award-note', box, `${DIFFICULTY_TIERS[opens]} cups are open`);
   }
   return box;
@@ -165,7 +168,7 @@ export function renderCupSummary(parent, cup, results, { opens = -1 } = {}) {
  * @param {{bounties: boolean[], streak: number, streakCredits: number, firstOfDay: boolean}} daily  lastSummary().daily
  * @param {{texts: string[], held: boolean[]}} info  the bounties' lines and the day's ticks after this run
  */
-export function renderDailySummary(parent, daily, { texts = [], held = [], counted = true, thisLap = null } = {}) {
+export function renderDailySummary(parent, daily, { texts = [], held = [], counted = true, thisLap = null, shop = true } = {}) {
   const box = el('div', 'daily-summary', parent);
   el('div', 'cup-head', box, `Daily Challenge · ${daily.dayKey}`);
   const list = el('ul', 'daily-bounties', box);
@@ -176,7 +179,7 @@ export function renderDailySummary(parent, daily, { texts = [], held = [], count
     el('span', '', li, t);
     el('span', 'award-x3', li, now ? 'this run' : before ? 'earlier today' : '');
   });
-  if (daily.firstOfDay) el('div', 'award-note', box, `Streak ${daily.streak}: +${creditsText(daily.streakCredits)}`);
+  if (shop && daily.firstOfDay) el('div', 'award-note', box, `Streak ${daily.streak}: +${creditsText(daily.streakCredits)}`);
   else el('div', 'award-note', box, `Streak ${daily.streak}`);
   const best = dailyBestLine(daily, { counted: counted !== false, lapS: thisLap });
   if (best) el('div', 'award-note daily-best', box, best);

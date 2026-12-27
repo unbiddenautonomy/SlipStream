@@ -30,7 +30,7 @@ import {
 import { getRecipe as getCarRecipe, makeRandomRecipe, seedFromText, recordKey } from './tracks/catalog.js';
 import { buildCourse, getJetRecipe } from './tracks/jetCourses.js';
 import { createMetaGame } from './meta/metaGame.js';
-import { medalTimes, priceOf, medalFor } from './meta/progression.js';
+import { medalTimes, priceOf, medalFor, SHOP } from './meta/progression.js';
 import { officialKey } from './meta/officialTracks.js';
 import { dayKeyOf, msToNextDay, trackTag } from './meta/dailyChallenge.js';
 import { shortRoll } from './render/jetPose.js';
@@ -198,7 +198,7 @@ photo.setRenderer(() => pipeline.render(scene.scene, photo.camera, 0));
 let photoFrom = 'paused';
 // Stage 5 (prompt 8.1): the progression. Medals are stored and paid only on the 150 official pairs: the catalog circuits
 // as a car and the Jet-Extreme courses as a jet. The clock is read here, never under src/meta/.
-const meta = createMetaGame({ storage, today: () => dayKeyOf(new Date()), officialKey, onChange: () => refreshMetaUi() });
+const meta = createMetaGame({ storage, today: () => dayKeyOf(new Date()), officialKey, shop: SHOP.open, onChange: () => refreshMetaUi() });
 const isUnlocked = (kind, id) => meta.hooks.isUnlocked(kind, id);
 const garage = createGarageHooks({ storage, isUnlocked });
 // Chassis saved as model files. Where one is missing or late its generated stand-in is shown; the menu and an open garage
@@ -281,7 +281,7 @@ const studio = createTrackStudio(ui, {
   garage: () => openGarage(),
   onJetOptions: (key) => applyJetOption(key),
   meta: {                                             // Stage 5: credits, medals, the jet tiers
-    credits: () => meta.getState().credits,
+    credits: SHOP.open ? () => meta.getState().credits : null,
     medalOf: (key) => meta.medalOf(key),
     isUnlocked, priceOf,
     buy: (kind, id) => meta.buy(kind, id),
@@ -304,7 +304,7 @@ function quickRecipe() {
 const title = createTitleScreen(ui, {
   view: () => { const recipe = quickRecipe(), best = loadBest(recordKey(recipe, vehicleFor(recipe))); return menuLines({
     recipe, track: state.track, settings, loadout: garage.getLoadout(), meta, touch: input.lastDevice === 'touch',
-    best: best ? best.lapTime : null, toNextDay: msToNextDay(new Date()), quality: pipeline.quality, dailyWorld: pictured.daily,
+    shop: SHOP.open, best: best ? best.lapTime : null, toNextDay: msToNextDay(new Date()), quality: pipeline.quality, dailyWorld: pictured.daily,
   }); },
   onPick: (id) => { audio.ui('pick'); pickTitle(id); },
   onChoose: (id, byHand) => { if (byHand) audio.ui('move'); if (state.show) state.show.favour(id); },
@@ -321,7 +321,7 @@ window.addEventListener('pointermove', (e) => {
 });
 metaViews.add(() => title.refresh());
 const settingsScreen = createSettingsScreen(ui, {
-  settings, saveSettings: () => saveSettings(settings),
+  settings, saveSettings: () => saveSettings(settings), shop: SHOP.open,
   onSound: () => applySound(),
   quality: () => pipeline.quality, setQuality: (level) => applyQuality(level),
   setRoadSkin: (skin) => { settings.roadSkin = skin; saveSettings(settings); setRoadSkin(skin); },
@@ -445,7 +445,7 @@ const backToMenu = () => (state.home === 'title' ? backToTitle() : toStudio());
 // ---------------------------------------------------------------------------------------------------------------
 const cupsScreen = createCupsScreen(ui, {
   onOpen: () => { dailyCard.close(); settingsScreen.close(); coverTitle(); },
-  state: () => meta.getState(), cupRun: () => meta.cupRun(), isUnlocked,
+  state: () => meta.getState(), cupRun: () => meta.cupRun(), isUnlocked, shop: SHOP.open,
   trackName: (id) => (getRecipe(id) || { name: id }).name,
   defaultVehicle: () => (settings.vehicle === 'jet' ? 'jet' : 'car'),
   onStart: (id, opts) => { if (meta.startCup(id, opts)) runCupRace(); },
@@ -474,7 +474,7 @@ function dailyCardView() {
 }
 const raceOfferFor = (c) => raceOffer(c.track, c.laps, c.vehicle, 0);
 const dailyCard = createDailyCard(ui, {
-  onStart: () => startDaily(), onClose: () => uncoverTitle(),
+  onStart: () => startDaily(), onClose: () => uncoverTitle(), shop: SHOP.open,
   msLeft: () => msToNextDay(new Date()), onNewDay: () => redrawDaily(),
   // the daily's link opens as a challenge on that track, not as the receiver's daily (hardening prompt 5.3 e)
   onShare: () => { const c = shownDaily && shownDaily.challenge; if (c) openShare(c.track.recipe, c.vehicle, c.track); },
@@ -612,7 +612,7 @@ function ensureGarageView() {
       else if (name === 'test') { if (!jet) withTrack(() => { garageReturn = true; hideGarage(); startRace('testDrive'); }); }
       else if (name === 'reset') { const fitted = jet ? garage.resetJet() : garage.reset(); panel.setLoadout(fitted); lab.show(fitted); }
     },
-    shop: {                                           // Stage 5: prices, Buy and the Sandbox switch
+    shop: !SHOP.open ? null : {                       // Stage 5: prices, Buy and the Sandbox switch
       priceOf, credits: () => meta.getState().credits, sandbox: () => meta.getState().sandbox,
       buy: (kind, id) => meta.buy(kind, id),
       setSandbox: (on) => { meta.setSandbox(on); if (!on) resanitizeLoadout(); },
@@ -942,12 +942,12 @@ function showResults() {
   const summary = meta.lastSummary(), d = summary && summary.daily;
   const counted = state.raceMeta.standard === true && state.raceMeta.autopilot !== true;     // the rule of a medal
   const myLap = (state.race.results.find((r) => r.isPlayer) || {}).bestLapTime;
-  const dailyInfo = d ? { texts: dailyChallenge(d.dayKey, state.raceMeta.attempt).bounties.map((b) => b.text(d.offer)), held: dailyView(meta.getState(), d.dayKey).bounties, counted, thisLap: Number.isFinite(myLap) ? myLap : null }
+  const dailyInfo = d ? { texts: dailyChallenge(d.dayKey, state.raceMeta.attempt).bounties.map((b) => b.text(d.offer)), held: dailyView(meta.getState(), d.dayKey).bounties, counted, thisLap: Number.isFinite(myLap) ? myLap : null, shop: SHOP.open }
     : state.raceKind === 'daily' ? { counted: false } : null;
   const me = state.race.results.find((r) => r.isPlayer), friendLap = state.raceKind === 'challenge' && state.raceSpec && state.raceSpec.ghostRecord ? state.raceSpec.ghostRecord.lapTime : null;
   const challengeLine = friendLap === null ? '' : !me || me.bestLapTime === null ? 'No lap to compare with the ghost'
     : me.bestLapTime < friendLap ? `You beat the ghost by ${(friendLap - me.bestLapTime).toFixed(2)} s` : `The ghost was ${(me.bestLapTime - friendLap).toFixed(2)} s faster`;
-  state.resultsData = { results: state.race.results, summary, credits: meta.getState().credits, cupInfo: { opens: opened }, dailyInfo, challengeLine };
+  state.resultsData = { results: state.race.results, summary, credits: SHOP.open ? meta.getState().credits : null, cupInfo: { opens: opened, shop: SHOP.open }, dailyInfo, challengeLine };
   hud.show('results', { ...state.resultsData, index: 0 });
   input.clearEdges();
 }
