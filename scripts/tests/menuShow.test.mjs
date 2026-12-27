@@ -1,6 +1,7 @@
 // The race behind the landing menu: which camera comes next, and that the cameras do their job on real tracks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { createRaceConfig, createRacerState, createVehicleSpec } from '../../src/contracts.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
@@ -113,4 +114,10 @@ test('wipe: the work is done once, under cover; with reduced motion at once', as
     await new Promise((go) => setTimeout(go, 1000 * WIPE.cover + 60)); assert.equal(n, 2); assert.equal(w.busy, false);
     await new Promise((go) => setTimeout(go, 1000 * WIPE.leave + 120)); assert.equal(made[2].className, 'wipe hidden');
   } finally { delete globalThis.document; delete globalThis.requestAnimationFrame; }
+});
+
+test('the film look stays in the menu: every way out of it takes the film pass out', () => {
+  const main = fs.readFileSync('src/main.js', 'utf8'), body = (name) => { const at = main.indexOf(`\nfunction ${name}(`); assert.ok(at > 0, name); return main.slice(at, main.indexOf('\n}', at)); };
+  assert.match(body('endShow'), /cinema\.off\(\)/); assert.match(body('openGarage'), /cinema\.off\(\)/, 'the garage keeps the show, but not its film pass');
+  assert.match(body('toStudio'), /endShow\(\)/);
 });
