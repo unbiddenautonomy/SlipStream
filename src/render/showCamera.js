@@ -15,6 +15,7 @@
 import { Vector3 } from 'three';
 import { deltaT, wrap01, createTrackFrame } from '../contracts.js';
 import { jetToWorld } from '../engine/jetPhysics.js';
+import { obstacleX } from '../engine/obstacles.js';
 import { clamp, lerp, smoothstep } from '../engine/prng.js';
 
 /**
@@ -168,7 +169,7 @@ export function createShowCamera(camera) {
     const L = v.track.length, t = v.car.t + s / L, half = v.track.getFrameAt(wrap01(t), fr).width / 2;
     for (const d of v.obstacles) {
       const ds = deltaT(wrap01(t), d.t) * L;
-      if (ds > -4 && ds < LANE_LOOK && Math.abs(d.lane * half * 2 / 3 - x) < d.widthRatio * half + 1.6) return 1;
+      if (ds > -4 && ds < LANE_LOOK && Math.abs(obstacleX(d, 2 * half) - x) < d.widthRatio * half + 1.6) return 1;
     }
     return 0;
   }

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createJetSpec } from '../../src/contracts.js';
 import { buildCatalog } from '../../src/tracks/catalog.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
-import { MIN_SPACING, O3, isHardRow, obstacleHash, padHash, prepRows, rowGap, validateFairness } from '../../src/engine/obstacles.js';
+import { MIN_SPACING, O, O3, blockedIntervals, isHardRow, largestFreeInterval, obstacleHash, obstacleX, padHash, prepRows, rowGap, validateFairness } from '../../src/engine/obstacles.js';
 import { OPTIONS, OPTION_KEYS, isStandard, optionValue, optionsLine, roadVariant, sameRoad } from '../../src/engine/roadOptions.js';
 import { createStorage, loadSettings } from '../../src/engine/storage.js';
 import { runRace } from '../lib/raceHarness.mjs';
@@ -89,6 +89,23 @@ test('version 3: a hard row has 2 s of clear road before it at the reference spe
   assert.ok(hard >= 5 && least >= 199, `${hard} hard rows, the closest ${least.toFixed(0)} m behind another`);
   const old = buildTrack({ ...SAMPLE[0], v: 2 });
   assert.equal(rowGap(old, defs('laser_sweep'), MIN_SPACING), MIN_SPACING, 'an old layout keeps the old rule');
+});
+
+test('version 3: a side turret stands 4 m from the rail, a turret beside it 4 m further, and the corridor stays free', () => {
+  assert.equal(O3.RAIL_GAP, 4);
+  const iv = [0, 0, 0, 0], seen = [0, 0];
+  for (const tr of tracks) for (const track of [tr, roadVariant(tr, { roadWidth: 0.8 }), roadVariant(tr, { roadWidth: 1.2 })]) for (const row of prepRows(track)) {
+    const W = row.W, gap = Math.min(4, O3.RAIL_SHARE * W), span = (d) => { blockedIntervals(d, W, 0, iv); return [iv[0], iv[1]]; };
+    if (track === tr) assert.ok(gap > 3.9, `${gap.toFixed(2)} m on the narrowest standard road`);
+    const first = row.defs.filter((d) => Math.abs(d.fromRail) === 1), second = row.defs.find((d) => Math.abs(d.fromRail) === 2);
+    for (const d of row.defs) if (d.kind === 'pylon' && d.lane !== 0) assert.equal(d.fromRail, d.lane);
+    for (const d of first) { const [lo, hi] = span(d); assert.ok(Math.abs((d.lane > 0 ? W / 2 - hi : lo + W / 2) - gap) < 1e-9); seen[0]++; }
+    if (second) { const [lo, hi] = span(second), [a, b] = span(first[0]); assert.ok(Math.abs((second.fromRail > 0 ? a - hi : lo - b) - gap) < 1e-9); seen[1]++; }
+    if (first.length) assert.ok(largestFreeInterval(row.defs, W, 0) >= O.CORRIDOR * W - 1e-6);
+  }
+  assert.ok(seen[0] > 100 && seen[1] > 5, seen.join());
+  const old = buildTrack({ ...SAMPLE[0], v: 2 });
+  assert.ok(old.obstacles.every((d) => d.fromRail === undefined && obstacleX(d, 30) === d.lane * 10), 'an old layout keeps its turrets in the lanes');
 });
 
 test('a race at the ends of all three sliders runs to its end, for cars and for jets', () => {

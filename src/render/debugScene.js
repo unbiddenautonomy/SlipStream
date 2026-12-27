@@ -13,7 +13,7 @@ import {
   Scene, SphereGeometry, Vector3,
 } from 'three';
 import { THEME_PALETTES, createStageHooks, createTrackFrame, laneCenterX } from '../contracts.js';
-import { blockedIntervals, O } from '../engine/obstacles.js';
+import { blockedIntervals, obstacleX, O } from '../engine/obstacles.js';
 import { surfaceBasis } from '../engine/trackProfile.js';
 
 const RINGS = 1600;
@@ -213,7 +213,7 @@ export function createDebugScene() {
     };
     // static placements and per-obstacle data
     byKind.pylon.forEach((d, k) => {
-      track.getFrameAt(d.t, fr); const W = fr.width, h = (d.widthRatio * W) / 2, c = laneCenterX(d.lane, W);
+      track.getFrameAt(d.t, fr); const W = fr.width, h = (d.widthRatio * W) / 2, c = obstacleX(d, W);
       st.base.set(d.id, poseAt(d.t, c, 3, 2 * h, 6, 2 * h, new Matrix4()));
       st.pylon.setMatrixAt(k, st.base.get(d.id));
     });
