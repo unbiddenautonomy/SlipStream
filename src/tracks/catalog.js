@@ -115,9 +115,9 @@ export function trackKey(recipe) {
 }
 
 /**
- * The key best laps and ghosts are stored under: the trackKey for cars, the trackKey + '-jet' for jets, so a jet lap of
- * a car circuit never replaces the car's record (Stage 4).
+ * The key best laps and ghosts are stored under: the trackKey for cars, the trackKey + '-jet2' for jets, so a jet lap of
+ * a car circuit never replaces the car's record (Stage 4). '-jet' held the laps flown before there were gates.
  */
 export function recordKey(recipe, vehicleType = 'car') {
-  return vehicleType === 'jet' ? `${trackKey(recipe)}-jet` : trackKey(recipe);
+  return vehicleType === 'jet' ? `${trackKey(recipe)}-jet2` : trackKey(recipe);
 }

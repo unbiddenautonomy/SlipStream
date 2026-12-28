@@ -61,6 +61,7 @@ import { createThemeManager, THEME_DEFS } from './themes/themeManager.js';
 import { resolveQuality, nextQuality, createResolutionState, resolutionStep } from './render/quality.js';
 import { resolveRoadSkin } from './render/roadSkins.js';
 import { createCameraRig } from './render/cameraRig.js';
+import { createGateMark } from './render/gateMark.js';
 import { createInput } from './ui/input.js';
 import { createDevice, startsAsTouch } from './ui/device.js';
 import { viewSize, watchViewport } from './ui/viewport.js';
@@ -121,6 +122,7 @@ if (themes) themes.setRoadSkin(params.get('road') ?? settings.roadSkin);
 const scene = useWorld ? createWorldScene({ pipeline, themes, camera }) : createDebugScene();
 if (!useWorld) { pipeline.setBloomStrength(0); scene.scene.background = new Color(0x05070d); }
 const cameraRig = createCameraRig(camera);
+const gateMark = createGateMark(camera);              // where the player's next gate stands on the screen
 /** 6.15 item 7: in first person the world scene hides the player's car and shows the cockpit visor, whose band replaces
  *  the DOM speed, Flow, Capacitor and weapon readouts (the Studio's orbit camera never is first person). */
 const FP_READOUTS = ['speed', 'flow', 'capacitor', 'weapon'];
@@ -732,7 +734,7 @@ const view = {
   prev: [], racers: [], contactSeen: [],                 // contactSeen: race time of each racer's last contact that was shown
   ghost: null, ghostPrev: newPose(), ghostCur: newPose(), ghostOut: newPose(), ghostWas: false, storedBestLap: null,
   player: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0, speed: 0, vx: 0, yawSlip: 0, boostTimer: 0, vy: 0, steer: 0, barrelTimer: 0, boundary: 0, spinTimer: 0, jet: false },
-  corridor: null, speedScale: 1,                      // a jet race: the race's per-track data (tk.jet) for the camera
+  gate: null, corridor: null, speedScale: 1,                      // a jet race: the race's per-track data (tk.jet) for the camera
 };
 function capturePrev() {
   const rs = state.race.racers, g = state.race.ghost;
@@ -1312,6 +1314,7 @@ renderer.setAnimationLoop((now) => {
     view.cameraRoll = cameraRig.jetRoll || 0;           // the jet camera's roll of the last frame (the pitch ladder shows the rest)
     scene.update(state.race, view, dtScene);
     if (!still) cameraRig.update(view, state.app === 'paused' || state.app === 'resuming' ? 0 : dtReal);
+    view.gate = still ? null : gateMark.update(state.race, view.track);
     hud.update(state.race, view);
     const player = state.race.racers[0], laps = state.race.config.laps;
     audio.update(player, view.track, dtReal, {

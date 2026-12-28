@@ -21,6 +21,7 @@ import { createGhost, ghostStep } from './ghost.js';
 import { create as aiCreate, drive as aiDriveRacer } from './ai.js';
 import { jetSolver, createJetAux, prepJet, resetJet, jetBumps } from './jetPhysics.js';
 import { planJetElements, jetElementsStep, initJetPlanes } from './jetElements.js';
+import { gatesStep } from './jetGates.js';
 import { TUNING } from './tuning.js';
 
 const R = TUNING.race, BU = TUNING.bump, IM = TUNING.impact, SO = TUNING.solid, J = TUNING.jet;
@@ -348,7 +349,7 @@ export function createRace(track, config, options = {}) {
     }
     // 5. slipstream ; 6. car contacts ; 7. obstacle rows ; 8. combat (Combat mode only)
     slipstream(racers, aux, env, dt);
-    if (jetRace) { jetBumps(race, dt); jetElementsStep(race, applyHeavyHit); }
+    if (jetRace) { jetBumps(race, dt); jetElementsStep(race, applyHeavyHit); gatesStep(race); }
     else {
       contacts.step(dt); solids.step(dt); contacts.settle(solids.against);
       for (let id = 0; id < n; id++) {
