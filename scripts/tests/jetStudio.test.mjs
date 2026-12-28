@@ -28,21 +28,21 @@ test('studio: a jet course cannot be raced with Car selected; every circuit can 
 
 test('studio: best laps are read under recordKey, so a jet lap of a circuit has its own record', () => {
   assert.equal(recordKey(circuit, vehicleOf(circuit, 'car')), trackKey(circuit));
-  assert.equal(recordKey(circuit, vehicleOf(circuit, 'jet')), trackKey(circuit) + '-jet');
-  assert.equal(recordKey(course, vehicleOf(course, 'car')), trackKey(course) + '-jet');
+  assert.equal(recordKey(circuit, vehicleOf(circuit, 'jet')), trackKey(circuit) + '-jet2');
+  assert.equal(recordKey(course, vehicleOf(course, 'car')), trackKey(course) + '-jet2');
 });
 
 test('studio: the jet card shows the fixed numbers of the prompt', () => {
   assert.equal(jetCard(), 'Jet · 110 m/s · 30 m/s² · roll 12 % · corridor drain 18 %/s');
 });
 
-test('pause menu: the four jet settings appear in a jet race only, with their state', () => {
+test('pause menu: the five jet settings appear in a jet race only, with their state', () => {
   assert.equal(pauseItems(false, {}), PAUSE_ITEMS);
   const keys = (s) => pauseItems(true, s).map((x) => x[1]);
-  assert.deepEqual(keys({}), ['resume', 'restart', 'quit', 'flightAssist', 'invertPitch', 'doubleTapRoll', 'rollCamera']);
+  assert.deepEqual(keys({}), ['resume', 'restart', 'quit', 'flightAssist', 'levelCamera', 'invertPitch', 'doubleTapRoll', 'rollCamera']);
   const labels = (s) => pauseItems(true, s).slice(3).map((x) => x[0]);
-  assert.deepEqual(labels({ flightAssist: true, invertPitch: false, doubleTapRoll: true, rollCamera: 'steady' }),
-    ['Flight assist: ON (next race)', 'Invert pitch: OFF', 'Double-tap roll: ON', 'Roll camera: STEADY']);
-  assert.deepEqual(labels({ flightAssist: false, invertPitch: true, doubleTapRoll: false, rollCamera: 'spin' }),
-    ['Flight assist: OFF (next race)', 'Invert pitch: ON', 'Double-tap roll: OFF', 'Roll camera: SPIN']);
+  assert.deepEqual(labels({ flightAssist: true, levelCamera: true, invertPitch: false, doubleTapRoll: true, rollCamera: 'steady' }),
+    ['Flight assist: ON (next race)', 'Level camera: ON', 'Invert pitch: OFF', 'Double-tap roll: ON', 'Roll camera: STEADY']);
+  assert.deepEqual(labels({ flightAssist: false, levelCamera: false, invertPitch: true, doubleTapRoll: false, rollCamera: 'spin' }),
+    ['Flight assist: OFF (next race)', 'Level camera: OFF', 'Invert pitch: ON', 'Double-tap roll: OFF', 'Roll camera: SPIN']);
 });

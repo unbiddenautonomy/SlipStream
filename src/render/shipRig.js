@@ -273,7 +273,7 @@ export function createShipRig({ track, prep, def, hooks, quality, carEnv = null 
     const cue = s.cue, model = s.model;
     cue.speed = r.speed; cue.steer = r.steer; cue.throttle = r.throttle; cue.suspension = r.suspension; cue.isAirborne = r.isAirborne;
     cue.driftDir = r.driftDir; cue.driftTier = r.driftTier; cue.isLimpMode = r.isLimpMode; cue.time = clock;
-    cue.overdrive = r.isOverdrive; cue.roll = p.roll;
+    cue.overdrive = r.isOverdrive; cue.roll = p.roll; cue.airBrake = r.airBrakeOpen;
     // a jet's stick, recovered from pitch = gamma + ALPHA_VIS x pitchIn (prompt 8.1); 0 for a car
     cue.pitchIn = s.jet ? Math.max(-1, Math.min(1, (r.pitch - Math.asin(Math.max(-1, Math.min(1, r.vy / Math.max(r.speed, 1))))) / ALPHA_VIS)) : 0;
     s.boost += ((r.boostTimer > 0 || r.isOverdrive ? 1 : 0) - s.boost) * damp(BOOST_RATE, dt);

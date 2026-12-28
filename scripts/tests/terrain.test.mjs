@@ -89,7 +89,7 @@ for (const [rec, spec, world] of [...TRACKS.map((r) => [r, SPEC, 'desert']), ...
 }
 
 test('terrain: a car that falls from a jump or an open bridge never meets the land before it is wrecked', () => {
-  const tr = trackOf(getRecipe('solar_ruins-pro-07')), plan = terrainOf(tr, SPEC), F = tr.frames, per = tr.length / FRAME_COUNT;
+  const tr = trackOf({ ...getRecipe('solar_ruins-pro-07'), v: 2 }), plan = terrainOf(tr, SPEC), F = tr.frames, per = tr.length / FRAME_COUNT;
   const falls = F.map((f) => f.isGap || !f.hasRails);
   assert.ok(F.some((f) => f.isGap) && F.some((f) => !f.isGap && !f.hasRails), 'the circuit has a jump and an open bridge');
   let worst = Infinity, checked = 0;

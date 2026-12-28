@@ -16,7 +16,7 @@ export function controlRows(jet, settings = {}) {
   if (jet) {
     return [...(tilt ? [['Turn the phone', 'bank and turn'], ['Lean back / forward', 'climb / dive'], LEVEL]
       : [['Stick left / right', 'bank and turn'], ['Stick down / up', 'climb / dive']]),
-    ['AIR BRAKE', 'hold'], ['ROLL', 'barrel roll, the way you steer'], OVERDRIVE, WEAPONS];
+    ['AIR BRAKE', 'hold; the thrust is automatic'], ['ROLL', 'barrel roll, the way you steer'], OVERDRIVE, WEAPONS];
   }
   return [...(tilt ? [['Turn the phone', 'steer'], ...(lean ? [['Lean forward / back', 'gas / brake']] : []), LEVEL]
     : settings.touchSteer === 'arrows' ? [['◀ ▶', 'steer']] : [['Stick', `steer; put your thumb anywhere on the ${side}`]]),

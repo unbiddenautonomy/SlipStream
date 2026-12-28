@@ -150,7 +150,7 @@ export function createTrackStudio(root, deps) {
   const lapsSel = sel('Laps', [1, 2, 3, 4, 5].map((n) => [String(n), n]), () => Math.max(1, Math.min(5, settings.laps)), (v) => { settings.laps = Number(v); });
   const rivalsSel = sel('Rivals', [0, 1, 2, 3, 4, 5, 6, 7].map((n) => [String(n), n]), () => settings.aiCount, (v) => { settings.aiCount = Number(v); });
   const skillSel = sel('Skill', SKILLS, () => SKILLS.reduce((b, s) => (Math.abs(s[1] - settings.aiSkill) < Math.abs(b[1] - settings.aiSkill) ? s : b))[1], (v) => { settings.aiSkill = Number(v); });
-  // the jet's four options (prompt 8.9): shown with Jet selected only
+  // the jet's five options (prompt 8.9): shown with Jet selected only
   const jetRow = on(el('div', 'st-row st-opts st-jetopts hidden', panel), 'setup');
   const toggle = (label, key, fmt) => {
     const b = btn(jetRow, '', () => { settings[key] = key === 'rollCamera' ? (settings.rollCamera === 'spin' ? 'steady' : 'spin') : !settings[key]; deps.saveSettings(); if (deps.onJetOptions) deps.onJetOptions(key); renderOptions(); }, 'small');
@@ -159,6 +159,7 @@ export function createTrackStudio(root, deps) {
   const onOff = (v) => (v ? 'on' : 'off');
   const jetToggles = [
     toggle('Flight assist', 'flightAssist', (v) => onOff(v !== false)),
+    toggle('Level camera', 'levelCamera', (v) => onOff(v !== false)),
     toggle('Invert pitch', 'invertPitch', onOff),
     toggle('Double-tap roll', 'doubleTapRoll', (v) => onOff(v !== false)),
     toggle('Roll camera', 'rollCamera', (v) => (v === 'spin' ? 'spin' : 'steady')),

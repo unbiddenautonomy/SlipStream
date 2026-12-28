@@ -41,14 +41,45 @@ export const O2 = Object.freeze({
   CROSSING: 60,                  // metres kept free on both sides of a point where the lap crosses itself, on both roads
 });
 
+/**
+ * GRAMMAR_VERSION 3: what a row asks of a driver sets the metres before it. A single side blocked is dodged in 1.35 s; two
+ * things to read at once (a turret beside the middle one, a crusher beside a turret) or a moving gap (laser, ring) take 2 s:
+ * measured, drivers hit these 2 to 14 times in 100 at 1.35 s and about once or never at 2 s.
+ */
+export const O3 = Object.freeze({
+  HARD_TIME: 2, HARD_PATTERNS: ['P2b', 'L1', 'C2', 'R1'],
+  HARD_SNAP: 160, EASIER: { P2b: 'P2', L1: 'B2', C2: 'C1', R1: 'B2' },   // how far a hard row may move on; what stands there instead
+  // metres from a side turret to the rail by tier, and from it to a turret beside it: room for a car (1.8 m) and a mistake, less
+  // of it on the hardest tier. With the 2.2 to 2.9 m of the versions before, nine tries in ten at that gap were hits. On a narrow
+  // road the share of its width, so that two side turrets always leave the corridor (O.CORRIDOR) between them
+  RAIL_GAP: [4, 4, 4, 3.3], RAIL_SHARE: (1 - O.CORRIDOR - 2 * O.PYLON_WR) / 2,
+});
+/** Metres before a hard row, over metres before any other: the race's thinning scales both alike. */
+const HARD_SCALE = O3.HARD_TIME / O.REACTION_TIME;
+/** Is this row one that needs O3.HARD_TIME? Read from its obstacles, so that the validator and the race agree with the planner. */
+export function isHardRow(defs) {
+  return defs.some((d) => d.kind === 'laser_sweep' || d.kind === 'pulse_ring') || (defs.length === 2 && defs.some((d) => d.lane === 0) && defs.every((d) => d.kind !== 'barrier_low'));
+}
+
 const frac = (x) => x - Math.floor(x);
+
+/**
+ * Where the middle of an obstacle stands on a road of width W, metres from the centreline: its lane, or for a turret with
+ * `fromRail` (version 3) the place counted from the rail on that side, `railGap` metres free before each: 1 the first turret,
+ * 2 the one beside it.
+ */
+export function obstacleX(def, W) {
+  if (!def.fromRail) return def.lane * W / 3;
+  const n = Math.abs(def.fromRail);
+  return Math.sign(def.fromRail) * (W / 2 - n * Math.min(def.railGap, O3.RAIL_SHARE * W) - (n - 0.5) * def.widthRatio * W);
+}
 
 /**
  * Blocked lateral intervals of one obstacle at race time `time`, for a road of width W.
  * Writes [lo, hi] pairs (metres) into `out` and returns the number of intervals (0, 1 or 2).
  */
 export function blockedIntervals(def, W, time, out) {
-  const c = def.lane * W / 3, half = def.widthRatio * W / 2;
+  const c = obstacleX(def, W), half = def.widthRatio * W / 2;
   switch (def.kind) {
     case 'pylon': case 'barrier_low': out[0] = c - half; out[1] = c + half; return 1;
     case 'laser_sweep': { const cc = c + O.LASER_AMP * W * dsin(TAU * (def.frequency * time + def.phaseOffset)); out[0] = cc - half; out[1] = cc + half; return 1; }
@@ -91,6 +122,13 @@ export function buildPattern(key, rng) {
   }
 }
 
+/** Version 3: the turrets of a row stand RAIL_GAP from the rail, and from each other when two stand side by side. No rng() call. */
+function setFromRail(defs, tier) {
+  const side = defs.find((d) => d.kind === 'pylon' && d.lane !== 0);
+  if (side) for (const d of defs) if (d.kind === 'pylon') { d.fromRail = d.lane || 2 * side.lane; d.railGap = O3.RAIL_GAP[tier]; }
+  return defs;
+}
+
 /**
  * Clears the frames of the zone [sA, sB) in metres: i = max(0, floor((sA + TIE_EPS) / ds)), i + 1, ... while i < N and
  * i * ds < sB - TIE_EPS. Chunk ends and recharge-pad clear zones fall exactly on frame positions, so both tests carry a
@@ -112,7 +150,7 @@ export function eligibility(track) {
   // Zone [sA, sB) in metres. Chunk ends and recharge-pad clear zones fall exactly on frame positions, so both tests carry a
   // tolerance: without it the last bit of L decides whether the boundary frame is cleared, and that bit differs between JS engines.
   const mark = (sA, sB) => markZone(clear, ds, sA, sB);
-  const v2 = track.grammarVersion === 2, after = v2 ? O2.CLEAR_AFTER : O.CLEAR_AFTER, maxK = v2 ? O2.MAX_K : O.MAX_K, pad = v2 ? O2.PAD_CLEAR : O.PAD_CLEAR;
+  const v2 = track.grammarVersion >= 2, after = v2 ? O2.CLEAR_AFTER : O.CLEAR_AFTER, maxK = v2 ? O2.MAX_K : O.MAX_K, pad = v2 ? O2.PAD_CLEAR : O.PAD_CLEAR;
   mark(0, O.CLEAR_AFTER); mark(L - O.CLEAR_BEFORE_START, L);
   for (const c of track.chunks) if (!c.isReturn && CLEAR_AFTER.has(c.chunkId)) mark(c.tEnd * L, c.tEnd * L + after);
   if (v2) {
@@ -134,14 +172,20 @@ export function eligibility(track) {
   return ok;
 }
 
+/**
+ * How much closer than the standard the rows of a track stand: 1, or the player's own setting above it (roadOptions.js).
+ * It shrinks the reaction time between two rows as well, or the circuits that are full already would not change.
+ */
+const crowd = (track) => (track.options && track.options.obstacles > 1 ? track.options.obstacles : 1);
+
 /** Plans layer 2. Returns ObstacleDef[] sorted by t with ascending ids. Deterministic in (recipe.seed, geometry). */
 export function planObstacles(track) {
-  const N = track.frames.length, L = track.length, ds = L / N, tier = track.recipe.tier, v2 = track.grammarVersion === 2, spacing = (v2 ? O2 : O).TIER_SPACING[tier];
+  const N = track.frames.length, L = track.length, ds = L / N, tier = track.recipe.tier, v2 = track.grammarVersion >= 2, v3 = track.grammarVersion >= 3, density = crowd(track), floor = MIN_SPACING / density, spacing = (v2 ? O2 : O).TIER_SPACING[tier] / density;
   const rng = mulberry32(hash32(track.recipe.seed, O.STREAM));
   const ok = eligibility(track);
   const rows = []; // { i, defs, authored }
   const cyc = (a, b) => { const d = Math.abs(a - b) % L; return Math.min(d, L - d); };
-  const farFromRows = (s) => rows.every((r) => cyc(r.i * ds, s) >= MIN_SPACING);
+  const farFromRows = (s) => rows.every((r) => cyc(r.i * ds, s) >= floor);
   // 1. authored gauntlet rows: barrier on one side + centre pylon, alternating sides => a forced weave
   for (const c of track.chunks) if (c.chunkId === 'gauntlet_weave' && !c.isReturn) {
     const m0 = rng() < 0.5 ? -1 : 1;
@@ -154,19 +198,27 @@ export function planObstacles(track) {
   const general = [];
   let s = O.CLEAR_AFTER + U(rng, 0, spacing);
   while (s < L - O.CLEAR_BEFORE_START) {
-    let found = -1;
-    for (let i = Math.ceil(s / ds); i < N && i * ds - s <= O.SNAP; i++) if (ok[i] && farFromRows(i * ds) && general.every((r) => cyc(r.i * ds, i * ds) >= MIN_SPACING)) { found = i; break; }
+    const place = (from, reach) => { for (let i = Math.ceil(from / ds); i < N && i * ds - from <= reach; i++) if (ok[i] && farFromRows(i * ds) && general.every((r) => cyc(r.i * ds, i * ds) >= floor)) return i; return -1; };
+    let found = place(s, O.SNAP);
     if (found < 0) { s += O.SNAP; continue; }
     let w = O.TIER_PATTERN_W[tier], tot = 0;
     // gates passed by timing do not race on a bank (rowRule): on one, a row takes another pattern
     if (v2 && Math.abs(track.frames[found].binormal.y) > TIMED_BANK_SIN) w = w.map((x, k) => (TIMED_PATTERNS.includes(O.PATTERN_KEYS[k]) ? 0 : x));
     for (const x of w) tot += x;
     let x = rng() * tot, pi = w.length - 1; for (let k = 0; k < w.length; k++) { x -= w[k]; if (x <= 0) { pi = k; break; } }
-    general.push({ i: found, authored: false, defs: buildPattern(O.PATTERN_KEYS[pi], rng) });
+    if (v3 && O3.HARD_PATTERNS.includes(O.PATTERN_KEYS[pi])) {
+      // a hard row moves on until it has its 2 s; where the road has no such place soon, an easier row stands here
+      const free = floor * HARD_SCALE, timed = TIMED_PATTERNS.includes(O.PATTERN_KEYS[pi]); let i = found;
+      const fits = (j) => rows.concat(general).every((r) => ((j - r.i + N) % N) * ds >= free) && !(timed && Math.abs(track.frames[j].binormal.y) > TIMED_BANK_SIN);
+      while (i >= 0 && !fits(i)) i = (i + 1) * ds - s <= O3.HARD_SNAP ? place((i + 1) * ds, O3.HARD_SNAP) : -1;
+      if (i >= 0) found = i; else pi = O.PATTERN_KEYS.indexOf(O3.EASIER[O.PATTERN_KEYS[pi]]);
+    }
+    const defs = buildPattern(O.PATTERN_KEYS[pi], rng);
+    general.push({ i: found, authored: false, defs: v3 ? setFromRail(defs, tier) : defs });
     s = found * ds + spacing * U(rng, O.JITTER[0], O.JITTER[1]);
   }
   // 3. cap general rows by even thinning
-  const max = (v2 ? O2 : O).TIER_MAX_ROWS[tier];
+  const max = Math.round((v2 ? O2 : O).TIER_MAX_ROWS[tier] * density);
   const kept = general.length <= max ? general : Array.from({ length: max }, (_, k) => general[Math.floor(k * general.length / max)]);
   rows.push(...kept);
   rows.sort((a, b) => a.i - b.i);
@@ -174,6 +226,9 @@ export function planObstacles(track) {
   for (const r of rows) { r.defs.sort((a, b) => a.lane - b.lane); for (const d of r.defs) { d.t = r.i / N; d.id = defs.length; defs.push(d); } }
   return defs;
 }
+
+/** Metres a row needs behind the row before it, in a race whose spacing floor is `floor`. */
+export function rowGap(track, defs, floor) { return track.grammarVersion >= 3 && isHardRow(defs) ? floor * HARD_SCALE : floor; }
 
 /** Fairness validator. Returns violations as strings; empty = fair. */
 export function validateFairness(track) {
@@ -185,7 +240,7 @@ export function validateFairness(track) {
   for (let k = 0; k < idx.length; k++) {
     const a = idx[k], b = idx[(k + 1) % idx.length]; if (idx.length < 2) break;
     const gap = ((b - a + N) % N) * ds;
-    if (gap < MIN_SPACING - 1e-6) v.push(`V1 spacing ${gap.toFixed(1)} m between rows at frames ${a} and ${b}`);
+    if (gap < rowGap(track, rows.get(b), MIN_SPACING / crowd(track)) - 1e-6) v.push(`V1 spacing ${gap.toFixed(1)} m between rows at frames ${a} and ${b}`);
   }
   const ok = eligibility(track);
   for (const i of idx) {
@@ -212,7 +267,8 @@ export function validateFairness(track) {
  *   1. Each gauntlet_weave chunk keeps all its rows when they are still far enough apart, else its first and last row
  *      (which block opposite sides, so the weave survives), else its first row.
  *   2. General rows closer than the scaled crest guard behind a crest frame are dropped.
- *   3. One pass in frame order (gauntlet rows first, then general rows) keeps a row only when it is at least minSpacing from every kept row.
+ *   3. One pass in frame order (gauntlet rows first, then general rows) keeps a row only when it is at least minSpacing from every kept row
+ *      (version 3: and a hard row 2 s behind the one before it, rowGap).
  */
 /**
  * The race rules a planned row must also pass (hardening pass). Like the spacing floor they only ever drop rows.
@@ -225,6 +281,7 @@ export const CLEAR_BEFORE = Object.freeze({
   narrow_abyss_bridge: 110, zero_g_launch_ramp: 90, split_fork_lateral: 80, split_fork_vertical: 80,
   corkscrew_360_cw: 70, corkscrew_360_ccw: 70, mobius_half_flip: 70, hairpin_banked: 70,
   s_chicane: 60, vertical_dive_drop: 60, upward_spire_climb: 60, halfpipe_canyon: 50,
+  vertical_loop: 60, spiral_ramp: 60,
 });
 const CLEAR_MAX = 110;                      // the longest entry of CLEAR_BEFORE: how far ahead the rule looks
 export const TIMED_KINDS = Object.freeze(['crusher', 'pulse_ring']);
@@ -247,12 +304,12 @@ export function rowRule(track, i, defs, scale = 1) {
 }
 
 export function prepRows(track, minSpacing = MIN_SPACING) {
-  const N = track.frames.length, L = track.length, ds = L / N, F = minSpacing;
+  const N = track.frames.length, L = track.length, ds = L / N, F = minSpacing / crowd(track);
   const byFrame = new Map();
   for (const d of track.obstacles) { const i = Math.round(d.t * N) % N; if (!byFrame.has(i)) byFrame.set(i, []); byFrame.get(i).push(d); }
-  const scale = Math.max(1, F / MIN_SPACING);
+  const scale = Math.max(1, minSpacing / MIN_SPACING);
   const all = [...byFrame.entries()].sort((a, b) => a[0] - b[0]).filter(([i, defs]) => rowRule(track, i, defs, scale) === '').map(([i, defs]) => ({ i, s: i * ds, W: track.frames[i].width, defs }));
-  if (F <= MIN_SPACING + O.TIE_EPS) return all;
+  if (minSpacing <= MIN_SPACING + O.TIE_EPS) return all;
   const cyc = (a, b) => { const d = Math.abs(a - b) % L; return Math.min(d, L - d); };
   const isG = (r) => { const c = track.chunks[track.frames[r.i].chunkIndex]; return c.chunkId === 'gauntlet_weave' && !c.isReturn; };
   // 1. gauntlet candidates, chunk by chunk
@@ -266,12 +323,13 @@ export function prepRows(track, minSpacing = MIN_SPACING) {
     else cand.push(g[0]);
   }
   // 2. general candidates, with the crest guard scaled by the same factor as the spacing floor
-  const guardFrames = Math.ceil(O.CREST_GUARD * (F / MIN_SPACING) / ds); const since = new Int32Array(N); let sc = 1e9;
+  const guardFrames = Math.ceil(O.CREST_GUARD * (minSpacing / MIN_SPACING) / ds); const since = new Int32Array(N); let sc = 1e9;
   for (let pass = 0; pass < 2; pass++) for (let i = 0; i < N; i++) { sc = track.frames[i].curveVert < O.CREST_K ? 0 : sc + 1; since[i] = sc; }
   for (const r of all) if (!isG(r) && since[r.i] > guardFrames) cand.push(r);
   // 3. keep what is far enough from everything already kept
   const kept = [];
-  for (const r of cand) if (kept.every((k) => cyc(k.s, r.s) >= F - O.TIE_EPS)) kept.push(r);
+  const behind = (a, b) => (a.s - b.s + L) % L, near = (a, b) => behind(a, b) < rowGap(track, a.defs, F) - O.TIE_EPS;    // is a too close behind b?
+  for (const r of cand) if (kept.every((k) => cyc(k.s, r.s) >= F - O.TIE_EPS && !near(r, k) && !near(k, r))) kept.push(r);
   return kept.sort((a, b) => a.i - b.i);
 }
 /** The obstacle definitions of the rows returned by prepRows, in id order: what a race shows and tests against. */
@@ -320,7 +378,7 @@ export function standingIntervals(def, W, time, brokenUntil, panelsDown, out) {
 
 export function obstacleHash(defs) {
   let h = 0x811c9dc5; const KINDS = ['pylon', 'barrier_low', 'laser_sweep', 'crusher', 'pulse_ring'];
-  for (const d of defs) { h = hashStep(h, Math.round(d.t * 800)); h = hashStep(h, d.lane + 1); h = hashStep(h, KINDS.indexOf(d.kind)); h = hashStep(h, Math.round(d.phaseOffset * 1e6)); h = hashStep(h, Math.round(d.widthRatio * 1000)); }
+  for (const d of defs) { h = hashStep(h, Math.round(d.t * 800)); h = hashStep(h, d.lane + 1); h = hashStep(h, KINDS.indexOf(d.kind)); h = hashStep(h, Math.round(d.phaseOffset * 1e6)); h = hashStep(h, Math.round(d.widthRatio * 1000)); if (d.fromRail) h = hashStep(hashStep(h, d.fromRail + 8), Math.round(d.railGap * 100)); }
   return h >>> 0;
 }
 export function padHash(pads) {

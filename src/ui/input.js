@@ -1,7 +1,7 @@
 // src/ui/input.js — keyboard, gamepad and touch (plan 06 section 6.2; 01 item F4; mobile plan section 5.1).
 //
 // createInput(target = window, nav = globalThis.navigator)
-//   -> { sample(out), consumeAction(name), pollGamepad(), padId, dispose(), setDoubleTap(on),
+//   -> { sample(out, jet), consumeAction(name), pollGamepad(), padId, dispose(), setDoubleTap(on),
 //        touch, press(name), releaseTouch(), lastDevice, useDevice(name) }
 //
 // touch holds the on-screen controls' values (touchControls.js writes them once per frame) and press() sets one edge.
@@ -19,7 +19,7 @@ const I = TUNING.input;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
 /** Held actions (key down to key up). */
-const HELD = ['steerLeft', 'steerRight', 'throttle', 'brake', 'airBrake', 'overdrive'];
+const HELD = ['steerLeft', 'steerRight', 'throttle', 'brake', 'airBrake', 'overdrive', 'jetThrottle', 'jetBrake', 'jetClimb', 'jetDive'];
 /** Edge actions delivered to exactly one fixed step by `sample`. */
 const STEP_EDGES = ['fire', 'absorb', 'respawn', 'rollLeft', 'rollRight'];
 /** Edge actions taken by the UI with `consumeAction`. */
@@ -147,13 +147,18 @@ export function createInput(target = globalThis.window, nav = globalThis.navigat
 
   function take(name) { const v = edges.has(name); edges.delete(name); return v; }
 
-  /** Fill an InputState for one fixed step. */
-  function sample(out) {
+  /**
+   * Fill an InputState for one fixed step. In a car W and Up are the gas, S and Down the brake, and in the air all four
+   * tip the nose. `jet`: W and S are the thrust and the air-brake, Up and Down dive and climb, and neither pair does the
+   * other's job.
+   */
+  function sample(out, jet = false) {
     // both steer keys held: the one pressed last wins (a quick change of direction never passes through a dead stick)
     const kL = held('steerLeft'), kR = held('steerRight'), keySteer = kL && kR ? lastSteer : (kR ? 1 : 0) - (kL ? 1 : 0);
-    const kT = held('throttle') ? 1 : 0, kB = held('brake') ? 1 : 0;
+    const kT = held(jet ? 'jetThrottle' : 'throttle') ? 1 : 0, kB = held(jet ? 'jetBrake' : 'brake') ? 1 : 0;
+    const kPitch = jet ? (held('jetClimb') ? 1 : 0) - (held('jetDive') ? 1 : 0) : kB - kT;
     out.steer = clamp(keySteer + pad.steer + touch.steer, -1, 1);
-    out.pitch = clamp(kB - kT + pad.pitch + touch.pitch, -1, 1);
+    out.pitch = clamp(kPitch + pad.pitch + touch.pitch, -1, 1);
     out.throttle = Math.max(kT, pad.throttle, touch.throttle);
     out.brake = Math.max(kB, pad.brake, touch.brake);
     out.airBrake = held('airBrake') || pad.airBrake || touch.airBrake;

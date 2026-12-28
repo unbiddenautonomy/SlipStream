@@ -7,7 +7,7 @@
 // Math.sqrt and the exact Math helpers; every transcendental function comes from dmath.js, squares are written x * x,
 // and Vector3 is used only through methods that are exact arithmetic.
 import { Vector3 } from 'three';
-import { FRAME_COUNT, layoutVersion, createTrackFrame } from '../contracts.js';
+import { FRAME_COUNT, LAYOUT_CHUNK_IDS, layoutVersion, createTrackFrame } from '../contracts.js';
 import { mulberry32, hash32, hashStep, uniform as U, clamp, smoothstep as smooth } from './prng.js';
 import { dsin, dcos, datan, datan2, dasin, dexp, dlog, dhypot, dwrapPi, PI, TAU } from './dmath.js';
 import {
@@ -16,7 +16,7 @@ import {
 } from './chunkLibrary.js';
 import { TURTLE, dirOf, newState, cloneState, runPrimitive } from './turtle.js';
 import { buildFrames, attachQueries, SPLINE } from './spline.js';
-import { planLayout, runPlan, TL } from './trackLayout.js';
+import { planLayout, runPlan, TL, TL3 } from './trackLayout.js';
 import { planObstacles, validateFairness } from './obstacles.js';
 
 const V3 = Vector3;
@@ -55,7 +55,7 @@ export const G = Object.freeze({
   ANCHOR_DISTS: [45, 70, 100], ANCHOR_RISE: 10, ANCHOR_RADIUS: 30, ANCHOR_RADIUS_TIGHT: 12,
   GRID_FIRST: 14, GRID_ROW: 9, GRID_X: 3.2,
   STREAM_PADS: 0x50414453,
-  PAD: { BOOST_LEN: 24, BOOST_HALF: 2.6, WEAPON_LEN: 18, WEAPON_HALF_RATIO: 0.36, RECHARGE_MARGIN: 40, RECHARGE_HALF_RATIO: 0.16, RAMP_AT: 20, SPIRE_AT: 6, STRAIGHT_BOOST_AT: 0.30, STRAIGHT_WEAPON_AT: 0.70, RETURN_FIRST: 130, RETURN_SPACING: 380, RETURN_END_MARGIN: 40, RETURN_MAX_K: 1 / 250, LEADIN_START: 10, LEADIN_END_CLEAR: 60, LEADIN_MIN_LEN: 20, START_WEAPON_AT: 170, SHORT: 230 },
+  PAD: { BOOST_LEN: 24, BOOST_HALF: 2.6, WEAPON_LEN: 18, WEAPON_HALF_RATIO: 0.36, RECHARGE_MARGIN: 40, RECHARGE_HALF_RATIO: 0.16, RAMP_AT: 20, SPIRE_AT: 6, LOOP_AT: 6, STRAIGHT_BOOST_AT: 0.30, STRAIGHT_WEAPON_AT: 0.70, RETURN_FIRST: 130, RETURN_SPACING: 380, RETURN_END_MARGIN: 40, RETURN_MAX_K: 1 / 250, LEADIN_START: 10, LEADIN_END_CLEAR: 60, LEADIN_MIN_LEN: 20, START_WEAPON_AT: 170, SHORT: 230 },
 });
 
 // The turtle (dirOf, runPrimitive, states) lives in turtle.js.
@@ -298,23 +298,38 @@ export function assemble(chain, retn) {
 }
 
 export function selfClearance(fr, baseW, margin = G.SELF_MARGIN) {
-  const N2 = fr.length;
+  const N2 = fr.length, loops = loopsOf(fr);
   for (let i = 0; i < N2; i++) for (let j = i + G.SELF_SKIP; j < N2; j++) {
     if (N2 - (j - i) < G.SELF_SKIP) continue;
-    const a = fr[i], b = fr[j]; const dx = a.pos.x - b.pos.x, dz = a.pos.z - b.pos.z, dy = Math.abs(a.pos.y - b.pos.y);
+    const a = fr[i], b = fr[j]; if (a.chunk === b.chunk && loops.has(a.chunk)) continue;   // loopTouch
+    const dx = a.pos.x - b.pos.x, dz = a.pos.z - b.pos.z, dy = Math.abs(a.pos.y - b.pos.y);
     const need = 0.5 * (a.widthMul + b.widthMul) * baseW + margin;
     if (dx * dx + dz * dz < need * need && dy < G.SELF_DY) return { i, j };
   }
   return null;
 }
 
+/** The chunks of raw frames that hold a loop. */
+const loopsOf = (fr) => new Set(fr.filter((f) => f.side).map((f) => f.chunk));
+/** Does a loop touch itself? Its way in and its way out pass side by side, so here the distance counts, not the plan. */
+function loopTouch(fr, baseW, ds) {
+  for (const c of loopsOf(fr)) {
+    const own = fr.filter((f) => f.chunk === c), skip = Math.ceil(TL3.LOOP_SKIP / ds);
+    for (let i = 0; i < own.length; i++) for (let j = i + skip; j < own.length; j++) {
+      const need = 0.5 * (own[i].widthMul + own[j].widthMul) * baseW * TL3.LOOP_WIDTH + TL3.LOOP_GAP;
+      if (own[i].pos.distanceToSquared(own[j].pos) < need * need) return true;
+    }
+  }
+  return false;
+}
+
 // ------------------------------------------------------------------ finalize: frames -> TrackDef-shaped data
 /**
- * `ext` (Stage 4, src/tracks/jetCourses.js) names chunk ids beyond CHUNK_IDS: { ids, hazardFree: Set, anchorKind }.
- * Without it the result is exactly the Stage 1 one.
+ * `ext` (Stage 4, src/tracks/jetCourses.js) names chunk ids beyond CHUNK_IDS: { ids, hazardFree: Set, anchorKind },
+ * and `width`, the road's width as a share of the tier's. Without it the result is exactly the Stage 1 one.
  */
 export function finalize(recipe, attempt, chain, fb, ext) {
-  const N = N_FRAMES, { frames, L, ds } = fb, baseW = TIER_WIDTH[recipe.tier];
+  const N = N_FRAMES, { frames, L, ds } = fb, baseW = TIER_WIDTH[recipe.tier] * (ext?.width ?? 1);
   const nOut = chain.inst.length, exitIdx = nOut, retIdx = nOut + 1, leadIdx = nOut + 2;
   // --- chunk instances: outbound, exit straight, labelled return runs, lead-in
   const label = new Array(N); // chunk type id per frame
@@ -395,11 +410,12 @@ export function finalize(recipe, attempt, chain, fb, ext) {
     if (c.chunkId === 'overdrive_recharge_strip') { if (len > 2 * P.RECHARGE_MARGIN + 30) addPad('recharge', sA + P.RECHARGE_MARGIN, sB - P.RECHARGE_MARGIN, 0, P.RECHARGE_HALF_RATIO * baseW); }
     else if (c.chunkId === 'zero_g_launch_ramp') addPad('boost', sA + P.RAMP_AT, sA + P.RAMP_AT + P.BOOST_LEN, 0, P.BOOST_HALF);
     else if (c.chunkId === 'upward_spire_climb') addPad('boost', sA + P.SPIRE_AT, sA + P.SPIRE_AT + P.BOOST_LEN, 0, P.BOOST_HALF);
+    else if (c.chunkId === 'vertical_loop') addPad('boost', sA + P.LOOP_AT, sA + P.LOOP_AT + P.BOOST_LEN, 0, P.BOOST_HALF);
     else if (c.chunkId === 'straight_sprint') {
       const lane = Math.min(2, Math.floor(prng() * 3)) - 1;
       const sBoost = sA + P.STRAIGHT_BOOST_AT * len, sWeapon = sA + P.STRAIGHT_WEAPON_AT * len;
-      // version 2 has many short straights: one pad each, in turn
-      const one = layoutVersion(recipe) === 2 && len < P.SHORT ? (short++ % 2 === 0 ? 'boost' : 'weapon') : '';
+      // versions 2 and 3 have many short straights: one pad each, in turn
+      const one = layoutVersion(recipe) >= 2 && len < P.SHORT ? (short++ % 2 === 0 ? 'boost' : 'weapon') : '';
       if (one !== 'weapon') addPad('boost', sBoost, sBoost + P.BOOST_LEN, lane * frameAtS(sBoost + P.BOOST_LEN / 2).width / 3, P.BOOST_HALF);
       if (one !== 'boost') addPad('weapon', sWeapon, sWeapon + P.WEAPON_LEN, 0, P.WEAPON_HALF_RATIO * frameAtS(sWeapon + P.WEAPON_LEN / 2).width);
     }
@@ -450,7 +466,7 @@ export function finalize(recipe, attempt, chain, fb, ext) {
     ah = hashStep(ah, Math.round(f.width * 100)); ah = hashStep(ah, Math.round(f.normal.x * 1000)); ah = hashStep(ah, Math.round(f.normal.y * 1000)); ah = hashStep(ah, Math.round(f.normal.z * 1000));
     ah = hashStep(ah, PROF.indexOf(f.profileType)); ah = hashStep(ah, (f.isGap ? 1 : 0) | (f.hasRails ? 2 : 0)); ah = hashStep(ah, f.chunkIndex);
     const ci = CHUNK_IDS.indexOf(f.chunkId);
-    ah = hashStep(ah, ci < 0 && ext ? CHUNK_IDS.length + ext.ids.indexOf(f.chunkId) : ci); ah = hashStep(ah, Math.round(f.splitOffset * 100)); ah = hashStep(ah, Math.round(f.splitLift * 100));
+    ah = hashStep(ah, ci >= 0 ? ci : ext ? CHUNK_IDS.length + ext.ids.indexOf(f.chunkId) : 64 + LAYOUT_CHUNK_IDS.indexOf(f.chunkId)); ah = hashStep(ah, Math.round(f.splitOffset * 100)); ah = hashStep(ah, Math.round(f.splitLift * 100));
     ah = hashStep(ah, Math.round(f.profileBlend * 1000)); ah = hashStep(ah, f.speedClass);
   }
   const back = chain.retn ? chain.retn.best : { frac: 0, kMax: 1 / 1e6, exitLen: 0, leadIn: chain.leadIn };   // version 2 has no return arc
@@ -495,7 +511,7 @@ export function exactHash(track) {
  */
 export function buildTrack(recipe, onAttempt) {
   const log = onAttempt;
-  if (layoutVersion(recipe) === 2) return buildLayoutTrack(recipe, onAttempt);
+  if (layoutVersion(recipe) >= 2) return buildLayoutTrack(recipe, onAttempt);
   if (recipe.chunkSequence) { const problems = validateSequence(recipe.chunkSequence); if (problems.length) return { error: 'invalid_sequence', problems }; }
   const reasons = {};
   const note = (attempt, r) => { reasons[r] = (reasons[r] || 0) + 1; log && log(attempt, r); };
@@ -518,7 +534,7 @@ export function buildTrack(recipe, onAttempt) {
   return { error: 'no_valid_track', reasons };
 }
 
-/** Version 2 (trackLayout.js): plan, walk, frames, the same gates with a wider clearance, the same finalize and planner. */
+/** Versions 2 and 3 (trackLayout.js): plan, walk, frames, the same gates with a wider clearance, the same finalize and planner. */
 function buildLayoutTrack(recipe, onAttempt) {
   const reasons = {}, W = TIER_WIDTH[recipe.tier];
   const note = (attempt, r) => { reasons[r] = (reasons[r] || 0) + 1; if (onAttempt) onAttempt(attempt, r); };
@@ -528,7 +544,7 @@ function buildLayoutTrack(recipe, onAttempt) {
     const fb = buildFrames(chain.cps, chain.st.roll);
     if (fb.kMax > G.MAX_CURVATURE) { note(attempt, 'curvature'); continue; }
     if (fb.pitchMax > G.MAX_PITCH) { note(attempt, 'pitch'); continue; }
-    if (selfClearance(fb.frames, W, TL.GAP)) { note(attempt, 'self_intersect'); continue; }
+    if (selfClearance(fb.frames, W, TL.GAP) || loopTouch(fb.frames, W, fb.ds)) { note(attempt, 'self_intersect'); continue; }
     if (fb.L > G.MAX_LENGTH) { note(attempt, 'length'); continue; }
     const track = finalize(recipe, attempt, chain, fb);
     track.obstacles = planObstacles(track);

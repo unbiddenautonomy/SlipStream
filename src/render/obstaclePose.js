@@ -5,7 +5,7 @@
 // Port changes: the three numbers the reference copied from the engine (laser amplitude, crusher and ring duty) are read
 // from the engine's O, and obstacleParts writes through module-level helpers instead of closures, so that posing every
 // obstacle every frame allocates nothing.
-import { blockedIntervals, O } from '../engine/obstacles.js';
+import { blockedIntervals, obstacleX, O } from '../engine/obstacles.js';
 
 export const GEO = Object.freeze({ BOX: 0, PRISM: 1, WALL: 2 });
 // BOX   unit cube, centred        PRISM  8-sided column, 1 across (corners on the x axis), height 1, centred
@@ -49,7 +49,7 @@ function gantry(W, beamY, beamH, depth) {
  */
 export function obstacleParts(def, W, time, out, at = 0) {
   _out = out; _at = at; n = 0;
-  const c = def.lane * W / 3, h = def.widthRatio * W / 2, P = POSE;
+  const c = obstacleX(def, W), h = def.widthRatio * W / 2, P = POSE;
   const blocked = blockedIntervals(def, W, time, iv);
   const flash = (Math.floor(time * 2 * P.flashHz) & 1) === 0;
   switch (def.kind) {
@@ -120,7 +120,7 @@ export const PARTS_PER_KIND = Object.freeze({
  * p = fract(freq * time + phase).
  */
 export function obstaclePaint(def, W, L, items = []) {
-  const c = def.lane * W / 3, h = def.widthRatio * W / 2, s = def.t * L, P = POSE;
+  const c = obstacleX(def, W), h = def.widthRatio * W / 2, s = def.t * L, P = POSE;
   const add = (kind, len, x, halfWidth) => { const s0 = (((s - len / 2) % L) + L) % L; items.push({ kind, s0, s1: s0 + len, x, halfWidth, freq: def.frequency, phase: def.phaseOffset }); };
   if (def.kind === 'crusher') add(7, P.crusherPad, c, h);
   else if (def.kind === 'laser_sweep') add(9, P.laserPad, c, Math.min(W / 2, P.laserAmp * W + h));

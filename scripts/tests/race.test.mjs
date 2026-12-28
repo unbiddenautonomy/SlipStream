@@ -233,7 +233,7 @@ test('obstacles: a car driven squarely into a pylon is hit once, loses 20 charge
   const row = novice().obstacles.find((o) => o.id === 1), iv = [0, 0, 0, 0];
   blockedIntervals(row, 30, 0, iv);
   assert.deepEqual(iv.slice(0, 2).map((v) => Math.round(v * 10) / 10), [-12.1, -7.9]);
-  const { events, at } = throughPylon(-10), face = PYLON_S - TUNING.solid.FOOT.pylon.len * 4.2 - TUNING.bump.LEN / 2;
+  const { events, at } = throughPylon(-10, 80), face = PYLON_S - TUNING.solid.FOOT.pylon.len * 4.2 - TUNING.bump.LEN / 2;
   const hits = ofType(events, 'hit');
   assert.equal(hits.length, 1); assert.equal(hits[0].detail, 'pylon'); assert.equal(hits[0].value, 20);
   assert.equal(at.cap, 80); assert.equal(at.speed, 0); assert.equal(at.stun, 0.35);
@@ -396,8 +396,8 @@ test('speed scale: race.obstacles is a strict subset at 1.25 on arctic_overdrive
   assert.ok(fast.obstacles.length < tr.obstacles.length, `${fast.obstacles.length} of ${tr.obstacles.length}`);
   assert.deepEqual(std.obstacles, prepRows(tr).flatMap((r) => r.defs));
   assert.equal(std.obstacles.length, tr.obstacles.length - 2);      // two rows fall to the race rules (rowRule)
-  for (const v of [0.79, 1.51, NaN]) assert.throws(() => makeRace(tr, { speedScale: v }), /speedScale/);
-  for (const v of [0.8, 1.5]) assert.doesNotThrow(() => makeRace(tr, { speedScale: v }));
+  for (const v of [0.69, 1.51, NaN]) assert.throws(() => makeRace(tr, { speedScale: v }), /speedScale/);
+  for (const v of [0.7, 1.5]) assert.doesNotThrow(() => makeRace(tr, { speedScale: v }));
 });
 
 test('createRace rejects an invalid player spec and an unknown solver type at step time', () => {

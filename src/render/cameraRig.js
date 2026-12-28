@@ -10,7 +10,8 @@
 // Stage 4: when view.player.jet is set the camera follows a jet (prompt 8.4). It is placed in track coordinates, kept
 // inside the deck, the tube and the side walls (view.corridor is the race's per-track data with tk.jet) and converted
 // with jetToWorld, so it follows the course through loops, shafts and inverted pieces. Neither view follows a barrel
-// roll unless setRollCamera('spin') asks for it and reduced motion is off.
+// roll unless setRollCamera('spin') asks for it and reduced motion is off. setLevelCamera(true) keeps both views nearly
+// level: they lean LEVEL_BANK_SHARE of the jet's bank, and a banked road does not tilt them either (levelling, below).
 import { Box3, Vector3 } from 'three';
 import { createTrackFrame } from '../contracts.js';
 import { TUNING } from '../engine/tuning.js';
@@ -46,8 +47,8 @@ export function createCameraRig(camera) {
   let kickS = 0, kickX = 0, kickVS = 0, kickVX = 0;      // the throw of a contact: metres along the road and across it, and their speeds
   let needSnap = true;
   // jet camera state: the smoothed offset from the jet in track coordinates, the camera's bank, the spin of a roll
-  const jet = { ds: JC.BACK, dx: 0, dy: JC.RISE, bank: 0, roll: 0, spinDir: 0, rollCamera: 'steady', speedScale: 1 };
-  const jfr = createTrackFrame(), jP = new Vector3(), jF = new Vector3(), jU = new Vector3(), CAN = { rho: 0, cy: 0 };
+  const jet = { ds: JC.BACK, dx: 0, dy: JC.RISE, bank: 0, level: false, levelled: 0, roll: 0, spinDir: 0, rollCamera: 'steady', speedScale: 1 };
+  const jfr = createTrackFrame(), jP = new Vector3(), jF = new Vector3(), jU = new Vector3(), jUp = new Vector3(), CAN = { rho: 0, cy: 0 };
 
   function setOrbitTrack(track) {
     box.makeEmpty();
@@ -216,12 +217,26 @@ export function createCameraRig(camera) {
   function snapJet(view) {
     const p = view.player;
     chaseTarget(p, want); jet.ds = want.ds; jet.dx = want.dx; jet.dy = want.dy;
-    jet.bank = 0; jet.roll = 0; jet.spinDir = 0; jet.speedScale = view.speedScale || 1;
+    jet.bank = 0; jet.levelled = 0; jet.roll = 0; jet.spinDir = 0; jet.speedScale = view.speedScale || 1;
     view.track.getFrameAt(p.t, fr); up.copy(fr.normal); nLprev.copy(fr.normal);
+    if (jet.level) jet.levelled = levelling(fr);
     rollRate = 0; thump = 0; thumpVel = 0;
     fov = jetFov(p);
     needSnap = false;
   }
+  /**
+   * The roll about the road's direction that takes the road's own bank out of the view of a level camera: all of it up to
+   * LEVEL_FULL, then less and less, none from LEVEL_NONE on. A loop, a spiral or a road overhead still turns the view, or
+   * left and right would swap for the pilot. None either where the road stands on end and "level" has no meaning.
+   */
+  function levelling(f) {
+    const T = f.tangent, N = f.normal, flat = Math.sqrt(Math.max(0, 1 - T.y * T.y));
+    // N against the world's up seen along T: the sine is T . (N x up), the cosine is up . N (up's part along T drops out)
+    const a = Math.atan2(T.x * -N.z + T.z * N.x, N.y), d = Math.abs(a);
+    const share = d <= JC.LEVEL_FULL ? 1 : d >= JC.LEVEL_NONE ? 0 : (JC.LEVEL_FULL / d) * ((JC.LEVEL_NONE - d) / (JC.LEVEL_NONE - JC.LEVEL_FULL));
+    return a * share * smoothstep(clamp((flat - JC.LEVEL_STEEP[0]) / (JC.LEVEL_STEEP[1] - JC.LEVEL_STEEP[0]), 0, 1));
+  }
+
   function updateJet(view, dt) {
     if (needSnap) snapJet(view);
     clock += dt;
@@ -230,18 +245,19 @@ export function createCameraRig(camera) {
     stepThump(dt);
     const steerBank = p.steer * J.BANK_MAX;
     if (fpMode) {
-      jet.bank = damp(jet.bank, JC.FP_BANK_SHARE * steerBank, JC.FP_BANK_LAMBDA, dt);
+      jet.bank = damp(jet.bank, (jet.level ? JC.LEVEL_BANK_SHARE : JC.FP_BANK_SHARE) * steerBank, JC.FP_BANK_LAMBDA, dt);
       jetBasis(view.track, p, jP, jF, jU, jfr, false);
+      jet.levelled = damp(jet.levelled, jet.level ? levelling(jfr) : 0, JC.LEVEL_LAMBDA, dt);
       right.crossVectors(jF, jU);
       eye.copy(jP).addScaledVector(right, JET_EYE[0]).addScaledVector(jU, JET_EYE[1]).addScaledVector(jF, -JET_EYE[2]);
       look.copy(eye).addScaledVector(jF, FP.LOOK);
       up.copy(jU);
-      let roll = jet.bank;
+      let roll = jet.bank + jet.levelled;
       if (jet.rollCamera === 'spin' && !reducedMotion && p.barrelTimer > 0 && jet.spinDir) roll += jet.spinDir * 2 * Math.PI * smoothstep(1 - p.barrelTimer / J.ROLL_TIME);
-      up.applyAxisAngle(jF, roll);
+      jUp.copy(up).applyAxisAngle(jF, roll);
       jet.roll = roll;
     } else {
-      jet.bank = clamp(damp(jet.bank, JC.BANK_SHARE * steerBank, JC.BANK_LAMBDA, dt), -JC.BANK_MAX, JC.BANK_MAX);
+      jet.bank = clamp(damp(jet.bank, (jet.level ? JC.LEVEL_BANK_SHARE : JC.BANK_SHARE) * steerBank, JC.BANK_LAMBDA, dt), -JC.BANK_MAX, JC.BANK_MAX);
       chaseTarget(p, want);
       const k = 1 - Math.exp(-JC.OFFSET_LAMBDA * dt);
       jet.ds += (want.ds - jet.ds) * k; jet.dx += (want.dx - jet.dx) * k; jet.dy += (want.dy - jet.dy) * k;
@@ -249,18 +265,20 @@ export function createCameraRig(camera) {
       clampJet(tk, s - jet.ds, p.x + jet.dx, p.y + jet.dy + thump, cpt);
       jetToWorld(view.track, cpt.s / tk.L, cpt.x, cpt.y, eye, jfr);
       smoothUp(jfr.normal, CH.UP_LAMBDA, dt);
+      jet.levelled = damp(jet.levelled, jet.level ? levelling(jfr) : 0, JC.LEVEL_LAMBDA, dt);
       jetToWorld(view.track, (((s + JC.LOOK_AHEAD) % tk.L) + tk.L) % tk.L / tk.L, p.x, p.y + JC.LOOK_UP, look, fr);
       tmp.subVectors(look, eye).normalize();
-      up.applyAxisAngle(tmp, jet.bank);
-      jet.roll = jet.bank;
+      // turned on a copy: `up` is the smoothed vector the next frame starts from, and a lean left in it would add up
+      jet.roll = jet.bank + jet.levelled;
+      jUp.copy(up).applyAxisAngle(tmp, jet.roll);
     }
     fov = damp(fov, jetFov(p), CAM.FOV_LAMBDA, dt);
     setProjection(fov);
     const amount = reducedMotion ? 0 : trauma * trauma * (fpMode ? FP.SHAKE_SCALE : 1);
     const n0 = Math.sin(2 * Math.PI * CAM.SHAKE_FREQS[0] * clock), n1 = Math.sin(2 * Math.PI * CAM.SHAKE_FREQS[1] * clock + 1.7), n2 = Math.sin(2 * Math.PI * CAM.SHAKE_FREQS[2] * clock + 3.4);
-    right.subVectors(look, eye).cross(up).normalize();
-    camera.position.copy(eye).addScaledVector(right, amount * CAM.SHAKE_MAX_OFFSET * n1).addScaledVector(up, amount * CAM.SHAKE_MAX_OFFSET * n2);
-    camera.up.copy(up);
+    right.subVectors(look, eye).cross(jUp).normalize();
+    camera.position.copy(eye).addScaledVector(right, amount * CAM.SHAKE_MAX_OFFSET * n1).addScaledVector(jUp, amount * CAM.SHAKE_MAX_OFFSET * n2);
+    camera.up.copy(jUp);
     camera.lookAt(look);
     if (amount > 0) { camera.rotateX(amount * CAM.SHAKE_MAX_ANGLE * n0); camera.rotateY(amount * CAM.SHAKE_MAX_ANGLE * n1); camera.rotateZ(amount * CAM.SHAKE_MAX_ANGLE * n2); }
   }
@@ -315,9 +333,11 @@ export function createCameraRig(camera) {
     setReducedMotion(b) { reducedMotion = !!b; },
     /** 'steady' (default: no view follows a barrel roll) or 'spin' (the first-person view turns with it). */
     setRollCamera(m) { jet.rollCamera = m === 'spin' ? 'spin' : 'steady'; },
+    /** true: the jet's views stay nearly level (see levelling); false: they lean with the jet and lie with the road. */
+    setLevelCamera(on) { jet.level = !!on; },
     /** The jet camera's bank, in radians (tests and the debug overlay). */
     get jetBank() { return jet.bank; },
-    /** The jet camera's whole roll about its view (bank, and the spin of a barrel roll in 'spin'), in radians: the ladder shows the rest. */
+    /** The jet camera's whole roll about its view (bank, levelling, and the spin of a barrel roll in 'spin'), in radians: the ladder shows the rest. */
     get jetRoll() { return jet.roll; },
     /** The chase camera's last point in track coordinates { s, x, y } (tests). */
     get jetPoint() { return cpt; },

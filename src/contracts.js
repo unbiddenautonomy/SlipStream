@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 10;
+export const CONTRACT_VERSION = 13;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -43,10 +43,11 @@ export const CONTRACT_VERSION = 10;
  * Recipes, ghosts and Stage 5 share codes carry it.
  *   1  a walked chain closed by one return arc (trackGrammar.js)
  *   2  folded plans with hairpins, esses and crossings (trackLayout.js)
+ *   3  version 2 with vertical loops, spiral ramps, higher hills and rows spaced by what they ask of a driver
  */
-export const GRAMMAR_VERSION = 2;
-/** The generator a recipe asks for: 1 for recipes of version 1 and for every chunk sequence (a hand-built circuit, a jet course), else 2. */
-export function layoutVersion(recipe) { return recipe.v === 1 || recipe.chunkSequence ? 1 : 2; }
+export const GRAMMAR_VERSION = 3;
+/** The generator a recipe asks for: 1 for recipes of version 1 and for every chunk sequence (a hand-built circuit, a jet course), 2 for recipes of version 2, else 3. */
+export function layoutVersion(recipe) { return recipe.v === 1 || recipe.chunkSequence ? 1 : recipe.v === 2 ? 2 : 3; }
 
 // ---------------------------------------------------------------------------
 // Fixed numeric contracts
@@ -174,6 +175,14 @@ export const CHUNK_IDS = Object.freeze([
 ]);
 
 /**
+ * Chunk types only the planner of version 3 lays (contract set 12; src/engine/trackLayout.js). No chunk sequence and no
+ * share code names one, so CHUNK_IDS keeps its 20 and its order.
+ *   vertical_loop  the road climbs over its own back and comes down beside itself
+ *   spiral_ramp    a full banked turn that climbs over, or drops under, the road it came from
+ */
+export const LAYOUT_CHUNK_IDS = Object.freeze(['vertical_loop', 'spiral_ramp']);
+
+/**
  * The six jet-only chunk types (contract set 5). They exist only in the sequences of jet courses (recipes with
  * `vehicle: 'jet'`, built by src/tracks/jetCourses.js); the car generator never draws one. A frame of a jet course
  * carries one of these or one of CHUNK_IDS as its chunkId.
@@ -252,6 +261,9 @@ export const RACE_EVENTS = Object.freeze({
   OBSTACLE_BREAK: 'obstacle_break', // racerId drove through barricades. value: the obstacle's id (race.panelsDown[id]: which are down, race.brokenUntil[id]: the race time all stand again), detail: obstacle kind
   // --- contract set 10 (contacts) ---
   SPIN: 'spin', // another car hit it so that it spins once round (state.spinTimer). value: -1 left, 1 right
+  // --- contract set 14 (jet gates) ---
+  GATE: 'gate', // a jet flew through a gate of the route. value: gate id
+  GATE_MISS: 'gate_miss', // a jet flew past one: its engines cut out for a moment and its Flow is gone. value: gate id
 });
 
 /**
@@ -282,6 +294,11 @@ export const KEYMAP = Object.freeze({
   rollLeft: Object.freeze(['KeyZ']), // Stage 4, jets only: barrel roll to the left. A double tap of a steerLeft key does the same.
   rollRight: Object.freeze(['KeyX']), // Stage 4, jets only: barrel roll to the right. A double tap of a steerRight key does the same.
   photoMode: Object.freeze(['KeyP']), // Stage 5: Photo Mode, wherever a race exists (countdown, race, pause, results)
+  // Contract set 13: in a jet race these four are read in place of throttle and brake, so the speed and the height have their own keys.
+  jetThrottle: Object.freeze(['KeyW']),
+  jetBrake: Object.freeze(['KeyS']), // the air-brake, as airBrake is
+  jetClimb: Object.freeze(['ArrowDown']), // the stick pulled back: nose up
+  jetDive: Object.freeze(['ArrowUp']),
 });
 
 /**
@@ -607,6 +624,9 @@ export function completeVehicleSpec(spec) {
  * @property {number} phaseOffset   Cycle offset in [0, 1). 0 for static kinds.
  * @property {number} frequency     Cycles per second. 0 for static kinds.
  * @property {number} widthRatio    Fraction of track width (see per-kind meaning above).
+ * @property {-2|-1|1|2} [fromRail] Contract set 12, turrets of version 3: the place counted from the rail on that side instead
+ *                                  of the lane's middle (obstacles.js, obstacleX). Absent: the middle of the lane.
+ * @property {number} [railGap]     With fromRail: metres free between the rail and the first turret, and between two turrets.
  */
 
 /**
@@ -633,6 +653,8 @@ export function validateObstacleDef(def) {
   if (!(def.phaseOffset >= 0 && def.phaseOffset < 1)) problems.push('phaseOffset must be in [0, 1)');
   if (!(def.frequency >= 0)) problems.push('frequency must be >= 0');
   if (!(def.widthRatio > 0 && def.widthRatio < 1)) problems.push('widthRatio must be in (0, 1)');
+  if (def.fromRail !== undefined && !(def.kind === 'pylon' && [-2, -1, 1, 2].includes(def.fromRail))) problems.push('fromRail must be -2, -1, 1 or 2, on a pylon');
+  if ((def.fromRail === undefined) !== (def.railGap === undefined) || (def.railGap !== undefined && !(def.railGap > 0))) problems.push('railGap must be > 0 and come with fromRail');
   const dynamic = DYNAMIC_OBSTACLE_KINDS.includes(def.kind);
   if (dynamic && !(def.frequency > 0)) problems.push(`${def.kind} needs frequency > 0`);
   if (!dynamic && def.frequency !== 0) problems.push(`${def.kind} is static: frequency must be 0`);
@@ -704,6 +726,8 @@ export function validateObstacleDef(def) {
  * @property {number} barrelTimer        Seconds left of the active barrel roll. Above 0 the jet deflects bolts and seekers.
  * @property {number} barrelCooldown     Seconds until the next barrel roll can start.
  * @property {number} boundary           0 inside the flight corridor, up to 1 at the hard bound (the HUD warning).
+ * @property {number} airBrakeOpen       Contract set 13. How far a jet's air-brake is open, 0..1. A jet that coasts has no throttle
+ *                                      and a closed brake, so the throttle alone does not tell. Always 0 for a car.
  */
 
 /**
@@ -764,6 +788,7 @@ export function createRacerState(id, init = {}) {
     barrelTimer: 0,
     barrelCooldown: 0,
     boundary: 0,
+    airBrakeOpen: 0,
   };
   return Object.assign(state, init);
 }
@@ -946,7 +971,7 @@ export function validateTrackRecipe(recipe) {
  *
  * @typedef {Object} TrackDef
  * @property {TrackRecipe} recipe
- * @property {number} grammarVersion         The generator that built it (layoutVersion of the recipe): 1 or 2.
+ * @property {number} grammarVersion         The generator that built it (layoutVersion of the recipe): 1, 2 or 3.
  * @property {{tA: number, tB: number, over: 1|-1}[]} crossings  Contract set 9. Where the lap crosses itself in plan: the two
  *                                           arc positions, and which branch is on top (1: the one at tA). Empty for version 1.
  * @property {number} attempt                Generator attempt index that produced this track.
@@ -968,6 +993,9 @@ export function validateTrackRecipe(recipe) {
  * @property {(t: number, out?: TrackFrame) => TrackFrame} getFrameAt   Interpolated frame at any t (wraps).
  * @property {(worldPos: Vector3, hintT?: number, out?: {t: number, x: number, y: number}) => {t: number, x: number, y: number}} worldToTrack
  * @property {(t: number, x: number, y: number, out?: Vector3) => Vector3} trackToWorld
+ * @property {{roadWidth: number, obstacles: number}} [options]   Contract set 12. Only on a copy made by
+ *                                           engine/roadOptions.js for a race with other rules: the factors it was made with.
+ * @property {TrackDef} [standardTrack]      ... and the track it was made from. Both are absent on a track of the generator.
  */
 
 // ---------------------------------------------------------------------------
@@ -981,8 +1009,9 @@ export function validateTrackRecipe(recipe) {
  * @property {number} aiCount        0..7.
  * @property {number} aiSkill        0..1. Scales rival pace and decision quality.
  * @property {number} speedScale     Multiplier on every racer's topSpeed and accel. 1 in the baseline, validated
- *                                   from 0.8 to 1.5. Above 1 the race activates fewer obstacle rows, so the
- *                                   time between rows at design speed never drops below 1.35 s.
+ *                                   from 0.7 to 1.5. Above 1 the race activates fewer obstacle rows, so the
+ *                                   time between rows at design speed never drops below 1.35 s
+ *                                   (2 s before a hard row of a track of version 3: obstacles.js, O3).
  * @property {boolean} ghostEnabled
  * @property {VehicleSpec} playerSpec
  * @property {number} raceSeed       Unsigned 32-bit integer. Varies rival order, AI decisions and weapon grants.
@@ -1004,6 +1033,13 @@ export function validateTrackRecipe(recipe) {
  * @property {boolean} [flightAssist]      Contract set 5, optional, jets only. Missing or true: the envelope assist keeps
  *                                   the pitch stick from flying a jet through the ceiling or into the deck. false: the
  *                                   stick alone decides, and the soft corridor and the drone are the only limits.
+ * @property {boolean} [steerAssist]       Contract set 13, optional, the player's jet only. true: the steering assist
+ *                                   (jetPhysics.js, easyStick) holds the bends, and the stick is a sideways speed across
+ *                                   the road. Missing or false: the stick is the bank itself, as every rival flies.
+ *                                   main.js sets it with the Flight assist setting; an autopilot never flies with it.
+ * @property {boolean} [manualThrust]      Contract set 13, optional, the player's jet only. true: the jet's thrust is
+ *                                   InputState.throttle and InputState.brake opens the air-brake, as the pedals of a
+ *                                   car. Missing or false: full thrust by itself, as every rival and an autopilot fly.
  */
 
 /**
@@ -1077,7 +1113,8 @@ export function createRaceEvent(type, racerId, time, value = 0, detail = '', oth
  * @property {'single'|'cup'|'daily'|'challenge'|'testDrive'} kind
  * @property {TrackRecipe|null} recipe
  * @property {VehicleType} vehicle
- * @property {boolean} standard    speedScale 1 and crest hops on: the only races that count for medals
+ * @property {boolean} standard    speedScale 1, crest hops on and the road as the generator made it (no TrackDef.options):
+ *                                 the only races that count for medals
  * @property {boolean} autopilot   the developer autopilot drove: nothing is paid or recorded
  * @property {number} multiplier   3 for the day's first Daily Challenge run, else 1
  * @property {string} dayKey       'YYYY-MM-DD', the UTC date of the day a daily run started on, else ''
@@ -1480,6 +1517,7 @@ export function jetMaterialRole(name) {
  * @property {number} [bank]       Contract set 4, optional. Radians added to the body's roll about its long axis (the
  *                                 model's own lean). Set by the garage's drift test only; the race rig never sets it.
  *                                 Not a barrel roll: |bank| <= 0.05.
+ * @property {number} [airBrake]   Contract set 13, optional, jets only: 0..1, how far the air-brake is open. Missing: 1 - throttle.
  */
 
 /**

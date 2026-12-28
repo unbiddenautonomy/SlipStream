@@ -1,14 +1,16 @@
-// src/ui/settingsScreen.js — the settings screen of the landing menu: sound, picture, the phone's controls, progress.
+// src/ui/settingsScreen.js — the settings screen of the landing menu: sound, picture, race rules, the phone's controls, progress.
 //
 //   createSettingsScreen(root, deps) -> { open(), close(), isOpen(), refresh(), dispose() }
 //   deps = { settings, saveSettings(), onSound(), quality(), setQuality(level), setRoadSkin(skin), isTouch(), setControls(change),
-//            controlNote(), canVibrate, homeHint, notices(), resetProgress() or null, onOpen(), onClose(),
+//            controlNote(), canVibrate, homeHint, notices(), baseSpeed(), resetProgress() or null, onOpen(), onClose(),
 //            shop: false while the shop is shelved (Reset does not speak of credits) }
+//   baseSpeed() = the standard top speed of the chosen vehicle, m/s
 //
 // Every change applies at once and is stored; there is nothing to confirm but Reset progress, which asks for a typed word.
 // A page over the landing menu like the cups screen (.meta-screen in ui.css); keys pressed inside belong to it.
 import { QUALITY_LEVELS } from '../contracts.js';
 import { TOUCH_SCALES } from '../engine/storage.js';
+import { OPTIONS, OPTION_KEYS, isStandard, optionValue, percent } from '../engine/roadOptions.js';
 import { lettering } from './lettering.js';
 
 const el = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; };
@@ -32,11 +34,12 @@ export function createSettingsScreen(root, deps) {
     return box.parentElement;
   };
   const onOff = [[true, 'On'], [false, 'Off']];
-  const slider = (g, label, key) => {
-    const box = row(g, label), r = el('input', 'st-range', box), out = el('span', 'set-num', box);
-    r.type = 'range'; r.min = '0'; r.max = '100'; r.step = '5'; r.setAttribute('aria-label', label);
-    const show = () => { out.textContent = `${Math.round(100 * settings[key])} %`; };
-    r.addEventListener('input', () => { settings[key] = Number(r.value) / 100; show(); deps.onSound(); });
+  /** A share of 1 on a drag bar from `min` to `max` percent. */
+  const slider = (g, label, key, { min = 0, max = 100, step = 5, text = percent, note = '', onInput = deps.onSound } = {}) => {
+    const box = row(g, label, note), r = el('input', 'st-range', box), out = el('span', 'set-num', box);
+    r.type = 'range'; r.min = String(min); r.max = String(max); r.step = String(step); r.setAttribute('aria-label', label);
+    const show = () => { out.textContent = text(settings[key]); r.setAttribute('aria-valuetext', out.textContent); };
+    r.addEventListener('input', () => { settings[key] = Number(r.value) / 100; show(); onInput(); });
     r.addEventListener('change', () => deps.saveSettings());
     syncs.push(() => { r.value = String(Math.round(100 * settings[key])); show(); });
   };
@@ -51,6 +54,19 @@ export function createSettingsScreen(root, deps) {
   const picture = group('Picture');
   choice(picture, 'Quality', QUALITY_LEVELS.map((l) => [l, l[0] + l.slice(1).toLowerCase()]), deps.quality, deps.setQuality, 'Lower is faster');
   choice(picture, 'Road', [['asphalt', 'Asphalt'], ['neon', 'Neon']], () => (settings.roadSkin === 'neon' ? 'neon' : 'asphalt'), deps.setRoadSkin);
+
+  // the player's own race rules (roadOptions.js has their limits)
+  const rules = group('Race rules'), rule = (label, key, text, note) => slider(rules, label, key, { min: 100 * OPTIONS[key].min, max: 100 * OPTIONS[key].max, step: 100 * OPTIONS[key].step, text, note, onInput: () => { settings[key] = optionValue(key, settings[key]); showRules(); } });
+  rule('Road width', 'roadWidth', percent);
+  rule('Top speed', 'topSpeed', (v) => `${Math.round(v * deps.baseSpeed() * 3.6)} km/h`, 'Boosts go beyond it');
+  rule('Obstacles', 'obstacles', (v) => (v === 0 ? 'None' : percent(v)));
+  const rulesBox = el('div', 'set-row', rules), rulesNote = el('span', 'ms-note', rulesBox);
+  const rulesReset = btn(rulesBox, 'Standard rules', () => { for (const k of OPTION_KEYS) settings[k] = 1; deps.saveSettings(); refresh(); });
+  const showRules = () => {
+    const std = isStandard(settings); rulesReset.disabled = std;
+    rulesNote.textContent = std ? 'For your own races and test drives. Cups, the daily race and challenges keep the standard rules.' : 'Medals, best laps and ghosts are off with your own rules.';
+  };
+  syncs.push(showRules);
 
   // the phone's own settings (a touch device only): what steers, and the on-screen buttons
   const phone = group('Controls'), jet = () => settings.vehicle === 'jet', tilt = () => settings.controlMode === 'tilt';

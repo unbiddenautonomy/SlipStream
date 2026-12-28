@@ -23,14 +23,15 @@ export const MEDAL = Object.freeze({
   B: Object.freeze({ car: 0.67, jet: 1.07 }),                          // s lost per radian of lateral turning
   // the fit's scale. The fit is to the fastest lap of a full race at full skill (8 racers, 3 laps) on each of the 270
   // track and vehicle pairs; with these scales the Ace time is on average 0.8 % (car) and 0.5 % (jet) above that lap,
-  // and never more than 4.5 % under it
-  ACE_K: Object.freeze({ car: 0.970, jet: 0.998 }),
-  // circuits of version 2 have three times the corners, so their Ace time comes from a speed profile along the lap: V the
+  // and never more than 4.5 % under it. The jet's two scales were set again when the gates came: the same laps, flown
+  // through the gates, take 1 % (circuits) and 3 % (jet courses) longer
+  ACE_K: Object.freeze({ car: 0.970, jet: 1.030 }),
+  // circuits from version 2 on have three times the corners, so their Ace time comes from a speed profile along the lap: V the
   // top speed (m/s), A the grip in a corner, GAIN and BRAKE the pick-up and the braking (m/s²), K the fit's scale. Fitted
   // to the same laps on the 120 circuits: 0.96 to 1.08 (car) and 0.97 to 1.02 (jet) of them, 1.00 on average
   PROFILE: Object.freeze({
     car: Object.freeze({ V: 104, A: 45, GAIN: 20, BRAKE: 45, K: 1.0739 }),
-    jet: Object.freeze({ V: 120, A: 35, GAIN: 12, BRAKE: 45, K: 0.993 }),
+    jet: Object.freeze({ V: 120, A: 35, GAIN: 12, BRAKE: 45, K: 1.005 }),
   }),
 });
 
@@ -57,7 +58,7 @@ export function profileTime(track, p) {
 /** The Ace lap time of a track for a vehicle class, seconds, to the millisecond. */
 export function aceTime(track, vehicleType = 'car', feat = null) {
   const veh = vehicleType === 'jet' ? 'jet' : 'car', V = MEDAL.V[veh];
-  if (track.grammarVersion === 2 && !feat) return round3(MEDAL.PROFILE[veh].K * profileTime(track, MEDAL.PROFILE[veh]));
+  if (track.grammarVersion >= 2 && !feat) return round3(MEDAL.PROFILE[veh].K * profileTime(track, MEDAL.PROFILE[veh]));
   if (!feat) feat = trackFeatures(track);
   let t = MEDAL.B[veh] * feat.K;
   for (let c = 1; c <= 4; c++) t += feat.Lc[c] / V[c];

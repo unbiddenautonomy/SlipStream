@@ -8,8 +8,8 @@
 //   ?view=1 | ?verify=1                                          open the Studio on it instead (verify: the in-browser golden check)
 //   ?curate=1                                                    the Studio with its curation panel (04 section 4.6)
 //   race: mode=speed|combat laps=1..99 rivals=0..7 skill=0..1 raceSeed=<int> autopilot=1 cam=chase|fp
-//         speedScale=0.8..1.5 hops=0 reducedMotion=1   (mode, laps, rivals and skill apply to a race from the URL;
-//         the Studio's own choices apply to its races)
+//         speedScale=0.7..1.5 roadWidth=0.8..1.2 obstacles=0..1.3 hops=0 reducedMotion=1   (mode, laps, rivals and
+//         skill apply to a race from the URL; the Studio's own choices apply to its races)
 //   quality=low|medium|high                                      render quality for this page (V cycles and stores it)
 //   road=asphalt|neon                                            road skin for this page (the settings screen stores it)
 //   touch=1 | touch=0                                            show the phone controls and layout on a computer, or never
@@ -38,6 +38,7 @@ import { createPhotoMode } from './render/photoMode.js';
 import { jetToWorld } from './engine/jetPhysics.js';
 import { surfaceBasis } from './engine/trackProfile.js';
 import { createRace } from './engine/race.js';
+import { isStandard, optionsLine, optionValue, roadVariant, sameRoad } from './engine/roadOptions.js';
 import { activeObstacles } from './engine/obstacles.js';
 import { storage, loadSettings, saveSettings, loadBest, recordBest } from './engine/storage.js';
 import { loadGhost, storeGhostLap, touchGhostIndex } from './engine/ghost.js';
@@ -61,6 +62,7 @@ import { createThemeManager, THEME_DEFS } from './themes/themeManager.js';
 import { resolveQuality, nextQuality, createResolutionState, resolutionStep } from './render/quality.js';
 import { resolveRoadSkin } from './render/roadSkins.js';
 import { createCameraRig } from './render/cameraRig.js';
+import { createGateMark } from './render/gateMark.js';
 import { createInput } from './ui/input.js';
 import { createDevice, startsAsTouch } from './ui/device.js';
 import { viewSize, watchViewport } from './ui/viewport.js';
@@ -121,6 +123,7 @@ if (themes) themes.setRoadSkin(params.get('road') ?? settings.roadSkin);
 const scene = useWorld ? createWorldScene({ pipeline, themes, camera }) : createDebugScene();
 if (!useWorld) { pipeline.setBloomStrength(0); scene.scene.background = new Color(0x05070d); }
 const cameraRig = createCameraRig(camera);
+const gateMark = createGateMark(camera);              // where the player's next gate stands on the screen
 /** 6.15 item 7: in first person the world scene hides the player's car and shows the cockpit visor, whose band replaces
  *  the DOM speed, Flow, Capacitor and weapon readouts (the Studio's orbit camera never is first person). */
 const FP_READOUTS = ['speed', 'flow', 'capacitor', 'weapon'];
@@ -224,6 +227,7 @@ input.setDoubleTap(settings.doubleTapRoll !== false);            // Stage 4: a d
  *  for the next race (the race's config holds it); invert pitch is read every step. */
 function applyJetOption(key) {
   if (key === 'doubleTapRoll') input.setDoubleTap(settings.doubleTapRoll !== false);
+  if (key === 'levelCamera') cameraRig.setLevelCamera(settings.levelCamera !== false);
   if (key === 'rollCamera' && !params.has('rollCamera')) cameraRig.setRollCamera(settings.rollCamera);
 }
 // browsers allow audio only after a user gesture, and a gamepad button is not one (01 item F6)
@@ -273,7 +277,7 @@ const studio = createTrackStudio(ui, {
   saveSettings: () => saveSettings(settings),
   showTrack: (track) => { showBuiltTrack(track); if (state.app === 'studio') state.picked = track.recipe; },
   testDrive: () => startRace('testDrive'),
-  race: () => startRace('studio'),
+  race: () => { if (sameRoad(state.track, raceOptions('studio'))) startRace('studio'); else withTrack(() => startRace('studio')); },
   back: () => backToTitle(),
   share: (recipe) => openShare(recipe, vehicleOf(recipe, settings.vehicle)),
   openCode: (text) => openCode(text),
@@ -328,7 +332,7 @@ const settingsScreen = createSettingsScreen(ui, {
   isTouch: () => device.isTouchDevice, setControls: (change) => setControls(change), controlNote: () => controlNote,
   canVibrate: haptics.can,
   homeHint: phone && !window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches && !navigator.standalone ? 'For a full screen without the browser\'s bars, add this page to your Home Screen from the browser\'s menu.' : '',
-  notices: () => metaNotices(),
+  notices: () => saveNotices(), baseSpeed,
   resetProgress: () => { storage.remove(STORAGE_KEYS.progression); meta.reload(); resanitizeLoadout(); },
   onOpen: () => { cupsScreen.close(); dailyCard.close(); coverTitle(); },
   onClose: () => uncoverTitle(),
@@ -350,7 +354,7 @@ function pickTitle(id) {
   else if (id === 'settings') settingsScreen.open();
   else {
     closeOverlays();
-    const recipe = quickRecipe(), built = state.track && state.recipe === recipe;      // else the loading screen covers what follows
+    const recipe = quickRecipe(), built = state.track && state.recipe === recipe && (id !== 'race' || sameRoad(state.track, raceOptions('studio')));      // else the loading screen covers what follows
     if (id === 'garage') wipe.run(() => openGarage());
     else if (id === 'tracks') { if (built) wipe.run(() => toStudio(recipe)); else boot.cover('Tracks', () => toStudio(recipe)); }
     else if (built) wipe.run(() => startRace('studio'));
@@ -360,11 +364,11 @@ function pickTitle(id) {
 /** Run `then` with the track loaded: the Studio's from there, else quickRecipe's. Building one blocks, so the loading screen covers it. */
 function withTrack(then) {
   const recipe = (state.home === 'studio' && state.recipe) || quickRecipe();
-  if (state.track && state.recipe === recipe) { then(); return; }
+  if (state.track && state.recipe === recipe && sameRoad(state.track, raceOptions('studio'))) { then(); return; }
   boot.cover(recipe.name, () => {
     const track = buildCourse(recipe);
     if (track.error) { toStudio(recipe); return; }        // the Studio says what is wrong with it
-    showBuiltTrack(track); studio.adopt(track);
+    showBuiltTrack(roadVariant(track, raceOptions('studio'))); studio.adopt(track);
     then();
   });
 }
@@ -576,7 +580,11 @@ function runCupRace() {
 }
 metaViews.add(() => { if (state.garageView) state.garageView.ui.refresh(); });
 /** The lines the Studio shows about where progress is kept (critique item 12). */
-function metaNotices() {
+function metaNotices() { return [...rulesNotice(), ...saveNotices()]; }
+/** The player's own rules, as long as they are not the standard ones. */
+function baseSpeed() { return (settings.vehicle === 'jet' ? createJetSpec() : createVehicleSpec()).topSpeed; }
+function rulesNotice() { return isStandard(settings) ? [] : [`Your race rules: ${optionsLine(settings, baseSpeed())}. No medals or best laps with them.`]; }
+function saveNotices() {
   if (meta.isNewerSave()) return ['Your progress was saved by a newer version of Slipstream: this session is not saved.'];
   if (!storage.isPersistent()) return ['Storage unavailable: progress will not be kept after this page closes.'];
   return [];
@@ -672,7 +680,8 @@ window.addEventListener('resize', () => {
 /**
  * The options of a race of kind 'url' (started by ?track or ?seed), 'studio' (RACE) or 'testDrive' (a solo run of 99
  * laps with no ghost, 04 section 4.4). Mode, laps, rivals and skill come from the URL for a URL race and from the
- * Studio's settings otherwise; the developer parameters (speedScale, hops, break, autopilot, raceSeed) always apply.
+ * Studio's settings otherwise, road width, top speed and obstacles from the settings screen; the developer parameters
+ * (speedScale, roadWidth, obstacles, hops, break, autopilot, raceSeed) always apply.
  */
 function raceOptions(kind) {
   // Stage 5: a cup, daily or challenge race takes its own options; of the URL's developer parameters only autopilot
@@ -697,7 +706,8 @@ function raceOptions(kind) {
     aiSkill: num('skill', Math.max(0, Math.min(1, settings.aiSkill)), 0, 1),
     ghost: kind !== 'testDrive',
     raceSeed: num('raceSeed', null, 0, 0xffffffff, true),            // null: the next raceCounter
-    speedScale: num('speedScale', 1, 0.8, 1.5),
+    speedScale: num('speedScale', optionValue('topSpeed', settings.topSpeed), 0.7, 1.5),
+    roadWidth: num('roadWidth', settings.roadWidth, 0.8, 1.2), obstacles: num('obstacles', settings.obstacles, 0, 1.3),
     crestHops: params.get('hops') !== '0',
     autopilot: params.get('autopilot') === '1',
     flightAssist: params.get('assist') === '0' ? false : settings.flightAssist !== false,
@@ -709,6 +719,7 @@ let cameraMode = urlCam || (settings.cameraMode === 'FIRST_PERSON' ? 'FIRST_PERS
 scene.setReducedMotion?.(params.get('reducedMotion') === '1' || settings.reducedMotion);
 cameraRig.setReducedMotion(params.get('reducedMotion') === '1' || settings.reducedMotion);
 cameraRig.setRollCamera(params.get('rollCamera') || settings.rollCamera);   // Stage 4: 'steady' (default) or 'spin'
+cameraRig.setLevelCamera(settings.levelCamera !== false);
 /** Geometries, textures and programs for the debug overlay (the scene's own count when it has one). */
 function sceneInfo() {
   if (scene.info) return scene.info();
@@ -730,7 +741,7 @@ const view = {
   prev: [], racers: [], contactSeen: [],                 // contactSeen: race time of each racer's last contact that was shown
   ghost: null, ghostPrev: newPose(), ghostCur: newPose(), ghostOut: newPose(), ghostWas: false, storedBestLap: null,
   player: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0, speed: 0, vx: 0, yawSlip: 0, boostTimer: 0, vy: 0, steer: 0, barrelTimer: 0, boundary: 0, spinTimer: 0, jet: false },
-  corridor: null, speedScale: 1,                      // a jet race: the race's per-track data (tk.jet) for the camera
+  gate: null, corridor: null, speedScale: 1,                      // a jet race: the race's per-track data (tk.jet) for the camera
 };
 function capturePrev() {
   const rs = state.race.racers, g = state.race.ghost;
@@ -806,7 +817,7 @@ function raceConfigFor(track, hooks, raceOpts, raceSeed) {
     return createRaceConfig({
       mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
       raceSeed, speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec: createJetSpec(),
-      ghostEnabled: raceOpts.ghost, flightAssist: raceOpts.flightAssist,
+      ghostEnabled: raceOpts.ghost, flightAssist: raceOpts.flightAssist, steerAssist: raceOpts.flightAssist, manualThrust: true,
       ...(mine ? { loadouts: [mine, ...rivals] } : {}),
     });
   }
@@ -827,11 +838,12 @@ function raceConfigFor(track, hooks, raceOpts, raceSeed) {
 }
 
 function startRace(kind = state.raceKind, painted = false) {
-  const { track, hooks } = state;
-  if (!track) return;
+  if (!state.track) return;
   state.raceKind = kind;
   const raceOpts = raceOptions(kind);
   if (!painted && askPaint(kind, raceOpts)) return;
+  if (!sameRoad(state.track, raceOpts)) showBuiltTrack(roadVariant(state.track, raceOpts));      // the player's own width and obstacles, or the standard ones again
+  const { track, hooks } = state;
   // raceCounter increments each time a race starts and is the raceSeed unless the URL names one (04 section 4.3)
   const raceSeed = nextRaceSeed(raceOpts);
   settings.raceCounter = (settings.raceCounter + 1) >>> 0;
@@ -840,7 +852,7 @@ function startRace(kind = state.raceKind, painted = false) {
   const config = raceConfigFor(track, hooks, raceOpts, raceSeed);
   // best laps and ghosts are kept per trackKey, and only for the standard rules (05 section 5.9, "Race end")
   state.trackKey = recordKey(state.recipe, raceOpts.vehicle);       // a jet's laps and ghosts never replace a car's
-  state.standard = config.speedScale === 1 && config.crestHops;
+  state.standard = config.speedScale === 1 && config.crestHops && !track.options;
   // Stage 5: what kind of race this is, for the progression (ctx.meta); a test drive never pays
   state.raceMeta = meta.begin({
     kind: kind === 'testDrive' || SPEC_KINDS.includes(kind) ? kind : 'single', recipe: state.recipe, vehicle: raceOpts.vehicle,
@@ -848,12 +860,12 @@ function startRace(kind = state.raceKind, painted = false) {
   });
   if (!state.raceMeta) { if (!inMenu()) toMenu(); openDaily(); return; }     // a daily card of another day: show today's
   const friend = kind === 'challenge' && state.raceSpec ? state.raceSpec.ghostRecord : null;   // Stage 5: the friend's ghost
-  const ghost = friend || loadGhost(storage, state.trackKey);
+  const ghost = friend || (state.standard ? loadGhost(storage, state.trackKey) : null);
   if (ghost && !friend) touchGhostIndex(storage, state.trackKey);
   const race = createRace(track, config, { playerAutopilot: raceOpts.autopilot, ghost });
   state.race = race;
   audio.startRace(track, config);
-  const best = loadBest(state.trackKey);
+  const best = state.standard ? loadBest(state.trackKey) : null;
   view.storedBestLap = best ? best.lapTime : null;
   view.ghost = null; view.ghostWas = false;
   scene.setObstacles(race.obstacles);
@@ -992,7 +1004,7 @@ function leavePhoto() {
 /** Which cup difficulties are open: a cup of the tier is unlocked (Stage 5). */
 const openTiers = () => DIFFICULTY_TIERS.map((_, tier) => isUnlocked('cup', CUPS.find((c) => c.tier === tier).id));
 
-const JET_OPTIONS = ['flightAssist', 'invertPitch', 'doubleTapRoll', 'rollCamera'];
+const JET_OPTIONS = ['flightAssist', 'levelCamera', 'invertPitch', 'doubleTapRoll', 'rollCamera'];
 const isJetRace = () => !!(state.race && state.race.jetRace);
 function menuPick(menu, item) {
   if (menu === 'pause' && JET_OPTIONS.includes(item)) {        // Stage 4: a jet setting, changed in place
@@ -1284,7 +1296,7 @@ renderer.setAnimationLoop((now) => {
     let steps = 0;
     while (loop.acc >= FIXED_DT && steps < maxSteps) {
       capturePrev();
-      input.sample(playerInput);
+      input.sample(playerInput, race.jetRace);
       if (settings.invertPitch === true && race.jetRace) playerInput.pitch = -playerInput.pitch;
       const t0 = performance.now();
       race.step(playerInput);
@@ -1310,13 +1322,14 @@ renderer.setAnimationLoop((now) => {
     view.cameraRoll = cameraRig.jetRoll || 0;           // the jet camera's roll of the last frame (the pitch ladder shows the rest)
     scene.update(state.race, view, dtScene);
     if (!still) cameraRig.update(view, state.app === 'paused' || state.app === 'resuming' ? 0 : dtReal);
+    view.gate = still ? null : gateMark.update(state.race, view.track);
     hud.update(state.race, view);
     const player = state.race.racers[0], laps = state.race.config.laps;
     audio.update(player, view.track, dtReal, {
       phase: state.race.phase, paused: state.app === 'paused' || state.app === 'resuming' || still,
       finalLap: laps >= 2 && player.lap >= laps && !player.finished,
       rubbing: state.race.time - state.race.rub[0].time < RUB_FRESH && state.race.rub[0].speed > 1,
-      jet: !!state.race.jetRace, airBrake: !!playerInput.airBrake,
+      jet: !!state.race.jetRace, airBrake: state.race.racers[0].airBrakeOpen > 0.05,
     });
     if (state.hooks) state.hooks.theme.update(dtScene, { time: state.race.time, player });
     if (still) { pipeline.render(scene.scene, photo.camera, 0); return; }

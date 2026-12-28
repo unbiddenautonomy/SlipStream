@@ -1,5 +1,5 @@
-// src/render/jetElementSkins.js — what a jet flies through, drawn (Stage 4 prompt 8.5): rings, the four aerial hazards with
-// their gate posts and deck markings, and the corridor cues (grids near a bound, the funnel before a tunnel mouth).
+// src/render/jetElementSkins.js — what a jet flies through, drawn (Stage 4 prompt 8.5): the gates of the route (eight-sided
+// frames, twice the size of a ring and in their own colour), rings, the four aerial hazards with their gate posts and deck markings, and the corridor cues (grids near a bound, the funnel before a tunnel mouth).
 //
 // createJetElementSkins({ track, def, quality })
 //   -> { group, setRace(elements, corridor), update(race, view, dt), onEvent(e), setLook(def), hitParts, dispose() }
@@ -15,11 +15,13 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createTrackFrame } from '../contracts.js';
 import { JE, aerialBox } from '../engine/jetElements.js';
+import { GATE } from '../engine/jetGates.js';
 import { TUNING } from '../engine/tuning.js';
 import { GLOW, RENDER_ORDER, glowColor, bloomGuard } from './glow.js';
 
 const J = TUNING.jet;
 export const SKIN = Object.freeze({
+  gateTube: 0.55, gateLine: 0.2, gateColor: 0xffd24a,         // m; the same colour in every theme and on the HUD's marker (ui.css)
   ringTube: 0.18, ringLine: 0.035, ringPulse: 0.25, ringPulseScale: 0.12, discOpacity: 0.06,
   outside: J.SIDE_MARGIN + 0.5,           // masts and gate posts: beyond the side wall, where no jet can be
   post: 0.5, postAbove: 4, cable: 0.06, cell: 3, edgeBar: 0.2, depth: 0.25,
@@ -64,16 +66,20 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
     drone: (() => { const parts = [new BoxGeometry(0.9, 0.3, 0.9), ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => new TorusGeometry(0.2, 0.025, 4, 12).rotateX(Math.PI / 2).translate(0.42 * a, 0.12, 0.42 * b))]; for (const g of parts) g.deleteAttribute('uv'); const g = mergeGeometries(parts); for (const p of parts) p.dispose(); return g; })(),
   };
   for (const g of ringParts) g.dispose();
+  // a gate: eight straight sides, their inner faces GATE.RADIUS from the centre, one of them flat on top
+  const octagon = (r, tube, sides) => new TorusGeometry(r / Math.cos(Math.PI / 8), tube, sides, 8).rotateZ(Math.PI / 8);
+  geo.gate = octagon(GATE.RADIUS + SKIN.gateTube, SKIN.gateTube, 6);
+  geo.gateLine = octagon(GATE.RADIUS, SKIN.gateLine, 4);
   const mat = {
     metal: bloomGuard(new MeshStandardMaterial({ color: 0x9aa1aa, metalness: 0.85, roughness: 0.32 })),
     dark: bloomGuard(new MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.6, roughness: 0.5 })),
     slab: bloomGuard(new MeshStandardMaterial({ color: 0x6f675c, metalness: 0.45, roughness: 0.8 })),
     sheet: bloomGuard(new MeshStandardMaterial({ color: 0x8fa3b8, metalness: 0.1, roughness: 0.6, transparent: true, opacity: SKIN.sheetOpacity, depthWrite: false, side: DoubleSide })),
     stripe: stripeMaterial(),
-    line: new MeshBasicMaterial({ color: 0xffffff }),
+    line: new MeshBasicMaterial({ color: 0xffffff }), gateLine: new MeshBasicMaterial({ color: 0xffffff }),
     disc: new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: SKIN.discOpacity, depthWrite: false, side: DoubleSide }),
   };
-  mat.line.userData.glow = true; mat.disc.userData.glow = true;
+  mat.line.userData.glow = true; mat.gateLine.userData.glow = true; mat.disc.userData.glow = true;
   let palette = def.palette;
   const disc = new Mesh(geo.disc, mat.disc); disc.visible = false; disc.matrixAutoUpdate = false; disc.renderOrder = RENDER_ORDER.curtain; group.add(disc);
 
@@ -124,6 +130,7 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
     const mk = (g, mt, n, order) => { const im = new InstancedMesh(g, mt, Math.max(1, n)); im.count = n; im.frustumCulled = false; if (order !== undefined) im.renderOrder = order; group.add(im); return im; };
     const im = {
       ring: mk(geo.ring, mat.metal, elements.rings.length), line: mk(geo.line, mat.line, elements.rings.length),
+      gate: mk(geo.gate, mat.dark, elements.gates.length), gateLine: mk(geo.gateLine, mat.gateLine, elements.gates.length),
       cable: mk(geo.box, mat.dark, cnt[PART.CABLE]), bar: mk(geo.box, mat.stripe, cnt[PART.BAR]), post: mk(geo.box, mat.metal, cnt[PART.POST]),
       sheet: mk(geo.box, mat.sheet, cnt[PART.SHEET], RENDER_ORDER.curtain), slab: mk(geo.box, mat.slab, cnt[PART.SLAB]),
       shutter: mk(geo.box, mat.dark, cnt[PART.SHUTTER]), stripe: mk(geo.box, mat.stripe, cnt[PART.STRIPE]), drone: mk(geo.drone, mat.dark, cnt[PART.DRONE]),
@@ -133,6 +140,7 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
     const moving = [];
     // rings: a torus facing along the track
     elements.rings.forEach((r, k) => { track.getFrameAt(r.t, fr); placeAt(im.ring, k, r.x, r.y, 0, 1, 1, 1); placeAt(im.line, k, r.x, r.y, 0, 1, 1, 1); });
+    elements.gates.forEach((g, k) => { track.getFrameAt(g.t, fr); placeAt(im.gate, k, g.x, g.y, 0, 1, 1, 1); placeAt(im.gateLine, k, g.x, g.y, 0, 1, 1, 1); });
     // hazards
     for (const h of hz) {
       const i = Math.round(h.t * N) % N, xs = corridor.xs[i], yT = top(i), out = xs + SKIN.outside, W = track.frames[i].width;
@@ -181,7 +189,7 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
     }
     for (const k of Object.keys(im)) im[k].instanceMatrix.needsUpdate = true;
     const pulse = new Float32Array(elements.rings.length);
-    race = { elements, corridor, im, meshes: Object.values(im), moving, funnel, pulse, nextRing: -1, afterRing: -1 };
+    race = { elements, corridor, im, meshes: Object.values(im), moving, funnel, pulse, nextRing: -1, afterRing: -1, nextGate: -1 };
     setLevels();
     updateMoving(0);
   }
@@ -194,6 +202,10 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
       im.line.setColorAt(k, glowColor(palette.boostPad, level, col));
     }
     if (im.line.instanceColor) im.line.instanceColor.needsUpdate = true;
+    // the next gate glows, the one after it half as much, the rest are only lit
+    const M = elements.gates.length;
+    for (let k = 0; k < M; k++) im.gateLine.setColorAt(k, glowColor(SKIN.gateColor, k === race.nextGate ? GLOW.gateNext : race.nextGate >= 0 && k === (race.nextGate + 1) % M ? GLOW.gateNext / 2 : GLOW.gate, col));
+    if (im.gateLine.instanceColor) im.gateLine.instanceColor.needsUpdate = true;
     glowColor(palette.boostPad, 1, mat.disc.color);
   }
 
@@ -220,10 +232,12 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
     im.slab.instanceMatrix.needsUpdate = true; im.shutter.instanceMatrix.needsUpdate = true; im.stripe.instanceMatrix.needsUpdate = true;
   }
 
-  /** The player's next two rings (the walk over the planes starts at the engine's cursor of the air). */
+  /** The player's next gate and next two rings (the walk over the planes starts at the engine's cursor of the air). */
   function findNext(r) {
     const a = r.aux && r.aux[0], el = race.elements;
-    if (!a || !a.jet || !el.planes.length) return;
+    if (!a || !a.jet) return;
+    if (a.jet.nextGateK !== race.nextGate) { race.nextGate = a.jet.nextGateK; setLevels(); }
+    if (!el.planes.length) return;
     let k = a.jet.nextPlaneK, first = -1, second = -1;
     for (let n = 0; n < el.planes.length && k >= 0; n++) {
       const p = el.planes[k];
@@ -296,7 +310,7 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
     setLook(nextDef) { palette = nextDef.palette; setLevels(); },
     /** The InstancedMeshes of the race shown, by part (tests, art check). */
     get meshes() { return race ? race.im : null; },
-    get counts() { return race ? { rings: race.im.ring.count, hazards: race.elements.hazards.length, parts: race.meshes.reduce((a, m) => a + m.count, 0) } : null; },
+    get counts() { return race ? { gates: race.im.gate.count, rings: race.im.ring.count, hazards: race.elements.hazards.length, parts: race.meshes.reduce((a, m) => a + m.count, 0) } : null; },
     dispose() {
       clearRace();
       group.removeFromParent();

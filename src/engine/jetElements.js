@@ -12,6 +12,7 @@ import { mulberry32, hash32, clamp } from './prng.js';
 import { blockedIntervals, nextRowAfter, rowAfter, MIN_SPACING, O } from './obstacles.js';
 import { giveBoost } from './carPhysics.js';
 import { addFlow } from './flowEnergy.js';
+import { planGates, validateGates, initGate } from './jetGates.js';
 import { TUNING } from './tuning.js';
 
 const J = TUNING.jet, FL = TUNING.flow, EV = RACE_EVENTS;
@@ -25,6 +26,7 @@ export const JE = Object.freeze({
   RING_REACH_MIN: 1.5,           // m: no ring where the soft corridor is less than RING_RADIUS + this to a side
   RING_CHARGE: 15, RING_BOOST: Object.freeze({ power: 0.15, time: 1.0 }), W_RING: 0.6,
   RING_Y: Object.freeze([8, 38]), RING_SPACING: Object.freeze([230, 330]), RING_CLEAR: 70, RING_HEADROOM: 7,
+  RING_GATE: 110,                // m to a gate of the route: a ring is a detour the jet comes back from
   RING_STEP_U: 0.45, RING_STEP_Y: 11, RING_U_MAX: 0.6, RING_TURN_K: 1 / 300,
   RING_DENSE_CHUNK: 'inverted_sky_rings', RING_DENSE_SPACING: Object.freeze([110, 150]),   // the chunk that is a ring run
   // aerial hazards
@@ -62,8 +64,9 @@ export function aerialBox(def, xs, time, out) {
 // ------------------------------------------------------------------------------------------------ planner
 /**
  * Rings and aerial hazards of a track for a race whose obstacle rows are `rows` (tk.rows) at spacing floor
- * `minSpacing`. `jt` is tk.jet (prepJet). Returns { rings, hazards, planes, cursor }: planes is every ring and hazard
- * as { s, i, ring, hazard } sorted by s; cursor = { rows: planes, L } is what nextRowAfter and rowAfter take.
+ * `minSpacing`. `jt` is tk.jet (prepJet). Returns { rings, hazards, planes, cursor, gates, gateCursor }: planes is every
+ * ring and hazard as { s, i, ring, hazard } sorted by s; cursor = { rows: planes, L } is what nextRowAfter and rowAfter
+ * take. The gates of the route (jetGates.js) have a cursor of their own.
  */
 export function planJetElements(track, rows, jt, minSpacing = MIN_SPACING) {
   const N = track.frames.length, L = track.length, ds = L / N, f = track.frames;
@@ -95,7 +98,9 @@ export function planJetElements(track, rows, jt, minSpacing = MIN_SPACING) {
     hazards.push(def); hazardS.push(s); last = s;
   }
 
-  // rings: a chain that wanders through the corridor, clear of every hazard plane
+  const gates = planGates(track, jt, rows, hazards, F);
+
+  // rings: a chain that wanders through the corridor, clear of every hazard plane and every gate
   const rings = [];
   let sNext = 180 + rng() * 80, u = 0, y = 14;
   while (sNext < L - 60) {
@@ -103,6 +108,7 @@ export function planJetElements(track, rows, jt, minSpacing = MIN_SPACING) {
     const reach = jt.xs[i] - JE.RING_RADIUS;     // a ring stays whole inside the soft corridor
     let ok = fr.profileType !== 'tunnel' && jt.yh[i] >= JE.RING_Y[0] + 2 * JE.RING_HEADROOM && reach >= JE.RING_REACH_MIN;
     if (ok) for (const hs of hazardS) if (cyc(hs, s) < JE.RING_CLEAR) { ok = false; break; }
+    if (ok) for (const g of gates) if (cyc(g.s, s) < JE.RING_GATE) { ok = false; break; }
     if (!ok) { sNext += 40; continue; }
     u = clamp(u + (rng() * 2 - 1) * JE.RING_STEP_U, -JE.RING_U_MAX, JE.RING_U_MAX);
     y = clamp(y + (rng() * 2 - 1) * JE.RING_STEP_Y, JE.RING_Y[0], Math.min(JE.RING_Y[1], jt.yh[i] - JE.RING_HEADROOM));
@@ -117,16 +123,16 @@ export function planJetElements(track, rows, jt, minSpacing = MIN_SPACING) {
   for (const h of hazards) { const i = Math.round(h.t * N) % N; planes.push({ s: i * ds, i, ring: null, hazard: h }); }
   for (const r of rings) { const i = Math.round(r.t * N) % N; planes.push({ s: i * ds, i, ring: r, hazard: null }); }
   planes.sort((a, b) => a.s - b.s || (a.ring ? 1 : 0) - (b.ring ? 1 : 0));
-  return { rings, hazards, planes, cursor: { rows: planes, L } };
+  return { rings, hazards, planes, cursor: { rows: planes, L }, gates, gateCursor: { rows: gates, L } };
 }
 
 /**
  * Problems of a plan (empty when it is fair): every hazard plane at least minSpacing from every other hazard plane and
  * from every active row of the road, a free window of MIN_WINDOW at 64 moments of every hazard's cycle, every ring
- * inside the corridor between RING_Y and clear of the hazard planes.
+ * inside the corridor between RING_Y and clear of the hazard planes and the gates, and the rules of the gates.
  */
 export function validateJetElements(track, rows, jt, el, minSpacing = MIN_SPACING) {
-  const problems = [], L = track.length, N = track.frames.length, ds = L / N, F = Math.max(minSpacing, MIN_SPACING), box = [0, 0, 0, 0];
+  const problems = validateGates(track, jt, rows, el.hazards, Math.max(minSpacing, MIN_SPACING), el.gates), L = track.length, N = track.frames.length, ds = L / N, F = Math.max(minSpacing, MIN_SPACING), box = [0, 0, 0, 0];
   const cyc = (a, b) => { const d = Math.abs(a - b) % L; return Math.min(d, L - d); };
   const hs = el.planes.filter((p) => p.hazard).map((p) => p.s);
   for (let a = 0; a < hs.length; a++) {
@@ -147,6 +153,7 @@ export function validateJetElements(track, rows, jt, el, minSpacing = MIN_SPACIN
       const r = p.ring;
       if (Math.abs(r.x) + JE.RING_RADIUS > jt.xs[p.i] || r.y < JE.RING_Y[0] || r.y > JE.RING_Y[1] || r.y + JE.RING_RADIUS > jt.yh[p.i]) problems.push(`ring ${r.id} is outside the corridor`);
       for (const s of hs) if (cyc(s, p.s) < JE.RING_CLEAR - ds) problems.push(`ring ${r.id} is within ${JE.RING_CLEAR} m of a hazard plane`);
+      for (const g of el.gates) if (cyc(g.s, p.s) < JE.RING_GATE - ds) problems.push(`ring ${r.id} is within ${JE.RING_GATE} m of a gate`);
     }
   }
   return problems;
@@ -227,4 +234,5 @@ export function jetElementsStep(race, hit) {
 export function initJetPlanes(race, id) {
   const a = race.aux[id], r = nextRowAfter(race.jetElements.cursor, a.s);
   a.jet.nextPlaneK = r.k; a.jet.nextPlaneS = r.s;
+  initGate(race, id);
 }

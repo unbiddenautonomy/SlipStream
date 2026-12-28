@@ -13,8 +13,11 @@ test('hud: of a jet only leaving the corridor gets a toast', () => {
 });
 
 test('hud: the jet controls card names keys of the input map', () => {
-  const code = { A: 'KeyA', D: 'KeyD', S: 'KeyS', W: 'KeyW', Z: 'KeyZ', X: 'KeyX', E: 'KeyE', F: 'KeyF', R: 'KeyR', C: 'KeyC', Shift: 'ShiftLeft', Space: 'Space' };
+  const code = { A: 'KeyA', D: 'KeyD', S: 'KeyS', W: 'KeyW', Z: 'KeyZ', X: 'KeyX', E: 'KeyE', F: 'KeyF', R: 'KeyR', C: 'KeyC', Shift: 'ShiftLeft', Space: 'Space', Down: 'ArrowDown', Up: 'ArrowUp' };
   const all = new Set(Object.values(KEYMAP).flat());
-  for (const [keys] of JET_KEYS) for (const k of keys.match(/\b(Shift|Space|[A-Z])\b/g)) assert.ok(all.has(code[k]), `${k} is in KEYMAP`);
+  for (const [keys] of JET_KEYS) for (const k of keys.match(/\b(Shift|Space|Down|Up|[A-Z])\b/g)) assert.ok(all.has(code[k]), `${k} is in KEYMAP`);
+  const keysFor = (what) => JET_KEYS.find((r) => r[1].startsWith(what))[0];
+  assert.equal(keysFor('speed up / brake'), 'W / S or Shift'); assert.deepEqual([KEYMAP.jetThrottle, KEYMAP.jetBrake], [['KeyW'], ['KeyS']]);
+  assert.equal(keysFor('climb / dive'), 'Down / Up arrow'); assert.deepEqual([KEYMAP.jetClimb, KEYMAP.jetDive], [['ArrowDown'], ['ArrowUp']]);
   assert.ok(KEYMAP.rollLeft.includes('KeyZ') && KEYMAP.rollRight.includes('KeyX'));
 });

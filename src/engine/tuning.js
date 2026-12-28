@@ -187,7 +187,7 @@ const solid = {
   FRESH: 0.3,                   // s without touching it before the same obstacle is a new hit
   GLANCE: 0.5,                  // less than this share of the front on it: the car slides off the corner
   SLIDE_V: 18,                  // m/s sideways off a corner, until the car is past it
-  CRASH_V: 45 * DURABILITY,     // m/s straight into a solid: a crash the drone has to clear. Slower: it bounces off
+  CRASH_V: 260 / 3.6,           // m/s (260 km/h) straight into a solid: a crash the drone has to clear. Slower: it bounces off
   CRASH_HOLD: 0.5,              // s the wreck is seen before the drone takes it
   CRASH_KICK: 0.16, CRASH_YAW: 9,           // share of the speed it is thrown back with; rad/s of turn for a hit at the front's end
   PIN_HOLD: 0.45,               // s under a crusher
@@ -238,10 +238,24 @@ const jet = {
   BANK_MAX: 65 * DEG, BANK_RATE: 4.2,           // rad, rad/s
   PITCH_MAX: 42 * DEG, GAMMA_LAMBDA: 8,         // rad, 1/s: the climb angle follows the stick
   A_TURN: 30, YAW_RATE: 0.10, V_MIN_DYN: 25, K_AUTO: 2.2, PSI_MAX: 0.5,
+  // the steering assist of a player's jet (easyStick): it holds the bends, and the stick is a sideways speed across the road
+  EASY: {
+    SIDE_V: 20, K_PSI: 3.5,                     // m/s across the road at full stick; 1/s: how fast the jet takes that speed up
+    SHARE: 0.6, SHARE_STOP: 0.85,               // the most of the full turn it uses for that, and to stop the slide when the stick lets go
+    EDGE_K: 1.5, EDGE_MARGIN: 3, LEAD: 0.15,      // 1/s, m: sideways speed <= EDGE_K x the room left; s: it reads the road this far ahead
+    STEER_RATE_IN: 4, BANK_RATE: 2.6,           // 1/s, rad/s: slower than the plain stick's 6 and 4.2
+    CLIMB_V: 24,                                // m/s up or down at full stick, at any speed
+    ROLL_SHARE: 0.6, LEAN: 12 * DEG,            // the jet is drawn at this share of its bank, and leans LEAN more into a held stick
+  },
+  // the brake marker (brakeAhead): a bend counts from the speed that needs SHARE of the full turn (above 1: short bends and
+  // the room beside the line forgive that much), the jet slows by DECEL m/s², and the player has REACT s to press the key
+  MARK: { SHARE: 1.25, SHARE_GATE: 1, GATE_BACK: 250, DECEL: 28, REACT: 0.5 },
   FOLLOW: 0.8,                                  // share of the track's vertical curvature a jet follows by itself
   ASSIST_K: 2.5, ASSIST_MARGIN: 0.6, ASSIST_LEAD: 0.3,   // 1/s, m, s: envelope assist, climb or dive speed <= ASSIST_K x headroom
   // speed
   G_CLIMB: 9, TURN_DRAG: 0.04, AIRBRAKE_DECEL: 32, AIRBRAKE_TURN: 1.25, AIRBRAKE_RATE: 6, SDOT_DEN_MIN: 0.35, WALL_IMPACT_LOSS: 0.4,
+  // a missed gate (jetGates.js): for TIME s the top speed is down by SLOW, and the air holds the jet back to it
+  MISS: { TIME: 2, SLOW: 0.5 },
   // barrel roll
   ROLL_TIME: 0.45, ROLL_COOLDOWN: 1.8, ROLL_COST: 12, ROLL_SIDE: 5, VORTEX: boost(0.22, 1.1),
   // cosmetics (never feed back into the physics)
@@ -272,6 +286,8 @@ const jetAi = {
   OBS_LOOK_T: 2.2, OBS_LOOK_MIN: 90, OBS_LOOK_MAX: 320, MARGIN_X: 1.7, MARGIN_Y: 1.6, TIME_PAD: 0.18,
   VX_PLAN: 16, VY_PLAN: 26, T_SETTLE: 0.3,      // sideways and vertical speed a dodge is planned with
   BACK_COST: 0.3, FAR_COST: 1.0, T_COMMIT: 0.35, DODGE_V_MIN: 45,
+  // gates: from how far ahead a rival flies at the next one, and how far from its centre it still aims (m)
+  GATE_LOOK: 240, GATE_IN: 3,
   // rings
   RING_LOOK: 260, RING_REACH_Y: 0.2, RING_SLACK: 2, RING_T_LAG: 0.4, RING_SKILL_MIN: 0.25,
   // traffic
@@ -351,6 +367,9 @@ const camera = {
     BACK: 9.0, RISE: 2.6, LOOK_AHEAD: 14, LOOK_UP: 0.6, PITCH_SHARE: 0.6, OFFSET_LAMBDA: 8,
     DECK_CLEAR: 1.0, TUBE_CLEAR: 0.8, SIDE_IN: 0.5,
     BANK_SHARE: 0.25, BANK_LAMBDA: 5, BANK_MAX: 16 * DEG, FP_BANK_SHARE: 0.6, FP_BANK_LAMBDA: 6,
+    // the level camera: its share of the jet's bank (4 degrees at most); the road's own bank is taken out up to LEVEL_FULL
+    // and followed again by LEVEL_NONE; not on a road steeper than LEVEL_STEEP (the level share of its direction); 1/s
+    LEVEL_BANK_SHARE: 0.06, LEVEL_FULL: 30 * DEG, LEVEL_NONE: 120 * DEG, LEVEL_STEEP: [0.35, 0.7], LEVEL_LAMBDA: 6,
     SPEED_REF: 110 * 1.4,          // speedFrac = v / (speedScale x SPEED_REF)
   },
 };
