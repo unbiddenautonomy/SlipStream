@@ -153,8 +153,17 @@ export function jetDrive(state, aux, tk, time, cfg, out) {
   const aBank = (J.A_TURN * aux.spec.lateralGrip * aux.gripMul * (1 + (J.AIRBRAKE_TURN - 1) * brake)) / SIN_BANK_MAX;
   const aYaw = (J.YAW_RATE + brake * aux.spec.airBrakeTurnRate) * Math.max(v, J.V_MIN_DYN), aFull = aBank * SIN_BANK_MAX + aYaw;
   const aSpare = Math.max(0, A.LAT_STOP * (aFull - Math.abs(kHere) * v * v / Math.max(J.SDOT_DEN_MIN, 1 - kHere * x - knHere * y)));
+  // the gate of the route: from GATE_LOOK on, the point of its opening nearest to the rival's own line, so that a pack
+  // spreads over the opening instead of meeting in the middle
+  const gate = el && j.nextGateK >= 0 ? el.gates[j.nextGateK] : null, dG = gate ? j.nextGateS - s : Infinity;
+  let xG = 0, yG = 0;
+  if (gate) {
+    const dx = xT - gate.x, dy = yT - gate.y, r = Math.sqrt(dx * dx + dy * dy), k = r > A.GATE_IN ? A.GATE_IN / r : 1;
+    xG = gate.x + dx * k; yG = gate.y + dy * k;
+    if (dG < A.GATE_LOOK) { xT = xG; yT = yG; }
+  }
   // rings: the next one ahead, when no hazard plane comes first and the sideways move fits (half the time speeding
-  // up, half slowing down, on the acceleration the turn leaves over)
+  // up, half slowing down, on the acceleration the turn leaves over), and when the gate can still be reached from it
   if (el && cfg.rings && el.planes.length) {
     let k = j.nextPlaneK, sK = j.nextPlaneS;
     for (let n = 0; n < 3 && k >= 0; n++) {
@@ -162,7 +171,9 @@ export function jetDrive(state, aux, tk, time, cfg, out) {
       if (d > A.RING_LOOK) break;
       if (p.ring && d > 0) {
         const tR = Math.max(0, d / Math.max(v, 20) - A.RING_T_LAG);
-        if (Math.abs(p.ring.x - x) <= A.RING_SLACK + 0.25 * aSpare * tR * tR && Math.abs(p.ring.y - y) <= A.RING_SLACK + A.RING_REACH_Y * d) { xT = p.ring.x; yT = p.ring.y; }
+        const tG = (dG - d) / Math.max(v, 20) - A.T_SETTLE;
+        const back = d < dG && Math.abs(p.ring.x - xG) <= A.VX_PLAN * tG && Math.abs(p.ring.y - yG) <= A.VY_PLAN * tG;
+        if (back && Math.abs(p.ring.x - x) <= A.RING_SLACK + 0.25 * aSpare * tR * tR && Math.abs(p.ring.y - y) <= A.RING_SLACK + A.RING_REACH_Y * d) { xT = p.ring.x; yT = p.ring.y; }
         break;
       }
       if (p.hazard) break;

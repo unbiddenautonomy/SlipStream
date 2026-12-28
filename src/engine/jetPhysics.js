@@ -21,6 +21,7 @@ const SIN_PITCH_MAX = Math.sin(J.PITCH_MAX), SIN_BANK_MAX = Math.sin(J.BANK_MAX)
 /** The private flight state of one jet (race.aux[id].jet). */
 export function createJetAux() {
   return { gamma: 0, bank: 0, pitchIn: 0, brake: 0, rollT: 0, rollDir: 0, outside: false, overGap: false, nextPlaneK: -1, nextPlaneS: Infinity,
+    nextGateK: -1, nextGateS: Infinity, missT: 0,     // the gate it has to fly next (jetGates.js); s left of a missed gate's cut-out
     easy: false, manual: false };                     // this jet flies with the steering assist (RaceConfig.steerAssist), with a throttle (manualThrust)
 }
 
@@ -133,13 +134,14 @@ function easyStick(steer, state, aux, tk, q, v, aBank, aYaw) {
  * where the jet flies now, and whether a brake pressed REACT seconds from here would get it down to that in time.
  */
 export function brakeAhead(state, aux, tk) {
-  const v = state.speed, M = J.MARK, a = M.SHARE * J.A_TURN * aux.spec.lateralGrip * aux.gripMul, b = M.SHARE * J.YAW_RATE;
+  const v = state.speed, M = J.MARK, A = J.A_TURN * aux.spec.lateralGrip * aux.gripMul, gate = aux.jet.nextGateS - aux.s;
   const near = v * M.REACT, end = near + (v * v) / (2 * M.DECEL), i0 = frameIdx(tk, aux.s);
   let most = 0, side = 0;
   for (let n = 0, d = 0; d < end; n++, d += tk.ds) {
     const i = (i0 + n) % tk.N, k = tk.kL[i], bend = Math.abs(k) / Math.max(J.SDOT_DEN_MIN, 1 - k * state.x - tk.kV[i] * state.y);
     if (bend < 1e-4) continue;
-    const hold = (b + Math.sqrt(b * b + 4 * bend * a)) / (2 * bend), over = v * v - hold * hold - 2 * M.DECEL * Math.max(0, d - near);
+    const share = d < gate && d > gate - M.GATE_BACK ? M.SHARE_GATE : M.SHARE, b = share * J.YAW_RATE;
+    const hold = (b + Math.sqrt(b * b + 4 * bend * share * A)) / (2 * bend), over = v * v - hold * hold - 2 * M.DECEL * Math.max(0, d - near);
     if (over > most) { most = over; side = k > 0 ? 1 : -1; }
   }
   return side;
@@ -194,7 +196,7 @@ function step(state, input, env, dt) {
   aux.psiV = clamp(aux.psiV, -J.PSI_MAX, J.PSI_MAX);
 
   const floor = fr.isGap ? -Infinity : deckHeight(fr.profileType, W, blend, state.x, lift) + J.Y_MIN;
-  let gCmd = j.pitchIn * J.PITCH_MAX;
+  let gCmd = easy ? Math.asin(clamp((j.pitchIn * EASY.CLIMB_V) / Math.max(v, J.V_MIN_DYN), -SIN_PITCH_MAX, SIN_PITCH_MAX)) : j.pitchIn * J.PITCH_MAX;
   if (cfg.flightAssist !== false) {
     // envelope assist: never climb or dive faster than ASSIST_K x the room left (to ASSIST_MARGIN under the ceiling),
     // and go down with a ceiling that comes down (ahead of a tunnel or a tight turn), read ASSIST_LEAD seconds ahead
@@ -213,6 +215,7 @@ function step(state, input, env, dt) {
   // 4. speed: thrust is automatic unless the jet has a throttle, the air-brake is the only brake
   let mult = Math.min(1 + aux.speedBonus + (state.boostTimer > 0 ? state.boostPower : 0), C.VEFF_MULT_CAP);
   if (state.isLimpMode) mult *= E.LIMP_SPEED;
+  if (j.missT > 0) { j.missT = Math.max(0, j.missT - dt); mult *= 1 - J.MISS.SLOW; }
   const Veff = sp.topSpeed * cfg.speedScale * mult * aux.handicap;
   const thr = aux.throttleLock ? 0 : (1 - brake) * (j.manual ? clamp(input.throttle, 0, 1) : 1);    // the air-brake throttles the engines back as it opens
   const climb = Ty * cg + Ny * Math.sin(j.gamma);          // how steeply the flight path rises in the world
@@ -318,7 +321,7 @@ export const jetSolver = Object.freeze({ type: 'jet', step });
 /** Put a jet on the grid or back into play: level flight at height y. */
 export function resetJet(state, aux, y) {
   const j = aux.jet;
-  j.gamma = 0; j.bank = 0; j.pitchIn = 0; j.brake = 0; j.rollT = 0; j.rollDir = 0; j.outside = false; j.overGap = false;
+  j.gamma = 0; j.bank = 0; j.pitchIn = 0; j.brake = 0; j.rollT = 0; j.rollDir = 0; j.outside = false; j.overGap = false; j.missT = 0;
   state.y = y; state.vy = 0; state.pitch = 0; state.roll = 0; state.isAirborne = true; state.isScraping = false;
   state.barrelTimer = 0; state.boundary = 0; state.airBrakeOpen = 0;
 }

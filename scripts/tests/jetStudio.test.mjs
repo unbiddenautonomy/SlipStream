@@ -28,8 +28,8 @@ test('studio: a jet course cannot be raced with Car selected; every circuit can 
 
 test('studio: best laps are read under recordKey, so a jet lap of a circuit has its own record', () => {
   assert.equal(recordKey(circuit, vehicleOf(circuit, 'car')), trackKey(circuit));
-  assert.equal(recordKey(circuit, vehicleOf(circuit, 'jet')), trackKey(circuit) + '-jet');
-  assert.equal(recordKey(course, vehicleOf(course, 'car')), trackKey(course) + '-jet');
+  assert.equal(recordKey(circuit, vehicleOf(circuit, 'jet')), trackKey(circuit) + '-jet2');
+  assert.equal(recordKey(course, vehicleOf(course, 'car')), trackKey(course) + '-jet2');
 });
 
 test('studio: the jet card shows the fixed numbers of the prompt', () => {

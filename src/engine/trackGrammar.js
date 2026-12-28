@@ -310,11 +310,11 @@ export function selfClearance(fr, baseW, margin = G.SELF_MARGIN) {
 
 // ------------------------------------------------------------------ finalize: frames -> TrackDef-shaped data
 /**
- * `ext` (Stage 4, src/tracks/jetCourses.js) names chunk ids beyond CHUNK_IDS: { ids, hazardFree: Set, anchorKind }.
- * Without it the result is exactly the Stage 1 one.
+ * `ext` (Stage 4, src/tracks/jetCourses.js) names chunk ids beyond CHUNK_IDS: { ids, hazardFree: Set, anchorKind },
+ * and `width`, the road's width as a share of the tier's. Without it the result is exactly the Stage 1 one.
  */
 export function finalize(recipe, attempt, chain, fb, ext) {
-  const N = N_FRAMES, { frames, L, ds } = fb, baseW = TIER_WIDTH[recipe.tier];
+  const N = N_FRAMES, { frames, L, ds } = fb, baseW = TIER_WIDTH[recipe.tier] * (ext?.width ?? 1);
   const nOut = chain.inst.length, exitIdx = nOut, retIdx = nOut + 1, leadIdx = nOut + 2;
   // --- chunk instances: outbound, exit straight, labelled return runs, lead-in
   const label = new Array(N); // chunk type id per frame

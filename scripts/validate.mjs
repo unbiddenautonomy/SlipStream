@@ -179,7 +179,7 @@ export const LIMITS = Object.freeze({
   // other. A row changes only in a commit whose purpose is to change how default cars drive, and that commit says so.
   seams: {                      // hardening pass: joints, steps, gaps and the race rules for rows, on the 150 official tracks
     widthRate: 0.17,            // m per m on a circuit (reference 0.160, the landing deck)
-    widthRateJet: 0.25,         // ... on a jet course (reference 0.236)
+    widthRateJet: 0.31,         // ... on a jet course (reference 0.295; the courses are 25 % wider than the chunks were drawn for)
     curveStep: 5.0,             // 1/km between two frames (reference 4.60, into the tightest corners)
     curveStepJoint: 4.0,        // ... at a joint between two chunks (reference 3.65)
     pitchStep: 4.7,             // 1/km of vertical curvature between two frames (reference 3.89, inside the dive)
@@ -246,10 +246,12 @@ export const LIMITS = Object.freeze({
     // jets 0x0e98f684, 0x72d383c6, 0x786cc2aa, 0x9839f62a
     // re-pinned when the reset got shorter (RESPAWN_TIME 1.4 to 0.7) and cars tougher (DURABILITY): before it speed 0xda097365, combat
     // 0x398d42f6, fast 0x07c00d82, jets in Combat 0x08d33607, 0x2c33e3b1. laps and the jets in Speed did not move
+    // the four jet values re-pinned when the gates came and the jet courses got wider: before it 0x423b2ecd, 0xf330685b, 0x9cbc5e1f,
+    // 0xcfa2099d. The car races did not move
     22: { laps: 0xac1e7147, speed: 0xed30a77c, combat: 0xd653b340, fast: 0xc6c644d2,
-      jetSpeed: 0x423b2ecd, jetCombat: 0xf330685b, jetCourseSpeed: 0x9cbc5e1f, jetCourseCombat: 0xcfa2099d },
+      jetSpeed: 0x2c210d44, jetCombat: 0x9dfda2f8, jetCourseSpeed: 0xbc3e462b, jetCourseCombat: 0x7fbce5b5 },
     24: { laps: 0xac1e7147, speed: 0xed30a77c, combat: 0xd653b340, fast: 0xc6c644d2,
-      jetSpeed: 0x423b2ecd, jetCombat: 0xf330685b, jetCourseSpeed: 0x9cbc5e1f, jetCourseCombat: 0xcfa2099d },
+      jetSpeed: 0x2c210d44, jetCombat: 0x9dfda2f8, jetCourseSpeed: 0xbc3e462b, jetCourseCombat: 0x7fbce5b5 },
   },
 });
 

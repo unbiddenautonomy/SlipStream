@@ -26,6 +26,7 @@ export const JC = Object.freeze({
   TAIL_MAX: 6,                   // sweepers and straights added after the sequence to reach a closure
   EXIT_SPEED: 100,               // m/s: the speed socket of every jet chunk
   MIN_JET_CHUNKS: 2,
+  WIDTH: 1.25,                   // the road of a jet course against a circuit's of its tier: a jet is 5 m across, a car 2
   TIER_SLOTS: Object.freeze([[2, 2, 2, 2], [2, 2, 2, 2], [2, 2, 2, 1], [2, 2, 2, 1]]),   // per theme, by tier: 8, 8, 7, 7
 });
 
@@ -93,7 +94,7 @@ export const JET_ANCHOR_KIND = Object.freeze({
   abyss_canyon_slalom: 'bridge', vertical_reactor_shaft: 'spire', inverted_sky_rings: 'inversion', twin_helix_weave: 'corkscrew',
   atmosphere_reentry_dive: 'drop',
 });
-const EXT = Object.freeze({ ids: JET_CHUNK_IDS, hazardFree: JET_HAZARD_FREE, anchorKind: JET_ANCHOR_KIND });
+const EXT = Object.freeze({ ids: JET_CHUNK_IDS, hazardFree: JET_HAZARD_FREE, anchorKind: JET_ANCHOR_KIND, width: JC.WIDTH });
 const isJetChunk = (id) => JET_CHUNK_IDS.includes(id);
 const lenOf = (id) => (isJetChunk(id) ? JET_NOMINAL_LEN[id] : NOMINAL_LEN[id]);
 
@@ -205,7 +206,7 @@ export function buildJetCourse(recipe, onAttempt) {
     const fb = buildFrames(assemble(chain, chain.retn), chain.st.roll);
     if (fb.kMax > G.MAX_CURVATURE) { note(attempt, 'curvature'); continue; }
     if (fb.pitchMax > JC.MAX_PITCH) { note(attempt, 'pitch'); continue; }
-    if (selfClearance(fb.frames, TIER_WIDTH[recipe.tier])) { note(attempt, 'self_intersect'); continue; }
+    if (selfClearance(fb.frames, TIER_WIDTH[recipe.tier] * JC.WIDTH)) { note(attempt, 'self_intersect'); continue; }
     if (fb.L < G.CUSTOM_LEN[0] || fb.L > G.CUSTOM_LEN[1]) { note(attempt, 'length'); continue; }
     const track = finalize(recipe, attempt, chain, fb, EXT);
     track.obstacles = planObstacles(track);

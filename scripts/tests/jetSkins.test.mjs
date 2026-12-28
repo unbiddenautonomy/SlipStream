@@ -101,7 +101,8 @@ test('counts: the instances drawn are the plan', () => {
     assert.equal(im.bar.count, n('sky_net')); assert.equal(im.sheet.count, n('drone_curtain'));
     assert.equal(im.slab.count, n('debris_block')); assert.equal(im.shutter.count, n('shutter'));
     assert.equal(im.drone.count, 9 * n('drone_curtain')); assert.equal(im.stripe.count, 2 * n('shutter'));
-    assert.deepEqual(skins.counts, { rings: el.rings.length, hazards: el.hazards.length, parts: Object.values(im).reduce((a, m) => a + m.count, 0) });
+    assert.equal(im.gate.count, el.gates.length); assert.equal(im.gateLine.count, el.gates.length);
+    assert.deepEqual(skins.counts, { gates: el.gates.length, rings: el.rings.length, hazards: el.hazards.length, parts: Object.values(im).reduce((a, m) => a + m.count, 0) });
   }
 });
 

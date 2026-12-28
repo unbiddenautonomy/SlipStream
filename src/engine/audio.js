@@ -186,6 +186,8 @@ export function createAudio(options = {}) {
       // Stage 4: the jet's events
       case 'barrel_roll': if (e.value !== 0) burst('bandpass', 500, 3000, 0.45, 0.3, 0, 0.7 * Math.sign(e.value)); break;
       case 'ring': tone('sine', 880, 880, 0.09, 0.25); tone('sine', 1320, 1320, 0.09, 0.25, 0.09); break;
+      case 'gate': tone('triangle', 660, 660, 0.12, 0.3); tone('triangle', 990, 990, 0.22, 0.3, 0.07); break;
+      case 'gate_miss': tone('sawtooth', 220, 70, 0.55, 0.22); burst('lowpass', 900, 200, 0.5, 0.25); break;
       case 'deflect': tone('sine', 2400, 2400, 0.12, 0.25); break;
       case 'drift_tier':
         if (e.value >= 2) { tone('square', 990, 990, 0.06, 0.2); tone('square', 990, 990, 0.06, 0.2, 0.08); }

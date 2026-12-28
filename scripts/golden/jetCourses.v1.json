@@ -18,13 +18,13 @@
    "attempt": 0,
    "length": 4931.37,
    "geometryHash": 2824859284,
-   "attrHash": 2508132118,
-   "padHash": 2836880057,
+   "attrHash": 2930043668,
+   "padHash": 1836363435,
    "obstacleHash": 2234374246,
-   "exactHash": 3728423808,
-   "rings": 16,
+   "exactHash": 3520302654,
+   "rings": 11,
    "hazards": 8,
-   "elementHash": 3547346852
+   "elementHash": 624724118
   },
   {
    "id": "jet-cyber_grid-novice-02",
@@ -42,13 +42,13 @@
    "attempt": 0,
    "length": 5302.17,
    "geometryHash": 1805927435,
-   "attrHash": 1715631706,
-   "padHash": 465025629,
+   "attrHash": 3248829587,
+   "padHash": 3659153863,
    "obstacleHash": 2444894403,
-   "exactHash": 3068673068,
-   "rings": 19,
+   "exactHash": 2804765588,
+   "rings": 14,
    "hazards": 7,
-   "elementHash": 1234678125
+   "elementHash": 3139172881
   },
   {
    "id": "jet-cyber_grid-pro-01",
@@ -67,13 +67,13 @@
    "attempt": 0,
    "length": 6887.83,
    "geometryHash": 1121103989,
-   "attrHash": 2296679336,
-   "padHash": 275537343,
+   "attrHash": 1812106430,
+   "padHash": 13550774,
    "obstacleHash": 2022693605,
-   "exactHash": 2886732884,
-   "rings": 19,
+   "exactHash": 3727712862,
+   "rings": 13,
    "hazards": 10,
-   "elementHash": 1154531868
+   "elementHash": 117170995
   },
   {
    "id": "jet-cyber_grid-pro-02",
@@ -93,13 +93,13 @@
    "attempt": 0,
    "length": 7452.77,
    "geometryHash": 2998605271,
-   "attrHash": 3975960752,
-   "padHash": 2691385814,
+   "attrHash": 4075730929,
+   "padHash": 904770375,
    "obstacleHash": 463578168,
-   "exactHash": 2180241453,
-   "rings": 25,
+   "exactHash": 2593424523,
+   "rings": 16,
    "hazards": 10,
-   "elementHash": 1452904901
+   "elementHash": 3006839231
   },
   {
    "id": "jet-cyber_grid-master-01",
@@ -119,13 +119,13 @@
    "attempt": 3,
    "length": 7929.38,
    "geometryHash": 59166010,
-   "attrHash": 1683042619,
-   "padHash": 2139793476,
+   "attrHash": 2485569046,
+   "padHash": 1882166890,
    "obstacleHash": 2779551904,
-   "exactHash": 856776578,
-   "rings": 24,
+   "exactHash": 1528432341,
+   "rings": 13,
    "hazards": 9,
-   "elementHash": 188256550
+   "elementHash": 327473882
   },
   {
    "id": "jet-cyber_grid-master-02",
@@ -146,13 +146,13 @@
    "attempt": 0,
    "length": 7938.02,
    "geometryHash": 1708659501,
-   "attrHash": 2723312969,
-   "padHash": 3716463019,
+   "attrHash": 3553877891,
+   "padHash": 517973801,
    "obstacleHash": 3229742025,
-   "exactHash": 382490763,
-   "rings": 23,
-   "hazards": 11,
-   "elementHash": 3789490330
+   "exactHash": 994779193,
+   "rings": 19,
+   "hazards": 10,
+   "elementHash": 1068945761
   },
   {
    "id": "jet-cyber_grid-hyper-01",
@@ -173,13 +173,13 @@
    "attempt": 22,
    "length": 7909.42,
    "geometryHash": 1313820167,
-   "attrHash": 2508276318,
-   "padHash": 1157230456,
+   "attrHash": 853193980,
+   "padHash": 1576687730,
    "obstacleHash": 531307612,
-   "exactHash": 1172841039,
-   "rings": 23,
+   "exactHash": 3808822358,
+   "rings": 16,
    "hazards": 8,
-   "elementHash": 2925399418
+   "elementHash": 3393466946
   },
   {
    "id": "jet-cyber_grid-hyper-02",
@@ -200,13 +200,13 @@
    "attempt": 0,
    "length": 7982.72,
    "geometryHash": 4217058291,
-   "attrHash": 1129704190,
-   "padHash": 3876872929,
+   "attrHash": 3988328771,
+   "padHash": 599708597,
    "obstacleHash": 3720757501,
-   "exactHash": 2166583909,
-   "rings": 25,
+   "exactHash": 3366544456,
+   "rings": 18,
    "hazards": 5,
-   "elementHash": 3697996408
+   "elementHash": 3138810473
   },
   {
    "id": "jet-astral_vortex-novice-01",
@@ -225,13 +225,13 @@
    "attempt": 0,
    "length": 5879.02,
    "geometryHash": 656453980,
-   "attrHash": 4286819003,
-   "padHash": 3570688286,
+   "attrHash": 3730761408,
+   "padHash": 700817948,
    "obstacleHash": 428396459,
-   "exactHash": 2633679105,
-   "rings": 17,
+   "exactHash": 1805973254,
+   "rings": 13,
    "hazards": 11,
-   "elementHash": 4129141686
+   "elementHash": 1094574096
   },
   {
    "id": "jet-astral_vortex-novice-02",
@@ -249,13 +249,13 @@
    "attempt": 0,
    "length": 4724.38,
    "geometryHash": 1014511909,
-   "attrHash": 3069137339,
-   "padHash": 3810547211,
+   "attrHash": 4167003487,
+   "padHash": 4002078958,
    "obstacleHash": 3491538379,
-   "exactHash": 1957452076,
-   "rings": 13,
-   "hazards": 10,
-   "elementHash": 3557528849
+   "exactHash": 2620914809,
+   "rings": 8,
+   "hazards": 9,
+   "elementHash": 2168294329
   },
   {
    "id": "jet-astral_vortex-pro-01",
@@ -274,13 +274,13 @@
    "attempt": 1,
    "length": 7235.42,
    "geometryHash": 791893998,
-   "attrHash": 1418558042,
-   "padHash": 2350970003,
+   "attrHash": 3814641875,
+   "padHash": 4034367298,
    "obstacleHash": 2224051206,
-   "exactHash": 2694509072,
-   "rings": 24,
+   "exactHash": 2847860421,
+   "rings": 16,
    "hazards": 12,
-   "elementHash": 4178588726
+   "elementHash": 635408930
   },
   {
    "id": "jet-astral_vortex-pro-02",
@@ -300,13 +300,13 @@
    "attempt": 0,
    "length": 5490.76,
    "geometryHash": 642927201,
-   "attrHash": 1285358867,
-   "padHash": 1173637471,
+   "attrHash": 2724039376,
+   "padHash": 4041027716,
    "obstacleHash": 3807424006,
-   "exactHash": 1729610962,
-   "rings": 19,
+   "exactHash": 635076558,
+   "rings": 12,
    "hazards": 7,
-   "elementHash": 1305433612
+   "elementHash": 1652951887
   },
   {
    "id": "jet-astral_vortex-master-01",
@@ -327,13 +327,13 @@
    "attempt": 0,
    "length": 6106.58,
    "geometryHash": 890666745,
-   "attrHash": 1844068418,
-   "padHash": 2987325472,
+   "attrHash": 48348480,
+   "padHash": 2474302204,
    "obstacleHash": 2390494443,
-   "exactHash": 3498632439,
-   "rings": 16,
+   "exactHash": 1594514145,
+   "rings": 8,
    "hazards": 9,
-   "elementHash": 2377681887
+   "elementHash": 1300176682
   },
   {
    "id": "jet-astral_vortex-master-02",
@@ -354,13 +354,13 @@
    "attempt": 0,
    "length": 7964.59,
    "geometryHash": 1932278307,
-   "attrHash": 635420537,
-   "padHash": 1262132207,
+   "attrHash": 3651416469,
+   "padHash": 4205505399,
    "obstacleHash": 2229826861,
-   "exactHash": 3037468882,
-   "rings": 20,
+   "exactHash": 3116853170,
+   "rings": 13,
    "hazards": 12,
-   "elementHash": 3824019619
+   "elementHash": 3406958872
   },
   {
    "id": "jet-astral_vortex-hyper-01",
@@ -382,13 +382,13 @@
    "attempt": 0,
    "length": 7984.23,
    "geometryHash": 623463422,
-   "attrHash": 3325944766,
-   "padHash": 2973848483,
+   "attrHash": 1632489466,
+   "padHash": 1819776687,
    "obstacleHash": 3124583521,
-   "exactHash": 3242723028,
-   "rings": 21,
+   "exactHash": 2414472685,
+   "rings": 13,
    "hazards": 7,
-   "elementHash": 2190534392
+   "elementHash": 21583459
   },
   {
    "id": "jet-astral_vortex-hyper-02",
@@ -409,13 +409,13 @@
    "attempt": 0,
    "length": 7977.68,
    "geometryHash": 1948856902,
-   "attrHash": 3867489451,
-   "padHash": 835461619,
+   "attrHash": 2535936202,
+   "padHash": 1096748087,
    "obstacleHash": 3758899210,
-   "exactHash": 3933233314,
-   "rings": 26,
+   "exactHash": 907226602,
+   "rings": 19,
    "hazards": 2,
-   "elementHash": 3318340339
+   "elementHash": 2865807377
   },
   {
    "id": "jet-solar_ruins-novice-01",
@@ -433,13 +433,13 @@
    "attempt": 0,
    "length": 5117.56,
    "geometryHash": 2287589007,
-   "attrHash": 119478262,
-   "padHash": 1478825876,
+   "attrHash": 195063519,
+   "padHash": 2921239525,
    "obstacleHash": 2334781792,
-   "exactHash": 2585561287,
-   "rings": 16,
+   "exactHash": 1131634181,
+   "rings": 15,
    "hazards": 7,
-   "elementHash": 1298842067
+   "elementHash": 31874178
   },
   {
    "id": "jet-solar_ruins-novice-02",
@@ -457,13 +457,13 @@
    "attempt": 0,
    "length": 5392.94,
    "geometryHash": 3057473723,
-   "attrHash": 1896236150,
-   "padHash": 3844208012,
+   "attrHash": 2234195941,
+   "padHash": 573294323,
    "obstacleHash": 3241948223,
-   "exactHash": 1010149359,
-   "rings": 20,
+   "exactHash": 2547382310,
+   "rings": 12,
    "hazards": 6,
-   "elementHash": 4249168165
+   "elementHash": 1769399147
   },
   {
    "id": "jet-solar_ruins-pro-01",
@@ -483,13 +483,13 @@
    "attempt": 0,
    "length": 5878.88,
    "geometryHash": 1451801853,
-   "attrHash": 3039647847,
-   "padHash": 888303139,
+   "attrHash": 2384011811,
+   "padHash": 4039032094,
    "obstacleHash": 3799457631,
-   "exactHash": 3348095969,
-   "rings": 15,
+   "exactHash": 4130502553,
+   "rings": 11,
    "hazards": 11,
-   "elementHash": 3168608588
+   "elementHash": 565979705
   },
   {
    "id": "jet-solar_ruins-pro-02",
@@ -510,13 +510,13 @@
    "attempt": 0,
    "length": 6735.42,
    "geometryHash": 906683064,
-   "attrHash": 1961364845,
-   "padHash": 1124891370,
+   "attrHash": 3796165167,
+   "padHash": 1509079703,
    "obstacleHash": 2254322533,
-   "exactHash": 2788592398,
-   "rings": 22,
+   "exactHash": 3592017906,
+   "rings": 15,
    "hazards": 7,
-   "elementHash": 1945914616
+   "elementHash": 367768510
   },
   {
    "id": "jet-solar_ruins-master-01",
@@ -537,13 +537,13 @@
    "attempt": 2,
    "length": 7615.17,
    "geometryHash": 993663619,
-   "attrHash": 3626909848,
-   "padHash": 612364396,
+   "attrHash": 1749824987,
+   "padHash": 2955398630,
    "obstacleHash": 4208909949,
-   "exactHash": 1404438938,
-   "rings": 22,
+   "exactHash": 2300653855,
+   "rings": 15,
    "hazards": 11,
-   "elementHash": 3922552063
+   "elementHash": 56204970
   },
   {
    "id": "jet-solar_ruins-master-02",
@@ -564,13 +564,13 @@
    "attempt": 0,
    "length": 7307.28,
    "geometryHash": 4271795530,
-   "attrHash": 2306312516,
-   "padHash": 4082488027,
+   "attrHash": 3459298278,
+   "padHash": 2433274167,
    "obstacleHash": 1740341832,
-   "exactHash": 2695194982,
-   "rings": 16,
+   "exactHash": 4256331013,
+   "rings": 9,
    "hazards": 13,
-   "elementHash": 925146396
+   "elementHash": 2333405117
   },
   {
    "id": "jet-solar_ruins-hyper-01",
@@ -591,13 +591,13 @@
    "attempt": 0,
    "length": 7888.01,
    "geometryHash": 735737695,
-   "attrHash": 1753670065,
-   "padHash": 334283207,
+   "attrHash": 2356832075,
+   "padHash": 43023907,
    "obstacleHash": 2659642654,
-   "exactHash": 569652084,
-   "rings": 19,
+   "exactHash": 3219742036,
+   "rings": 14,
    "hazards": 7,
-   "elementHash": 2504178901
+   "elementHash": 1555272285
   },
   {
    "id": "jet-arctic_overdrive-novice-01",
@@ -616,13 +616,13 @@
    "attempt": 0,
    "length": 6271,
    "geometryHash": 1889731837,
-   "attrHash": 402910126,
-   "padHash": 382363597,
+   "attrHash": 1849193781,
+   "padHash": 1236902763,
    "obstacleHash": 1208908999,
-   "exactHash": 114721605,
-   "rings": 18,
-   "hazards": 13,
-   "elementHash": 1600865825
+   "exactHash": 2946741774,
+   "rings": 14,
+   "hazards": 12,
+   "elementHash": 1745549561
   },
   {
    "id": "jet-arctic_overdrive-novice-02",
@@ -641,13 +641,13 @@
    "attempt": 0,
    "length": 5192.38,
    "geometryHash": 1172091876,
-   "attrHash": 1289800345,
-   "padHash": 1247241991,
+   "attrHash": 2849623982,
+   "padHash": 2190671906,
    "obstacleHash": 352600712,
-   "exactHash": 2748743664,
-   "rings": 14,
+   "exactHash": 1463994090,
+   "rings": 10,
    "hazards": 9,
-   "elementHash": 3273479556
+   "elementHash": 3221291516
   },
   {
    "id": "jet-arctic_overdrive-pro-01",
@@ -667,13 +667,13 @@
    "attempt": 0,
    "length": 6645.25,
    "geometryHash": 1321474598,
-   "attrHash": 4143505287,
-   "padHash": 1557744646,
+   "attrHash": 2189901039,
+   "padHash": 4034000457,
    "obstacleHash": 2991970925,
-   "exactHash": 935514464,
-   "rings": 19,
-   "hazards": 10,
-   "elementHash": 3894455588
+   "exactHash": 1028912440,
+   "rings": 15,
+   "hazards": 9,
+   "elementHash": 1026560505
   },
   {
    "id": "jet-arctic_overdrive-pro-02",
@@ -693,13 +693,13 @@
    "attempt": 0,
    "length": 5486.63,
    "geometryHash": 1230452822,
-   "attrHash": 3763448023,
-   "padHash": 1016096279,
+   "attrHash": 2301962920,
+   "padHash": 1025253312,
    "obstacleHash": 119851642,
-   "exactHash": 3308605867,
-   "rings": 12,
-   "hazards": 9,
-   "elementHash": 2499844039
+   "exactHash": 397638408,
+   "rings": 9,
+   "hazards": 8,
+   "elementHash": 991236156
   },
   {
    "id": "jet-arctic_overdrive-master-01",
@@ -720,13 +720,13 @@
    "attempt": 0,
    "length": 7199.18,
    "geometryHash": 3619070958,
-   "attrHash": 4090795254,
-   "padHash": 3137892564,
+   "attrHash": 4046797768,
+   "padHash": 4063283048,
    "obstacleHash": 3575041206,
-   "exactHash": 4200451298,
-   "rings": 25,
+   "exactHash": 3812743468,
+   "rings": 18,
    "hazards": 9,
-   "elementHash": 1991288612
+   "elementHash": 2805525382
   },
   {
    "id": "jet-arctic_overdrive-master-02",
@@ -746,13 +746,13 @@
    "attempt": 1,
    "length": 7108.1,
    "geometryHash": 700528706,
-   "attrHash": 3208754578,
-   "padHash": 4169229906,
+   "attrHash": 66146145,
+   "padHash": 2985126608,
    "obstacleHash": 2840236874,
-   "exactHash": 1402606598,
-   "rings": 22,
+   "exactHash": 4000742062,
+   "rings": 14,
    "hazards": 8,
-   "elementHash": 1595378860
+   "elementHash": 222900054
   },
   {
    "id": "jet-arctic_overdrive-hyper-01",
@@ -773,13 +773,13 @@
    "attempt": 2,
    "length": 7992.45,
    "geometryHash": 1456275476,
-   "attrHash": 2857983279,
-   "padHash": 341708584,
+   "attrHash": 2743406588,
+   "padHash": 3125364680,
    "obstacleHash": 2313545893,
-   "exactHash": 3545144763,
-   "rings": 22,
+   "exactHash": 2960379852,
+   "rings": 17,
    "hazards": 8,
-   "elementHash": 712758633
+   "elementHash": 3897681120
   }
  ]
 }

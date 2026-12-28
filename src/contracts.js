@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 12;
+export const CONTRACT_VERSION = 13;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -252,6 +252,9 @@ export const RACE_EVENTS = Object.freeze({
   OBSTACLE_BREAK: 'obstacle_break', // racerId drove through barricades. value: the obstacle's id (race.panelsDown[id]: which are down, race.brokenUntil[id]: the race time all stand again), detail: obstacle kind
   // --- contract set 10 (contacts) ---
   SPIN: 'spin', // another car hit it so that it spins once round (state.spinTimer). value: -1 left, 1 right
+  // --- contract set 14 (jet gates) ---
+  GATE: 'gate', // a jet flew through a gate of the route. value: gate id
+  GATE_MISS: 'gate_miss', // a jet flew past one: its engines cut out for a moment and its Flow is gone. value: gate id
 });
 
 /**

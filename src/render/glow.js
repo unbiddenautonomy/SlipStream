@@ -16,6 +16,7 @@ export const GLOW = Object.freeze({
   rail: 1.1, deckLine: 0.30,                                   // curb light strips and keel ribs; lane and edge lines of the deck
   padFar: 1.25, padNear: 0.63, gapCap: 1.3, gapCapPaint: 0.3, startLine: 0.8, gridBox: 0.5,
   obstaclePaint: 0.22, obstaclePaintWarn: 0.5, laserLine: 0.3,
+  gateNext: 1.5, gate: 0.4,                                    // the line of a jet race's next gate, and of the others
   signLit: 1.25, signDim: 0.25,
   danger: 1.5, marker: 1.1, telegraph: 0.5, field: 0.35,       // obstacle roles DANGER, MARK, WARN, FIELD
   landmarkFar: 0.7, landmarkNear: 0.3, sceneryLight: 0.45,
