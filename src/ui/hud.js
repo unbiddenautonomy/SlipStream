@@ -466,7 +466,7 @@ export function createHud(root, handlers = {}) {
     if (data.summary && data.summary.daily) renderDailySummary(resultsEl, data.summary.daily, data.dailyInfo || {});
     else if (data.dailyInfo && data.dailyInfo.counted === false) el('div', 'award-note daily-best', resultsEl, dailyBestLine(null, { counted: false }));
     if (data.challengeLine) el('div', 'challenge-line', resultsEl, data.challengeLine);
-    renderAward(resultsEl, data.summary || null, { credits: data.credits || 0, animate: data.summary !== lastSummary });
+    renderAward(resultsEl, data.summary || null, { credits: data.credits === null ? null : data.credits || 0, animate: data.summary !== lastSummary });
     lastSummary = data.summary || null;
     const box = el('div', 'menu-items', resultsEl);
     resultItems(data.summary, isTouch()).forEach(([label, key], i) => {

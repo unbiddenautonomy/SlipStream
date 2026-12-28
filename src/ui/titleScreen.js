@@ -3,7 +3,7 @@
 //
 //   createTitleScreen(root, { view(), onPick(id), onChoose(id, byHand), onBegin(), bootLogo, still() }) -> { open({ start }), close(), isOpen(), refresh(), move(step), pick(), freeRect(w, h),
 //                                      setPictures(id, canvases), setFade(k), setNote(text), cover(on), focus(), starting, begin(), setDevice(name), chosen, root, dispose() }
-//   view() = { race: { name, detail, outline }, tracks, car: { name, detail }, cups, daily, credits, touch, facts }   the words on the tiles
+//   view() = { race: { name, detail, outline }, tracks, car: { name, detail }, cups, daily, credits (null: none shown), touch, facts }   the words on the tiles
 //   onPick(id), onChoose(id, byHand)   one of TITLE_ITEMS' ids; byHand: a player moved the choice, not the menu itself
 //
 // open({ start: true }) shows the logo alone over the race, where the loading screen had it (bootLogo: its element), and waits
@@ -118,7 +118,7 @@ export function createTitleScreen(root, deps) {
     const d = v.race.outline || '';
     if (line.getAttribute('d') !== d) { line.setAttribute('d', d); lap.setAttribute('path', d); }
     map.classList.toggle('hidden', !d);
-    creditsText.textContent = v.credits;
+    creditsText.textContent = v.credits ?? ''; credits.classList.toggle('hidden', v.credits === null);
     figures = v.facts || {}; showFacts();
     keys.classList.toggle('hidden', !!v.touch);
   }

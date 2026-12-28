@@ -132,6 +132,12 @@ export function raceAward(s) {
 }
 
 // ------------------------------------------------------------------------------------------------ unlocks
+/**
+ * The shop is shelved: a game without accounts has nothing to gain from a balance. While `open` is false everything is
+ * unlocked (cups and jet tiers too) and no screen shows credits or a price. The prices below stay, races still pay into
+ * the stored state and nothing owned is lost, so `open: true` brings the whole of it back. main.js hands it on.
+ */
+export const SHOP = Object.freeze({ open: false });
 export const UNLOCK_KINDS = Object.freeze(['part', 'livery', 'glow', 'jetTier']);
 export const JET_TIER_IDS = Object.freeze(DIFFICULTY_TIERS.map((_, k) => 'jet-tier-' + k));
 const PRICE = { part: 2500, livery: 1500, glow: 1000, jetTier: [0, 8000, 16000, 26000] };      // re-set with the medal ladder (hardening pass); 105,500 in all with the sixteen parts of today's catalog that are not the starter's
@@ -262,12 +268,12 @@ export function tallyEvent(tally, e, playerId = 0) {
 /**
  * The live progression: owns the stored state and answers the hooks.
  * @param {{storage: object, officialKey?: (recipe: object, vehicle: string) => string|null,
- *   cupUnlocked?: (state: object, cupId: string) => boolean, onChange?: (state: object) => void}} deps
+ *   cupUnlocked?: (state: object, cupId: string) => boolean, shop?: boolean, onChange?: (state: object) => void}} deps
  *   officialKey returns the record key of one of the 150 medal tracks in its own class, or null (main.js builds it from
- *   the two catalogs and recordKey); only those pay for medals.
+ *   the two catalogs and recordKey); only those pay for medals. With `shop` false nothing is locked (SHOP).
  * @returns {{hooks: import('../contracts.js').ProgressionHooks, getState, setState, buy, setSandbox, lastAward, tally, isNewerSave, reload, medalOf}}
  */
-export function createProgression({ storage, officialKey = () => null, cupUnlocked = null, onChange = () => {} }) {
+export function createProgression({ storage, officialKey = () => null, cupUnlocked = null, shop = true, onChange = () => {} }) {
   const stored = storage.get(STORAGE_KEYS.progression, null);
   // a save written by a newer build is never overwritten: this session plays from a default state kept in memory only
   const newerSave = !!stored && Number.isInteger(stored.schema) && stored.schema > PROGRESSION_SCHEMA;
@@ -299,7 +305,7 @@ export function createProgression({ storage, officialKey = () => null, cupUnlock
       last = { ...award, medalNow, medalBefore, times, lap, official };
       commit(next);
     },
-    isUnlocked: (kind, id) => isUnlocked(state, kind, id, cupUnlocked),
+    isUnlocked: (kind, id) => !shop || isUnlocked(state, kind, id, cupUnlocked),
   });
   return {
     hooks,

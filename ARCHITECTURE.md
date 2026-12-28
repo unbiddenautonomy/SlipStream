@@ -366,6 +366,8 @@ Every jet race has a route: gates, eight-sided frames 18 m across, that each jet
 
 Everything that gives a race a reason: medals, credits and a shop, cups, a daily challenge, share links and Photo Mode. All of it runs in the browser: `localStorage` under `STORAGE_KEYS.progression`, and the URL hash. Nothing under `src/engine/` changed, and the eight physics fingerprints are unchanged.
 
+**The shop is shelved** (`SHOP.open` is false in `src/meta/progression.js`): there are no accounts, so a balance has no point yet. Everything is unlocked, cups and jet tiers included, and no screen shows credits, a price or the Sandbox switch. The prices stay in `UNLOCKS`, races still pay into the stored state, and what a save owns is kept. `main.js` hands the switch on (`createMetaGame({ shop })`, `menuLines({ shop })`, the screens' `shop` or `credits: null`); `open: true` brings everything described below back.
+
 ```
 main.js ── createMetaGame({ storage, today, officialKey }) ──► src/meta/metaGame.js
    │            hooks (ProgressionHooks)                          │ owns the stored state, answers the hooks

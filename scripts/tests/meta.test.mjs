@@ -12,7 +12,7 @@ import { recipeV1 } from '../lib/synthTracks.mjs';
 import { buildJetCatalog, buildCourse } from '../../src/tracks/jetCourses.js';
 import { STARTER } from '../../src/garage/loadouts.js';
 import {
-  MEDAL, MEDAL_IDS, PAY, UNLOCKS, JET_TIER_IDS, PROGRESSION_SCHEMA, trackFeatures, aceTime, medalTimes, medalFor, raceAward, priceOf, jetTierOf,
+  MEDAL, MEDAL_IDS, PAY, SHOP, UNLOCKS, UNLOCK_KINDS, JET_TIER_IDS, PROGRESSION_SCHEMA, trackFeatures, aceTime, medalTimes, medalFor, raceAward, priceOf, jetTierOf,
   isUnlocked, buyUnlock, createProgressionState, migrateProgression, addCredits, createRaceTally, tallyEvent, createProgression,
 } from '../../src/meta/progression.js';
 import { CUP, CUPS, getCup, cupUnlocked, tierTrophies, startCup, sanitizeCupRun, cupDone, cupRace, recordCupRace, cupStandings, finishCup } from '../../src/meta/cups.js';
@@ -382,6 +382,17 @@ test('the meta game: a cup of four races, a race left early changes nothing, aut
   g.startCup('cup-solar_ruins-novice'); for (let k = 0; k < 4; k++) race(g.begin({ kind: 'cup' }), [1, 2, 0, 3, 4, 5, 6, 7]);
   assert.deepEqual([g.getState().cups['cup-solar_ruins-novice'].best, g.hooks.isUnlocked('cup', 'cup-cyber_grid-pro')], [3, true]);
   g.startCup('cup-cyber_grid-pro'); g.abandonCup(); assert.equal(g.cupRun(), null);
+});
+
+test('the shop is shelved: nothing is locked, the prices and what a save holds stay', () => {
+  assert.equal(SHOP.open, false);
+  const store = memory(), g = createMetaGame({ storage: store, today: () => '2026-12-14', shop: SHOP.open });
+  assert.ok(UNLOCKS.length > 0 && UNLOCKS.every((u) => u.price > 0 && g.hooks.isUnlocked(u.kind, u.id)));
+  assert.ok(CUPS.every((c) => g.hooks.isUnlocked('cup', c.id))); assert.ok(g.hooks.isUnlocked('track', 'jet-astral_vortex-hyper-01'));
+  assert.ok(g.startCup('cup-cyber_grid-hyper')); g.abandonCup();
+  assert.ok(UNLOCK_KINDS.every((k) => g.getState().owned[k].length === 0), 'nothing is bought by it');
+  const open = createMetaGame({ storage: store, today: () => '2026-12-14', shop: true });      // the shop back on the same save
+  assert.equal(open.hooks.isUnlocked('part', 'basilisk_xp'), false); assert.equal(open.startCup('cup-cyber_grid-hyper'), null);
 });
 
 // ------------------------------------------------------------------------------------------------ the share codec

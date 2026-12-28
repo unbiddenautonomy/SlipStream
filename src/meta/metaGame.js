@@ -17,10 +17,11 @@ export const RACE_KINDS = Object.freeze(['single', 'cup', 'daily', 'challenge', 
 
 /**
  * @param {{storage: object, today: () => string, officialKey?: (recipe: object, vehicle: string) => string|null,
- *   onChange?: (state: object) => void}} deps   today() returns the day key 'YYYY-MM-DD' (dailyChallenge.dayKeyOf: the UTC date)
+ *   shop?: boolean, onChange?: (state: object) => void}} deps   today() returns the day key 'YYYY-MM-DD' (dailyChallenge.dayKeyOf: the UTC date);
+ *   shop: false while the shop is shelved (progression.js, SHOP): nothing is locked
  */
-export function createMetaGame({ storage, today, officialKey = () => null, onChange = () => {} }) {
-  const prog = createProgression({ storage, officialKey, cupUnlocked, onChange });
+export function createMetaGame({ storage, today, officialKey = () => null, shop = true, onChange = () => {} }) {
+  const prog = createProgression({ storage, officialKey, cupUnlocked, shop, onChange });
   let dailyTally = createDailyTally(), offer = raceOffer(null, 1, 'car'), summary = null;
   const base = prog.hooks;
 

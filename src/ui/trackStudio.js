@@ -15,7 +15,7 @@
 // recordKey(recipe, vehicle); the jet's fixed numbers and its four options show only with Jet selected. The chunk editor,
 // Approve and the par lap stay car-only.
 //
-// Stage 5 (prompt 8.4), through deps.meta = { credits(), medalOf(recordKey), isUnlocked(kind, id), priceOf(kind, id),
+// Stage 5 (prompt 8.4), through deps.meta = { credits() (null: not shown), medalOf(recordKey), isUnlocked(kind, id), priceOf(kind, id),
 // buy(kind, id), notices() }: a credits readout; the medal held beside each track; the medal times and
 // the best lap in the track panel; a locked Jet-Extreme tier shows its price and an Unlock button (its courses can be
 // previewed, not raced). Without deps.meta none of it shows.
@@ -103,7 +103,7 @@ export function createTrackStudio(root, deps) {
   const titleRow = el('div', 'st-row st-titlerow', panel);
   backBtn(titleRow);
   el('div', 'st-title', titleRow).appendChild(lettering('Tracks'));
-  const creditsN = meta ? creditsMark(titleRow, meta.credits(), 'st-credits') : null;
+  const creditsN = meta && meta.credits ? creditsMark(titleRow, meta.credits(), 'st-credits') : null;
   const vehRow = on(el('div', 'st-row st-vehicle', panel), 'setup');
   el('span', 'st-label', vehRow, 'Vehicle');
   const vehBtns = [['car', 'Car'], ['jet', 'Jet']].map(([v, label]) => btn(vehRow, label, () => setVehicle(v), 'small'));

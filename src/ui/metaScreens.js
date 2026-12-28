@@ -3,7 +3,8 @@
 //
 //   createCupsScreen(root, deps) -> { open(), close(), isOpen(), refresh(), dispose() }
 //     deps = { state() (the progression state), cupRun(), isUnlocked(kind, id), trackName(id), defaultVehicle(),
-//              onStart(cupId, { mode, vehicle }), onContinue(), onAbandon(), onOpen(), onClose() }
+//              onStart(cupId, { mode, vehicle }), onContinue(), onAbandon(), onOpen(), onClose(),
+//              shop: false while the shop is shelved (progression.js, SHOP): every cup is open, so it does not say what opens one }
 //
 // A 4 x 4 grid, themes across and difficulties down. A cell shows the cup's name, its four circuits, the trophy held, or
 // a lock with what opens it. Starting asks for the mode and the vehicle. A cup in progress shows Continue and Abandon.
@@ -33,7 +34,7 @@ export function createCupsScreen(root, deps) {
     const head = el('div', 'ms-head', panel);
     el('div', 'ms-title', head).appendChild(lettering('Grand Prix Cups'));
     btn(head, 'Close', () => close(), 'small');
-    el('div', 'ms-note', panel, `Four races of ${CUP.LAPS} laps against ${CUP.RIVALS} rivals. Points ${CUP.POINTS.join(', ')}. Two trophies in a difficulty open the next.`);
+    el('div', 'ms-note', panel, `Four races of ${CUP.LAPS} laps against ${CUP.RIVALS} rivals. Points ${CUP.POINTS.join(', ')}.${deps.shop === false ? '' : ' Two trophies in a difficulty open the next.'}`);
     const run = deps.cupRun();
     if (run && !cupDone(run)) {
       const cup = CUPS.find((c) => c.id === run.cupId), bar = el('div', 'ms-run', panel);
@@ -91,7 +92,7 @@ export function createCupsScreen(root, deps) {
 
 /**
  * The Daily Challenge card (prompt 8.4).
- *   createDailyCard(root, { onStart(), onClose(), msLeft(), onNewDay(), onShare() })
+ *   createDailyCard(root, { onStart(), onClose(), msLeft(), onNewDay(), onShare(), shop })      shop: false, the card does not say what the day pays
  *     -> { open(view), close(), isOpen(), show(view), dispose() }
  *   view = { dayKey, valid, challenge (resolveDaily's answer or null), bountyTexts: [3 strings], ticks: [3 booleans],
  *            multiplier, streak, bestStreak, themeName, vehicleName, tag, best, log }
@@ -122,8 +123,8 @@ export function createDailyCard(root, deps) {
     el('span', '', tagLine, `Track ${view.tag || '----'} · the same for every player today · next track in `);
     clockEl = el('span', 'daily-clock', tagLine, deps.msLeft ? countdownText(deps.msLeft()) : '');
     const list = el('ul', 'daily-bounties', panel);
-    view.bountyTexts.forEach((t, k) => { const li = el('li', view.ticks[k] ? 'done' : '', list); el('span', 'tick', li, view.ticks[k] ? '✓' : ''); el('span', '', li, t); el('span', 'ms-note', li, '+250'); });
-    el('div', 'ms-note', panel, view.multiplier > 1 ? '×3 credits on your first finish today' : 'Bonus claimed');
+    view.bountyTexts.forEach((t, k) => { const li = el('li', view.ticks[k] ? 'done' : '', list); el('span', 'tick', li, view.ticks[k] ? '✓' : ''); el('span', '', li, t); if (deps.shop !== false) el('span', 'ms-note', li, '+250'); });
+    if (deps.shop !== false) el('div', 'ms-note', panel, view.multiplier > 1 ? '×3 credits on your first finish today' : 'Bonus claimed');
     el('div', 'ms-note', panel, `Streak ${view.streak} · best ${view.bestStreak}`);
     el('div', 'daily-pb', panel, dailyBestText(view.best));
     const earlier = dailyLogLines(view.log, view.dayKey);

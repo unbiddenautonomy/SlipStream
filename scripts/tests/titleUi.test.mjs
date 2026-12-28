@@ -57,6 +57,8 @@ test('landing menu: the race, cups and daily lines', () => {
   assert.equal(cupsLine(meta.getState(), meta.cupRun()), 'Cyber Grid Novice Cup: race 1 of 4');
   assert.equal(dailyLine({ multiplier: 3, streak: 0 }), 'Pays ×3 today');
   assert.equal(dailyLine({ multiplier: 1, streak: 1 }), 'Done today · 1 day in a row');
+  const shelved = menuLines({ recipe, settings: { ...DEFAULT_SETTINGS }, loadout: DEFAULT_LOADOUT, meta, touch: false, shop: false });      // no shop: no credits, no pay
+  assert.equal(shelved.credits, null); assert.equal(shelved.daily, 'New track today'); assert.equal(typeof view().credits, 'string');
 });
 
 test('landing menu: the lap from above fits its box, the long side along it', () => {
