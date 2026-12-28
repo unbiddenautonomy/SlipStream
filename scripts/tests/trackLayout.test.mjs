@@ -140,9 +140,9 @@ test('a recipe builds the same circuit every time, and any seed builds', () => {
 });
 
 test('older circuits keep their layout: version 1 recipes, hand-built sequences and codes made before', () => {
-  assert.equal(GRAMMAR_VERSION, 3);
+  assert.equal(GRAMMAR_VERSION, 4);
   const now = catalog[0], old = recipeV1(now.id);
-  assert.deepEqual([layoutVersion(now), layoutVersion(old), layoutVersion({ ...now, chunkSequence: ['straight_sprint'] }), layoutVersion({ ...now, v: 2 })], [3, 1, 1, 2]);
+  assert.deepEqual([layoutVersion(now), layoutVersion(old), layoutVersion({ ...now, chunkSequence: ['straight_sprint'] }), layoutVersion({ ...now, v: 2 }), layoutVersion({ ...now, v: 4 })], [3, 1, 1, 2, 4]);
   assert.notEqual(trackKey(now), trackKey(old));                                         // so an old best lap is never compared with a new one
   assert.deepEqual(buildTrack(old).crossings, []);
   const at = (i) => catalog[i] || null, fresh = decodeShare(encodeShare({ recipe: now, catalogIndex: 0 }), at), aged = decodeShare(encodeShare({ recipe: old, catalogIndex: 0 }), at);

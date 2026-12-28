@@ -66,9 +66,10 @@ const frac = (x) => x - Math.floor(x);
 /**
  * Where the middle of an obstacle stands on a road of width W, metres from the centreline: its lane, or for a turret with
  * `fromRail` (version 3) the place counted from the rail on that side, `railGap` metres free before each: 1 the first turret,
- * 2 the one beside it.
+ * 2 the one beside it; or for barricades and a crusher that reach to the middle turret (version 4) their own `centre`.
  */
 export function obstacleX(def, W) {
+  if (def.centre !== undefined) return def.centre * W;
   if (!def.fromRail) return def.lane * W / 3;
   const n = Math.abs(def.fromRail);
   return Math.sign(def.fromRail) * (W / 2 - n * Math.min(def.railGap, O3.RAIL_SHARE * W) - (n - 0.5) * def.widthRatio * W);
@@ -130,6 +131,19 @@ function setFromRail(defs, tier) {
 }
 
 /**
+ * Version 4: barricades or a crusher beside the middle turret reach to it. Before, 2.6 to 3.7 m stayed between the two, which
+ * looked like a way through and was none. Their outer edge and the free side of the road stay where they were. No rng() call.
+ */
+function closeSlot(defs) {
+  const turret = defs.find((d) => d.kind === 'pylon' && d.lane === 0), wide = defs.find((d) => d.lane !== 0 && (d.kind === 'barrier_low' || d.kind === 'crusher'));
+  if (turret && wide) {
+    const inner = turret.widthRatio / 2, outer = 1 / 3 + wide.widthRatio / 2;
+    wide.centre = wide.lane * (inner + outer) / 2; wide.widthRatio = outer - inner;
+  }
+  return defs;
+}
+
+/**
  * Clears the frames of the zone [sA, sB) in metres: i = max(0, floor((sA + TIE_EPS) / ds)), i + 1, ... while i < N and
  * i * ds < sB - TIE_EPS. Chunk ends and recharge-pad clear zones fall exactly on frame positions, so both tests carry a
  * tolerance: without it the last bit of L decides whether the boundary frame is cleared, and that bit differs between
@@ -180,7 +194,7 @@ const crowd = (track) => (track.options && track.options.obstacles > 1 ? track.o
 
 /** Plans layer 2. Returns ObstacleDef[] sorted by t with ascending ids. Deterministic in (recipe.seed, geometry). */
 export function planObstacles(track) {
-  const N = track.frames.length, L = track.length, ds = L / N, tier = track.recipe.tier, v2 = track.grammarVersion >= 2, v3 = track.grammarVersion >= 3, density = crowd(track), floor = MIN_SPACING / density, spacing = (v2 ? O2 : O).TIER_SPACING[tier] / density;
+  const N = track.frames.length, L = track.length, ds = L / N, tier = track.recipe.tier, v2 = track.grammarVersion >= 2, v3 = track.grammarVersion >= 3, closed = track.grammarVersion >= 4 ? closeSlot : (defs) => defs, density = crowd(track), floor = MIN_SPACING / density, spacing = (v2 ? O2 : O).TIER_SPACING[tier] / density;
   const rng = mulberry32(hash32(track.recipe.seed, O.STREAM));
   const ok = eligibility(track);
   const rows = []; // { i, defs, authored }
@@ -191,7 +205,7 @@ export function planObstacles(track) {
     const m0 = rng() < 0.5 ? -1 : 1;
     O.GAUNTLET_ROWS.forEach((off, k) => {
       const i = Math.round((c.tStart * L + off) / ds) % N; const side = k % 2 === 0 ? m0 : -m0;
-      rows.push({ i, authored: true, defs: [mk(side, 'barrier_low', O.BARRIER_SIDE_WR, 0, 0), mk(0, 'pylon', O.PYLON_WR, 0, 0)] });
+      rows.push({ i, authored: true, defs: closed([mk(side, 'barrier_low', O.BARRIER_SIDE_WR, 0, 0), mk(0, 'pylon', O.PYLON_WR, 0, 0)]) });
     });
   }
   // 2. general rows
@@ -214,7 +228,7 @@ export function planObstacles(track) {
       if (i >= 0) found = i; else pi = O.PATTERN_KEYS.indexOf(O3.EASIER[O.PATTERN_KEYS[pi]]);
     }
     const defs = buildPattern(O.PATTERN_KEYS[pi], rng);
-    general.push({ i: found, authored: false, defs: v3 ? setFromRail(defs, tier) : defs });
+    general.push({ i: found, authored: false, defs: closed(v3 ? setFromRail(defs, tier) : defs) });
     s = found * ds + spacing * U(rng, O.JITTER[0], O.JITTER[1]);
   }
   // 3. cap general rows by even thinning
@@ -378,7 +392,7 @@ export function standingIntervals(def, W, time, brokenUntil, panelsDown, out) {
 
 export function obstacleHash(defs) {
   let h = 0x811c9dc5; const KINDS = ['pylon', 'barrier_low', 'laser_sweep', 'crusher', 'pulse_ring'];
-  for (const d of defs) { h = hashStep(h, Math.round(d.t * 800)); h = hashStep(h, d.lane + 1); h = hashStep(h, KINDS.indexOf(d.kind)); h = hashStep(h, Math.round(d.phaseOffset * 1e6)); h = hashStep(h, Math.round(d.widthRatio * 1000)); if (d.fromRail) h = hashStep(hashStep(h, d.fromRail + 8), Math.round(d.railGap * 100)); }
+  for (const d of defs) { h = hashStep(h, Math.round(d.t * 800)); h = hashStep(h, d.lane + 1); h = hashStep(h, KINDS.indexOf(d.kind)); h = hashStep(h, Math.round(d.phaseOffset * 1e6)); h = hashStep(h, Math.round(d.widthRatio * 1000)); if (d.fromRail) h = hashStep(hashStep(h, d.fromRail + 8), Math.round(d.railGap * 100)); if (d.centre !== undefined) h = hashStep(h, Math.round(d.centre * 1000)); }
   return h >>> 0;
 }
 export function padHash(pads) {

@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 13;
+export const CONTRACT_VERSION = 14;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -44,10 +44,11 @@ export const CONTRACT_VERSION = 13;
  *   1  a walked chain closed by one return arc (trackGrammar.js)
  *   2  folded plans with hairpins, esses and crossings (trackLayout.js)
  *   3  version 2 with vertical loops, spiral ramps, higher hills and rows spaced by what they ask of a driver
+ *   4  version 3 without the narrow slot between a middle turret and the barricades or the crusher beside it (obstacles.js)
  */
-export const GRAMMAR_VERSION = 3;
-/** The generator a recipe asks for: 1 for recipes of version 1 and for every chunk sequence (a hand-built circuit, a jet course), 2 for recipes of version 2, else 3. */
-export function layoutVersion(recipe) { return recipe.v === 1 || recipe.chunkSequence ? 1 : recipe.v === 2 ? 2 : 3; }
+export const GRAMMAR_VERSION = 4;
+/** The generator a recipe asks for: 1 for recipes of version 1 and for every chunk sequence (a hand-built circuit, a jet course), 2 or 3 for recipes of that version, else 4. */
+export function layoutVersion(recipe) { return recipe.v === 1 || recipe.chunkSequence ? 1 : recipe.v === 2 || recipe.v === 3 ? recipe.v : 4; }
 
 // ---------------------------------------------------------------------------
 // Fixed numeric contracts
@@ -627,6 +628,8 @@ export function completeVehicleSpec(spec) {
  * @property {-2|-1|1|2} [fromRail] Contract set 12, turrets of version 3: the place counted from the rail on that side instead
  *                                  of the lane's middle (obstacles.js, obstacleX). Absent: the middle of the lane.
  * @property {number} [railGap]     With fromRail: metres free between the rail and the first turret, and between two turrets.
+ * @property {number} [centre]      Contract set 15, barricades and crushers of version 4 that reach to the turret in the middle: where
+ *                                  their middle stands, as a share of the road's width from the centreline, instead of the lane's middle.
  */
 
 /**
@@ -655,6 +658,7 @@ export function validateObstacleDef(def) {
   if (!(def.widthRatio > 0 && def.widthRatio < 1)) problems.push('widthRatio must be in (0, 1)');
   if (def.fromRail !== undefined && !(def.kind === 'pylon' && [-2, -1, 1, 2].includes(def.fromRail))) problems.push('fromRail must be -2, -1, 1 or 2, on a pylon');
   if ((def.fromRail === undefined) !== (def.railGap === undefined) || (def.railGap !== undefined && !(def.railGap > 0))) problems.push('railGap must be > 0 and come with fromRail');
+  if (def.centre !== undefined && !(['barrier_low', 'crusher'].includes(def.kind) && Math.abs(def.centre) + def.widthRatio / 2 <= 0.5)) problems.push('centre must keep barricades or a crusher on the road');
   const dynamic = DYNAMIC_OBSTACLE_KINDS.includes(def.kind);
   if (dynamic && !(def.frequency > 0)) problems.push(`${def.kind} needs frequency > 0`);
   if (!dynamic && def.frequency !== 0) problems.push(`${def.kind} is static: frequency must be 0`);
@@ -971,7 +975,7 @@ export function validateTrackRecipe(recipe) {
  *
  * @typedef {Object} TrackDef
  * @property {TrackRecipe} recipe
- * @property {number} grammarVersion         The generator that built it (layoutVersion of the recipe): 1, 2 or 3.
+ * @property {number} grammarVersion         The generator that built it (layoutVersion of the recipe): 1 to 4.
  * @property {{tA: number, tB: number, over: 1|-1}[]} crossings  Contract set 9. Where the lap crosses itself in plan: the two
  *                                           arc positions, and which branch is on top (1: the one at tA). Empty for version 1.
  * @property {number} attempt                Generator attempt index that produced this track.
