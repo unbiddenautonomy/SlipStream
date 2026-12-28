@@ -49,7 +49,7 @@
 :is(.touch, .compact) .hud-bl .cap-bar { height: 9px; }
 :is(.touch, .compact) .hud-bl .drift-bar { height: 7px; }
 :is(.touch, .compact) .hud-bl .pip { width: 9px; height: 9px; }
-:is(.touch, .compact) .hud-bl :is(.roll, .rings) { font-size: 11px; margin-top: 4px; }
+:is(.touch, .compact) .hud-bl :is(.roll, .gates, .rings) { font-size: 11px; margin-top: 4px; }
 :is(.touch, .compact) .hud-tr { right: calc(14px + var(--sr)); top: calc(8px + var(--st)); gap: 2px; }
 :is(.touch, .compact) .hud-tr .times { font-size: 11px; }
 :is(.touch, .compact) .hud-tr .tlabel { width: 40px; font-size: 9px; }
@@ -72,6 +72,8 @@
 .compact .hud-centre .toast { font-size: 15px; }
 .compact .hud .missile { transform: translateX(-50%) scale(0.7); }
 .compact .hud .edge-text { font-size: 14px; }
+.compact .hud-centre .brake-mark { top: 0; font-size: 22px; gap: 10px; }
+.compact .hud-centre .gate-miss { top: 0; font-size: 22px; }
 
 /* ---- pause and results ---- */
 .compact .menu { box-sizing: border-box; min-width: 0; width: min(560px, calc(100% - 24px - var(--sl) - var(--sr))); max-height: calc(100% - 16px); padding: 12px 16px; overflow-y: auto; -webkit-overflow-scrolling: touch; }

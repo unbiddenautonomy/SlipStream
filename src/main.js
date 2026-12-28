@@ -62,6 +62,7 @@ import { createThemeManager, THEME_DEFS } from './themes/themeManager.js';
 import { resolveQuality, nextQuality, createResolutionState, resolutionStep } from './render/quality.js';
 import { resolveRoadSkin } from './render/roadSkins.js';
 import { createCameraRig } from './render/cameraRig.js';
+import { createGateMark } from './render/gateMark.js';
 import { createInput } from './ui/input.js';
 import { createDevice, startsAsTouch } from './ui/device.js';
 import { viewSize, watchViewport } from './ui/viewport.js';
@@ -122,6 +123,7 @@ if (themes) themes.setRoadSkin(params.get('road') ?? settings.roadSkin);
 const scene = useWorld ? createWorldScene({ pipeline, themes, camera }) : createDebugScene();
 if (!useWorld) { pipeline.setBloomStrength(0); scene.scene.background = new Color(0x05070d); }
 const cameraRig = createCameraRig(camera);
+const gateMark = createGateMark(camera);              // where the player's next gate stands on the screen
 /** 6.15 item 7: in first person the world scene hides the player's car and shows the cockpit visor, whose band replaces
  *  the DOM speed, Flow, Capacitor and weapon readouts (the Studio's orbit camera never is first person). */
 const FP_READOUTS = ['speed', 'flow', 'capacitor', 'weapon'];
@@ -225,6 +227,7 @@ input.setDoubleTap(settings.doubleTapRoll !== false);            // Stage 4: a d
  *  for the next race (the race's config holds it); invert pitch is read every step. */
 function applyJetOption(key) {
   if (key === 'doubleTapRoll') input.setDoubleTap(settings.doubleTapRoll !== false);
+  if (key === 'levelCamera') cameraRig.setLevelCamera(settings.levelCamera !== false);
   if (key === 'rollCamera' && !params.has('rollCamera')) cameraRig.setRollCamera(settings.rollCamera);
 }
 // browsers allow audio only after a user gesture, and a gamepad button is not one (01 item F6)
@@ -636,6 +639,7 @@ function openGarage() {
   v.scene.show(shownBuild());
   v.ui.root.classList.remove('hidden');
   studio.close(); title.close(); closeOverlays(); infoLine.classList.add('hidden');
+  if (cinema) cinema.off();                            // the menu's film pass would blur the showroom: it only knows the menu's camera
   const size = viewSize();
   v.scene.setFrame(v.ui.freeRect(), size.w, size.h);     // freeRect measures the shown overlay
   if (!v.compiled) {
@@ -715,6 +719,7 @@ let cameraMode = urlCam || (settings.cameraMode === 'FIRST_PERSON' ? 'FIRST_PERS
 scene.setReducedMotion?.(params.get('reducedMotion') === '1' || settings.reducedMotion);
 cameraRig.setReducedMotion(params.get('reducedMotion') === '1' || settings.reducedMotion);
 cameraRig.setRollCamera(params.get('rollCamera') || settings.rollCamera);   // Stage 4: 'steady' (default) or 'spin'
+cameraRig.setLevelCamera(settings.levelCamera !== false);
 /** Geometries, textures and programs for the debug overlay (the scene's own count when it has one). */
 function sceneInfo() {
   if (scene.info) return scene.info();
@@ -736,7 +741,7 @@ const view = {
   prev: [], racers: [], contactSeen: [],                 // contactSeen: race time of each racer's last contact that was shown
   ghost: null, ghostPrev: newPose(), ghostCur: newPose(), ghostOut: newPose(), ghostWas: false, storedBestLap: null,
   player: { t: 0, x: 0, y: 0, heading: 0, pitch: 0, roll: 0, suspension: 0, speed: 0, vx: 0, yawSlip: 0, boostTimer: 0, vy: 0, steer: 0, barrelTimer: 0, boundary: 0, spinTimer: 0, jet: false },
-  corridor: null, speedScale: 1,                      // a jet race: the race's per-track data (tk.jet) for the camera
+  gate: null, corridor: null, speedScale: 1,                      // a jet race: the race's per-track data (tk.jet) for the camera
 };
 function capturePrev() {
   const rs = state.race.racers, g = state.race.ghost;
@@ -812,7 +817,7 @@ function raceConfigFor(track, hooks, raceOpts, raceSeed) {
     return createRaceConfig({
       mode: raceOpts.mode, laps: raceOpts.laps, aiCount: raceOpts.aiCount, aiSkill: raceOpts.aiSkill,
       raceSeed, speedScale: raceOpts.speedScale, crestHops: raceOpts.crestHops, playerSpec: createJetSpec(),
-      ghostEnabled: raceOpts.ghost, flightAssist: raceOpts.flightAssist,
+      ghostEnabled: raceOpts.ghost, flightAssist: raceOpts.flightAssist, steerAssist: raceOpts.flightAssist, manualThrust: true,
       ...(mine ? { loadouts: [mine, ...rivals] } : {}),
     });
   }
@@ -999,7 +1004,7 @@ function leavePhoto() {
 /** Which cup difficulties are open: a cup of the tier is unlocked (Stage 5). */
 const openTiers = () => DIFFICULTY_TIERS.map((_, tier) => isUnlocked('cup', CUPS.find((c) => c.tier === tier).id));
 
-const JET_OPTIONS = ['flightAssist', 'invertPitch', 'doubleTapRoll', 'rollCamera'];
+const JET_OPTIONS = ['flightAssist', 'levelCamera', 'invertPitch', 'doubleTapRoll', 'rollCamera'];
 const isJetRace = () => !!(state.race && state.race.jetRace);
 function menuPick(menu, item) {
   if (menu === 'pause' && JET_OPTIONS.includes(item)) {        // Stage 4: a jet setting, changed in place
@@ -1291,7 +1296,7 @@ renderer.setAnimationLoop((now) => {
     let steps = 0;
     while (loop.acc >= FIXED_DT && steps < maxSteps) {
       capturePrev();
-      input.sample(playerInput);
+      input.sample(playerInput, race.jetRace);
       if (settings.invertPitch === true && race.jetRace) playerInput.pitch = -playerInput.pitch;
       const t0 = performance.now();
       race.step(playerInput);
@@ -1317,13 +1322,14 @@ renderer.setAnimationLoop((now) => {
     view.cameraRoll = cameraRig.jetRoll || 0;           // the jet camera's roll of the last frame (the pitch ladder shows the rest)
     scene.update(state.race, view, dtScene);
     if (!still) cameraRig.update(view, state.app === 'paused' || state.app === 'resuming' ? 0 : dtReal);
+    view.gate = still ? null : gateMark.update(state.race, view.track);
     hud.update(state.race, view);
     const player = state.race.racers[0], laps = state.race.config.laps;
     audio.update(player, view.track, dtReal, {
       phase: state.race.phase, paused: state.app === 'paused' || state.app === 'resuming' || still,
       finalLap: laps >= 2 && player.lap >= laps && !player.finished,
       rubbing: state.race.time - state.race.rub[0].time < RUB_FRESH && state.race.rub[0].speed > 1,
-      jet: !!state.race.jetRace, airBrake: !!playerInput.airBrake,
+      jet: !!state.race.jetRace, airBrake: state.race.racers[0].airBrakeOpen > 0.05,
     });
     if (state.hooks) state.hooks.theme.update(dtScene, { time: state.race.time, player });
     if (still) { pipeline.render(scene.scene, photo.camera, 0); return; }

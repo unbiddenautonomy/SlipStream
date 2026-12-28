@@ -21,6 +21,7 @@ import { createGhost, ghostStep } from './ghost.js';
 import { create as aiCreate, drive as aiDriveRacer } from './ai.js';
 import { jetSolver, createJetAux, prepJet, resetJet, jetBumps } from './jetPhysics.js';
 import { planJetElements, jetElementsStep, initJetPlanes } from './jetElements.js';
+import { gatesStep } from './jetGates.js';
 import { TUNING } from './tuning.js';
 
 const R = TUNING.race, BU = TUNING.bump, IM = TUNING.impact, SO = TUNING.solid, J = TUNING.jet;
@@ -112,7 +113,10 @@ export function createRace(track, config, options = {}) {
     const slot = track.grid[slotOf[id]], row = slot.index >> 1;
     a.s = -(R.GRID_S0 + R.GRID_ROW * row); a.lastGroundS = a.s; a.maxProgress = a.s / L;
     state.x = slot.x; state.t = wrap01(a.s / L); state.capacitor = specs[id].capacitorMax; state.progress = a.maxProgress;
-    if (jetRace) resetJet(state, a, J.GRID_Y);
+    if (jetRace) {
+      const flown = id === 0 && !options.playerAutopilot;      // by a person: the only jet with a steering assist or a throttle
+      resetJet(state, a, J.GRID_Y); a.jet.easy = flown && config.steerAssist === true; a.jet.manual = flown && config.manualThrust === true;
+    }
     racers.push(state); aux.push(a); inputs.push(createInputState());
   }
 
@@ -345,7 +349,7 @@ export function createRace(track, config, options = {}) {
     }
     // 5. slipstream ; 6. car contacts ; 7. obstacle rows ; 8. combat (Combat mode only)
     slipstream(racers, aux, env, dt);
-    if (jetRace) { jetBumps(race, dt); jetElementsStep(race, applyHeavyHit); }
+    if (jetRace) { jetBumps(race, dt); jetElementsStep(race, applyHeavyHit); gatesStep(race); }
     else {
       contacts.step(dt); solids.step(dt); contacts.settle(solids.against);
       for (let id = 0; id < n; id++) {

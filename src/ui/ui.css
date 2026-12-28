@@ -61,6 +61,21 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .hud-centre .rev-bar .band { position: absolute; top: 0; bottom: 0; border-left: 2px solid #2bff88; border-right: 2px solid #2bff88; background: rgba(43, 255, 136, 0.15); }
 .hud-centre .toasts { margin-top: 14px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .hud-centre .toast { font-size: 22px; color: #ffffff; animation: hud-toast 1.2s ease-out forwards; }
+/* the jet's brake marker, in the countdown's place: arrows on the side the bend turns to */
+.hud-centre .brake-mark { position: absolute; left: 0; right: 0; top: -40px; display: flex; justify-content: center; align-items: center; gap: 14px; font-size: 32px; line-height: 1; font-weight: 700; letter-spacing: 0.14em; color: #ff6a4d; text-shadow: 0 0 10px rgba(0, 0, 0, 0.75); animation: hud-flash 0.4s linear infinite; }
+.hud-centre .brake-mark.braking { animation: none; }
+.hud-centre .brake-mark .word { margin-right: -0.14em; }
+.hud-centre .brake-mark :is(.left, .right) { width: 1.3em; height: 0.8em; background: currentColor; visibility: hidden; clip-path: polygon(0 0, 25% 0, 50% 50%, 25% 100%, 0 100%, 25% 50%, 0 0, 50% 0, 75% 0, 100% 50%, 75% 100%, 50% 100%, 75% 50%, 50% 0); }
+.hud-centre .brake-mark .left { transform: scaleX(-1); }
+.hud-centre .brake-mark.turn-left .left, .hud-centre .brake-mark.turn-right .right { visibility: visible; }
+@media (prefers-reduced-motion: reduce) { .hud-centre .brake-mark { animation: none; } }
+.hud-centre .gate-miss { position: absolute; left: 0; right: 0; top: -40px; font-size: 32px; line-height: 1; font-weight: 700; letter-spacing: 0.14em; color: #ff4d4d; text-shadow: 0 0 10px rgba(0, 0, 0, 0.75); }
+/* the marker on the next gate of a jet race (0 x 0, moved to the gate): corner brackets, or an arrow on the margin; the gates' own colour (jetElementSkins.js) */
+.hud .gate-mark { position: absolute; left: 0; top: 0; width: 0; height: 0; color: #ffd24a; }
+.hud .gate-mark .arrow { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; box-sizing: border-box; background: linear-gradient(currentColor 0 0) 0 0 / 10px 2px, linear-gradient(currentColor 0 0) 0 0 / 2px 10px, linear-gradient(currentColor 0 0) 100% 0 / 10px 2px, linear-gradient(currentColor 0 0) 100% 0 / 2px 10px, linear-gradient(currentColor 0 0) 0 100% / 10px 2px, linear-gradient(currentColor 0 0) 0 100% / 2px 10px, linear-gradient(currentColor 0 0) 100% 100% / 10px 2px, linear-gradient(currentColor 0 0) 100% 100% / 2px 10px; background-repeat: no-repeat; }
+.hud .gate-mark:not(.off) .arrow { transform: none !important; }
+.hud .gate-mark.off .arrow { background: currentColor; clip-path: polygon(50% 0, 88% 70%, 50% 52%, 12% 70%); }
+.hud .gate-mark .dist { position: absolute; top: 20px; left: -40px; width: 80px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; text-shadow: 0 0 6px rgba(0, 0, 0, 0.9); }
 .hud .reticle { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); }
 .hud .reticle::before, .hud .reticle::after { content: ''; position: absolute; background: rgba(255, 255, 255, 0.85); }
 .hud .reticle::before { left: 10px; top: 0; width: 2px; height: 22px; }
@@ -194,7 +209,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 .hud-bl .roll-dial { width: 16px; height: 16px; border-radius: 50%; background: conic-gradient(#e8f0ff var(--roll, 360deg), rgba(232, 240, 255, 0.2) 0); }
 .hud-bl .roll.off { opacity: 0.4; }
 .hud-bl .roll.ready .roll-dial { background: #e8f0ff; }
-.hud-bl .rings { margin-top: 6px; font-size: 13px; font-variant-numeric: tabular-nums; opacity: 0.9; }
+.hud-bl :is(.gates, .rings) { margin-top: 6px; font-size: 13px; font-variant-numeric: tabular-nums; opacity: 0.9; }
 .menu-keys { margin-top: 14px; display: grid; gap: 4px; text-align: left; font-size: 13px; }
 .menu-keys .key-row { display: flex; justify-content: space-between; gap: 18px; }
 .menu-keys .key { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--gold); }

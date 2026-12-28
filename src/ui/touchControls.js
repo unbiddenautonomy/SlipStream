@@ -103,7 +103,7 @@ export function createTouchControls(root, { input, tilt = null, settings = {}, o
     if (now !== key) { arrange({ jet, combat, rev, auto, tilt: tilted, tiltGas }, kind === kindWas); key = now; kindWas = kind; }
     const me = race.racers[0];
     const lean = tilted ? tilt.read({ jet, gas: tiltGas }) : null;
-    for (const name of core.tick(input.touch, { phase: race.phase, isOverdrive: !!me.isOverdrive, auto, dt, tilt: lean })) {
+    for (const name of core.tick(input.touch, { phase: race.phase, isOverdrive: !!me.isOverdrive, auto: auto || jet, dt, tilt: lean })) {
       if (name === 'level') tilt.setLevel(true); else input.press(name);
     }
     draw(me, race.phase, jet);

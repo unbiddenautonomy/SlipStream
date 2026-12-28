@@ -220,6 +220,18 @@ test('Stage 4 roll: the roll keys, a double tap of one steer key, pad stick pres
   press(p, 11, 0); press(p, 10); r.input.pollGamepad(); assert.equal(r.sample().roll, -1);
 });
 
+test('a jet has its own keys for speed and height: W and S never tip the nose, Up and Down never touch the speed', () => {
+  const r = rig(), p = pad(), jet = () => { const s = r.input.sample(createInputState(), true); return [s.throttle, s.brake, s.pitch]; };
+  const held = (code, read) => { r.key(code); const v = read(); r.key(code, false); return v; };
+  const car = () => { const s = r.sample(); return [s.throttle, s.brake, s.pitch]; };
+  assert.deepEqual(held('KeyW', jet), [1, 0, 0]); assert.deepEqual(held('KeyS', jet), [0, 1, 0]);
+  assert.deepEqual(held('ArrowUp', jet), [0, 0, -1]); assert.deepEqual(held('ArrowDown', jet), [0, 0, 1]);
+  for (const code of ['KeyW', 'ArrowUp']) assert.deepEqual(held(code, car), [1, 0, -1], 'a car keeps both');
+  for (const code of ['KeyS', 'ArrowDown']) assert.deepEqual(held(code, car), [0, 1, 1]);
+  r.nav.pads = [p]; press(p, 7, 0.6); p.axes[1] = 1; r.input.pollGamepad();
+  assert.deepEqual(jet(), [0.6, 0, 1], 'a pad: the triggers are the speed, the stick is the height');
+});
+
 // ------------------------------------------------------------------------------------------------ touch (mobile plan 5.1)
 test('touch: at rest it changes nothing; its values merge with the keys and the pad; edges arrive once', () => {
   const { input, nav, key, sample } = rig();

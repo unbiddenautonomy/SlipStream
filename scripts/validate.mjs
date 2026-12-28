@@ -181,7 +181,7 @@ export const LIMITS = Object.freeze({
   // other. A row changes only in a commit whose purpose is to change how default cars drive, and that commit says so.
   seams: {                      // hardening pass: joints, steps, gaps and the race rules for rows, on the 150 official tracks
     widthRate: 0.17,            // m per m on a circuit (reference 0.160, the landing deck)
-    widthRateJet: 0.25,         // ... on a jet course (reference 0.236)
+    widthRateJet: 0.31,         // ... on a jet course (reference 0.295; the courses are 25 % wider than the chunks were drawn for)
     curveStep: 5.0,             // 1/km between two frames (reference 4.60, into the tightest corners)
     curveStepJoint: 4.0,        // ... at a joint between two chunks (reference 3.65)
     pitchStep: 4.7,             // 1/km of vertical curvature between two frames (reference 3.89, inside the dive)
@@ -251,10 +251,12 @@ export const LIMITS = Object.freeze({
     // re-pinned for the circuits of grammar version 3 (loops, spirals, higher hills, hard rows 2 s apart, turrets 4 or 3.3 m from the rail) and the wreck speed of
     // 260 km/h: before it laps 0xac1e7147, speed 0xed30a77c, combat 0xd653b340, fast 0xc6c644d2, jets 0x423b2ecd, 0xf330685b.
     // The jet courses are what they were, and their two values did not move
+    // the four jet values re-pinned when the gates came and the jet courses got wider: before it 0x423b2ecd, 0xf330685b, 0x9cbc5e1f,
+    // 0xcfa2099d, and on the circuits of version 3 without gates 0xbde40e74, 0x51f7de17. The car races did not move
     22: { laps: 0xf7736355, speed: 0xb57fbd05, combat: 0xf1bb5c81, fast: 0xda8b6b22,
-      jetSpeed: 0xbde40e74, jetCombat: 0x51f7de17, jetCourseSpeed: 0x9cbc5e1f, jetCourseCombat: 0xcfa2099d },
+      jetSpeed: 0xb35efe22, jetCombat: 0xb36fc012, jetCourseSpeed: 0xbc3e462b, jetCourseCombat: 0x7fbce5b5 },
     24: { laps: 0xf7736355, speed: 0xb57fbd05, combat: 0xf1bb5c81, fast: 0xda8b6b22,
-      jetSpeed: 0xbde40e74, jetCombat: 0x51f7de17, jetCourseSpeed: 0x9cbc5e1f, jetCourseCombat: 0xcfa2099d },
+      jetSpeed: 0xb35efe22, jetCombat: 0xb36fc012, jetCourseSpeed: 0xbc3e462b, jetCourseCombat: 0x7fbce5b5 },
   },
 });
 
