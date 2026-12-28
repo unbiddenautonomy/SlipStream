@@ -114,7 +114,7 @@ test('a gap just wide enough: a car that fishtails or spins in it is held straig
 });
 
 test('a crusher that comes down: a car under it is held and then cleared, one nearly out slips out, nobody is lost', () => {
-  const r = closingRuns({ speeds: [15, 60] });
+  const r = closingRuns({ speeds: [15, 80] });
   assert.ok(r.pinned >= 10 && r.knocked >= 10 && r.clear >= 10, JSON.stringify(r));
   assert.ok(r.lost === 0 && r.deep < 0.01 && r.jump < S.NIP + 90 * DT + 0.05, JSON.stringify(r));
 });

@@ -187,7 +187,7 @@ const solid = {
   FRESH: 0.3,                   // s without touching it before the same obstacle is a new hit
   GLANCE: 0.5,                  // less than this share of the front on it: the car slides off the corner
   SLIDE_V: 18,                  // m/s sideways off a corner, until the car is past it
-  CRASH_V: 45 * DURABILITY,     // m/s straight into a solid: a crash the drone has to clear. Slower: it bounces off
+  CRASH_V: 260 / 3.6,           // m/s (260 km/h) straight into a solid: a crash the drone has to clear. Slower: it bounces off
   CRASH_HOLD: 0.5,              // s the wreck is seen before the drone takes it
   CRASH_KICK: 0.16, CRASH_YAW: 9,           // share of the speed it is thrown back with; rad/s of turn for a hit at the front's end
   PIN_HOLD: 0.45,               // s under a crusher

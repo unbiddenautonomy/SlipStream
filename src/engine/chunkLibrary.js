@@ -1,6 +1,7 @@
 // src/engine/chunkLibrary.js — the 20 parametric chunks: sockets, adjacency, weights, caps, tier tables and builders
 // (plan 03 sections 3.2 to 3.4). GENERATOR FILE, ported from the Stage 1 reference: data and pure functions only, same
 // constants, builders draw rng values in the order written. CHUNK_IDS and THEME_IDS come from contracts.js.
+// The last two rows of every table, vertical_loop and spiral_ramp (LAYOUT_CHUNK_IDS), are laid by version 3 only.
 import { CHUNK_IDS, THEME_IDS } from '../contracts.js';
 import { uniform as U } from './prng.js';
 import { DEG } from './dmath.js';
@@ -32,6 +33,8 @@ export const SOCK = {
   overdrive_recharge_strip: ['flat', 'flat', 0, 999, 98, 'open', 'open'],
   narrow_abyss_bridge: ['flat', 'flat', 0, 100, 84, 'open', 'open'],
   gauntlet_weave: ['flat', 'flat', 0, 110, 86, 'open', 'open'],
+  vertical_loop: ['flat', 'flat', 60, 999, 88, 'open', 'open'],
+  spiral_ramp: ['flat', 'flat', 0, 110, 70, 'open', 'open'],
 };
 
 const NO_SELF = new Set(['s_chicane', 'hairpin_banked', 'vertical_dive_drop', 'upward_spire_climb', 'wave_undulation',
@@ -68,6 +71,7 @@ export const TIER_W = {
   zero_g_launch_ramp: [0.8, 1.0, 1.2, 1.3], wide_landing_deck: [1, 1, 1, 1], vertical_dive_drop: [0.2, 0.6, 1.0, 1.3],
   upward_spire_climb: [0.3, 0.6, 0.9, 1.1], wave_undulation: [1.0, 1.0, 1.0, 1.0], overdrive_recharge_strip: [1.2, 1.0, 0.9, 0.8],
   narrow_abyss_bridge: [0, 0.4, 0.8, 1.2], gauntlet_weave: [0.3, 0.7, 1.0, 1.3],
+  vertical_loop: [1, 1, 1, 1], spiral_ramp: [1, 1, 1, 1],
 };
 // Per-theme weight multipliers (generation bias is engine data; themes never change geometry rules).
 export const THEME_MUL = {
@@ -81,9 +85,10 @@ export const CAPS = {
   straight_sprint: 9, sweeping_bank_left: 4, sweeping_bank_right: 4, s_chicane: 2, hairpin_banked: 2, corkscrew_360_cw: 1, corkscrew_360_ccw: 1,
   mobius_half_flip: 2, inverted_ceiling_tunnel: 2, halfpipe_canyon: 1, split_fork_lateral: 1, split_fork_vertical: 1, zero_g_launch_ramp: 2,
   wide_landing_deck: 2, vertical_dive_drop: 1, upward_spire_climb: 1, wave_undulation: 2, overdrive_recharge_strip: 1, narrow_abyss_bridge: 1, gauntlet_weave: 1,
+  vertical_loop: 1, spiral_ramp: 1,
 };
 export const SIGNATURE = new Set(['corkscrew_360_cw', 'corkscrew_360_ccw', 'mobius_half_flip', 'halfpipe_canyon', 'split_fork_lateral',
-  'split_fork_vertical', 'zero_g_launch_ramp', 'vertical_dive_drop', 'upward_spire_climb', 'narrow_abyss_bridge', 'gauntlet_weave']);
+  'split_fork_vertical', 'zero_g_launch_ramp', 'vertical_dive_drop', 'upward_spire_climb', 'narrow_abyss_bridge', 'gauntlet_weave', 'vertical_loop', 'spiral_ramp']);
 /** Signature family: both corkscrew directions count as one family. */
 export const sigFamily = (id) => id.replace(/_c?cw$/, '');
 
@@ -95,10 +100,12 @@ export const TIER_TIGHT = [0.8, 0.92, 1.0, 1.08];
 // Chunks inside which the obstacle planner may never place a row.
 export const HAZARD_FREE = new Set(['hairpin_banked', 's_chicane', 'corkscrew_360_cw', 'corkscrew_360_ccw', 'mobius_half_flip',
   'inverted_ceiling_tunnel', 'halfpipe_canyon', 'split_fork_lateral', 'split_fork_vertical', 'zero_g_launch_ramp', 'wide_landing_deck',
-  'vertical_dive_drop', 'upward_spire_climb', 'wave_undulation', 'overdrive_recharge_strip', 'narrow_abyss_bridge']);
+  'vertical_dive_drop', 'upward_spire_climb', 'wave_undulation', 'overdrive_recharge_strip', 'narrow_abyss_bridge',
+  'vertical_loop', 'spiral_ramp']);
 // Chunks whose END starts a 130 m clear zone.
 export const CLEAR_AFTER = new Set(['wide_landing_deck', 'corkscrew_360_cw', 'corkscrew_360_ccw', 'mobius_half_flip', 'inverted_ceiling_tunnel',
-  'vertical_dive_drop', 'upward_spire_climb', 'narrow_abyss_bridge', 'split_fork_lateral', 'split_fork_vertical', 'halfpipe_canyon']);
+  'vertical_dive_drop', 'upward_spire_climb', 'narrow_abyss_bridge', 'split_fork_lateral', 'split_fork_vertical', 'halfpipe_canyon',
+  'vertical_loop', 'spiral_ramp']);
 export const ANCHOR_KIND = {
   corkscrew_360_cw: 'corkscrew', corkscrew_360_ccw: 'corkscrew', mobius_half_flip: 'inversion', inverted_ceiling_tunnel: 'inversion',
   zero_g_launch_ramp: 'jump', vertical_dive_drop: 'drop', upward_spire_climb: 'spire', halfpipe_canyon: 'canyon',
@@ -124,6 +131,9 @@ export const NOMINAL_LEN = {
 //   rails   false = open edges
 //   split   extra lateral half-separation in metres reached at the END of the primitive (default: hold)
 //   lift    vertical half-separation in metres reached at the END of the primitive (default: hold)
+//   shift   metres the road moves sideways (+ = right) while its heading stays, eased by smoothstep
+//   loop    true = dPitch goes all the way round: the road stays square to the way in, also upside down
+//   arc     a turn of trackLayout.js instead of a primitive: { theta, R, rise }, rise = metres climbed on the way round
 // Builders receive (rng, ctx) with ctx = { dir: +1|-1, tier, tight } and must draw rng values in the order written.
 export const BUILD = {
   straight_sprint: (r) => [{ len: U(r, 240, 360) }],
@@ -146,6 +156,10 @@ export const BUILD = {
   overdrive_recharge_strip: (r) => [{ len: U(r, 320, 400) }],
   narrow_abyss_bridge: (r, c) => [{ len: 150, w: 0.42 }, { len: U(r, 160, 220), turn: c.dir * U(r, 0, 12) * DEG, rails: false, w: 0.42 }, { len: 150, w: 1 }],
   gauntlet_weave: () => [{ len: 60, w: 1.1 }, { len: 480, w: 1.1 }, { len: 60, w: 1 }],
+  // The road leans half its offset to one side, goes round, and leans back: no net step to the side. `c.width` = road width;
+  // the offset leaves room for a road a fifth wider (roadOptions.js).
+  vertical_loop: (r, c) => { const d = (r() < 0.5 ? 1 : -1) * (1.36 * c.width + 4), a = U(r, 150, 175); return [{ len: a, shift: -d / 2 }, { len: U(r, 410, 450), dPitch: 360 * DEG, shift: d, loop: true }, { len: a, shift: -d / 2 }]; },
+  spiral_ramp: (r) => [{ arc: { kind: 'spiral', theta: (r() < 0.5 ? 1 : -1) * 360 * DEG, R: U(r, 62, 82), rise: (r() < 0.5 ? 1 : -1) * U(r, 38, 52) } }],
 };
 
 /**

@@ -15,7 +15,7 @@
 // x across the road (the frame's binormal), y up from the surface, z forward along the road. A modelled piece faces a
 // driver with its -z side, so it is drawn with local x along -binormal and local z along the tangent (a turn, not a mirror).
 import { Group, InstancedMesh, Matrix4, MeshBasicMaterial } from 'three';
-import { blockedIntervals, panelCount } from '../engine/obstacles.js';
+import { blockedIntervals, obstacleX, panelCount } from '../engine/obstacles.js';
 import { GEO, ROLE, STRIDE, MAX_PARTS, POSE, FLAG, obstacleParts } from './obstaclePose.js';
 import { modelShape, MODEL_SURFACES } from './modelKit.js';
 import { surfaceMaterial } from './scenery.js';
@@ -90,7 +90,7 @@ const tmp = new Float32Array(MAX_PARTS * STRIDE), iv = [0, 0, 0, 0];
  */
 export function obstacleModelParts(def, W, time, skin, out, at = 0) {
   _o = out; _a = at; _n = 0;
-  const c = def.lane * W / 3, h = def.widthRatio * W / 2, M = MODEL_POSE, B = PIECE_BOX;
+  const c = obstacleX(def, W), h = def.widthRatio * W / 2, M = MODEL_POSE, B = PIECE_BOX;
   switch (def.kind) {
     case 'pylon': {                                   // a scanning turret on a concrete island exactly as wide as the pylon
       const s = (2 * h - 0.02) / (B.turret_island[1] - B.turret_island[0]);

@@ -2,7 +2,7 @@
 // section 6.5). Pure: no DOM, no storage, no three.js. A code is a bit stream in base64url.
 //
 //   bits  field
-//   4     version: the generator the track needs (contracts.layoutVersion), 1 or 2
+//   4     version: the generator the track needs (contracts.layoutVersion), 1 to 3
 //   1     vehicle (0 car, 1 jet)
 //   1     catalog (1: the track is one of the 150, named by its index)        -> 8 bits index
 //         otherwise: 2 theme, 2 tier, 32 seed, 1 has chunks -> 5 count (1..24), count x 5 chunk index
@@ -15,12 +15,12 @@
 //
 // A frame is the brief's { t: uint16, x: int16, y: int16, roll: int8 }: t in 1/65535 of a lap, x and y in centimetres,
 // roll in 1/256 of a turn. decodeShare never throws and never returns a value it has not checked: a code is untrusted.
-import { CHUNK_IDS, JET_CHUNK_IDS, THEME_IDS, layoutVersion, validateTrackRecipe } from '../contracts.js';
+import { CHUNK_IDS, GRAMMAR_VERSION, JET_CHUNK_IDS, THEME_IDS, layoutVersion, validateTrackRecipe } from '../contracts.js';
 import { fnv1a } from '../engine/prng.js';
 import { GHOST_HZ, GHOST_FIELDS, readSample, flagsRoll, decodeSamples, encodeSamples } from '../engine/ghost.js';
 
 export const SHARE = Object.freeze({
-  VERSION: 2, PREFIX: 'c=', MAX_CHARS: 12000, SOFT_CHARS: 2000,     // longer than SOFT_CHARS at 10 Hz: the ghost is sent at 5 Hz
+  VERSION: GRAMMAR_VERSION, PREFIX: 'c=', MAX_CHARS: 12000, SOFT_CHARS: 2000,     // longer than SOFT_CHARS at 10 Hz: the ghost is sent at 5 Hz
   RATE_HZ: Object.freeze([10, 5]), BLOCK: 16, MAX_FRAMES: 2047, MAX_LAP_MS: (1 << 21) - 1, MAX_CHUNKS: 24,
 });
 const ALL_CHUNKS = Object.freeze([...CHUNK_IDS, ...JET_CHUNK_IDS]);
@@ -173,7 +173,7 @@ export function decodeShare(text, catalogAt = () => null) {
     if (catalog) {
       recipe = catalogAt(r.get(8));
       if (!recipe) return { ok: false, reason: 'recipe' };
-      // a code from before version 2 means the circuit as it was then: its old layout, and the ghost that fits it
+      // a code from an older version means the circuit as it was then: its old layout, and the ghost that fits it
       if (version < layoutVersion(recipe)) { recipe = { ...recipe, v: version, id: `${recipe.id}-v${version}`, source: 'shared' }; catalog = false; }
     } else {
       const themeId = THEME_IDS[r.get(2)], tier = r.get(2), seed = (r.get(16) * 65536 + r.get(16)) >>> 0;

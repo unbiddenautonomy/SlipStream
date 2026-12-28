@@ -9,6 +9,7 @@
 // The backend is chosen when the storage is created: localStorage if a write-and-remove probe succeeds, otherwise a
 // Map. Every engine module therefore runs under Node. createStorage(backend) lets tests hand in their own backend.
 import { STORAGE_KEYS } from '../contracts.js';
+import { OPTION_KEYS, optionValue } from './roadOptions.js';
 
 const PROBE = 'slipstream.v1.probe';
 
@@ -62,6 +63,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   controlMode: 'touch', tiltGas: false, touchThrottle: 'hold', touchSteer: 'stick', touchSwap: false, touchScale: 1, seenCarCard: false, seenJetCard: false, haptics: true,
   // the paint the player chose to keep when a rival looked like their car: not asked again for this paint
   keptPaint: '',
+  // the player's own race rules, shares of the standard (roadOptions.js has the limits)
+  roadWidth: 1, topSpeed: 1, obstacles: 1,
 });
 /** Settings whose value is one of a few words: anything else is the default. */
 const SETTING_WORDS = Object.freeze({ vehicle: Object.freeze(['car', 'jet']), rollCamera: Object.freeze(['steady', 'spin']), controlMode: Object.freeze(['touch', 'tilt']), touchSteer: Object.freeze(['stick', 'arrows']), touchThrottle: Object.freeze(['hold', 'auto']) });
@@ -74,6 +77,7 @@ export function loadSettings(st = storage) {
   if (s) for (const k of Object.keys(DEFAULT_SETTINGS)) if (typeof s[k] === typeof DEFAULT_SETTINGS[k]) out[k] = s[k];
   for (const [k, words] of Object.entries(SETTING_WORDS)) if (!words.includes(out[k])) out[k] = DEFAULT_SETTINGS[k];
   if (!TOUCH_SCALES.includes(out.touchScale)) out.touchScale = DEFAULT_SETTINGS.touchScale;
+  for (const k of OPTION_KEYS) out[k] = optionValue(k, out[k]);
   return out;
 }
 export function saveSettings(settings, st = storage) { return st.set(STORAGE_KEYS.settings, { ...settings, v: 1 }); }
