@@ -312,7 +312,7 @@ const title = createTitleScreen(ui, {
   }); },
   onPick: (id) => { audio.ui('pick'); pickTitle(id); },
   onChoose: (id, byHand) => { if (byHand) audio.ui('move'); if (state.show) state.show.favour(id); },
-  onBegin: () => { audio.ui('start'); audio.menu(state.track); input.clearEdges(); if (state.show) state.show.favour(title.chosen); },
+  onBegin: () => { audio.ui('start'); audio.menu(state.track); input.clearEdges(); if (state.show) state.show.favour(title.chosen); setTimeout(pictureTitle, 500); },      // the tiles first, their pictures after
   bootLogo: document.querySelector('#boot .boot-logo'), still: () => calm(),
 });
 // Every other button of the menus makes a small sound too; a race has its own.
@@ -387,7 +387,8 @@ function ensureShow() {
   state.show.favour(title.chosen);
   return state.show;
 }
-// The menus' pictures (postcards.js), made one by one once the landing menu is up. A new car, a cup won or a new day changes them.
+// The menus' pictures (postcards.js), made one by one once the landing menu is up, not while it waits for a key (making one
+// holds the page for a moment, and the key with it). A new car, a cup won or a new day changes them.
 const postcards = useWorld ? createPostcards({ pipeline, carModel: (request) => garage.hooks.createShipModel(request) }) : null;
 if (import.meta.env.DEV) state.postcards = postcards;
 const pictured = { begun: false, screens: false, worlds: '', car: null, cups: '', daily: '' };
@@ -401,7 +402,7 @@ function pictureScreens() {
   for (const [id, made] of all) made.then((c) => c && c.toBlob((blob) => { if (blob) document.documentElement.style.setProperty(`--pic-${id}`, `url(${URL.createObjectURL(blob)})`); }));
 }
 function pictureTitle() {
-  if (!postcards || !pictured.begun) return;
+  if (!postcards || !pictured.begun || title.starting) return;
   const car = garage.getLoadout();
   if (pictured.car !== car) { pictured.car = car; postcards.car(car).then((c) => { if (pictured.car === car) title.setPictures('garage', [c]); }); }
   const best = bestTrophy(meta.getState());
@@ -772,7 +773,8 @@ function interpolate(alpha) {
 }
 
 const playerInput = createInputState();
-const loop = { acc: 0, alpha: 0, stepMs: 0, fps: 60, lastPad: null, menuIndex: 0, dtHold: 0, waited: 0, linking: 0 };
+const SHOWN_AFTER = 3;                                 // pictures: the first ones hand the world to the graphics card and are slow
+const loop = { acc: 0, alpha: 0, stepMs: 0, fps: 60, lastPad: null, menuIndex: 0, dtHold: 0, waited: 0, linking: 0, drawn: 0 };      // drawn: pictures of the race behind the start
 
 // a cup passes rivalSeed, the same for its four races, so each rival keeps its car and colour through the cup (Stage 5)
 const cupSeedOf = (raceOpts) => (typeof raceOpts.rivalSeed === 'number' ? raceOpts.rivalSeed : null);
@@ -1276,10 +1278,11 @@ renderer.setAnimationLoop((now) => {
     if (!carsIn) { boot.progress(Math.min(0.96, 0.8 + 0.02 * (loop.waited += dtReal)), ''); return; }      // the player's car is still on its way
     const show = ensureShow();
     if (!show) return;
-    if (boot.shown) { boot.done(); title.refresh(); }
+    if (boot.shown && !title.starting) { boot.done(); title.refresh(); }
     title.setDevice(input.lastDevice);
-    // the driver links the world's programs beside this: until it is done the menu stands on the dark, and can be used
-    if (!pictured.begun && (loop.linking += dtReal) < 8 && !renderer.info.programs.every((p) => p.isReady())) { title.setFade(1); return; }
+    // the driver links the world's programs beside this: until it is done the start keeps the loading screen, and a menu
+    // without a start stands on the dark, and can be used
+    if (!pictured.begun && (loop.linking += dtReal) < 8 && !renderer.info.programs.every((p) => p.isReady())) { boot.progress(0.97, ''); title.setFade(1); return; }
     const { w, h } = viewSize();
     show.setFrame(title.freeRect(w, h), w, h);
     show.update(dtReal);
@@ -1287,6 +1290,7 @@ renderer.setAnimationLoop((now) => {
     if (cinema) { cinema.step(autoRes.fps, document.hidden ? 0 : loop.dtHold); cinema.frame(show, camera, dtReal); }
     pipeline.render(scene.scene, camera, dtReal);
     if (!pictured.begun) { pictured.begun = true; setTimeout(pictureTitle, 400); }        // the race first, the pictures after
+    if (title.starting && ++loop.drawn > SHOWN_AFTER) { if (boot.shown) { boot.done(); title.refresh(); } title.setReady(); }
     return;
   }
   const race = state.race;

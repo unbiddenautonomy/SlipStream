@@ -237,7 +237,9 @@ test('sun shadows: lit, opaque meshes cast and receive; emitters, glass and the 
   const dir = DESERT.sunDir;
   shadow.set({ dir, size: 2048 });
   assert.ok(shadow.enabled && renderer.shadowMap.enabled && sun.castShadow);
-  assert.equal(sun.shadow.mapSize.x, 2048);
+  const span = sun.shadow.camera.right - sun.shadow.camera.left, over = (span - 2 * SUN_SHADOW.half) / 2;
+  assert.ok(Math.abs(span / sun.shadow.mapSize.x - 2 * SUN_SHADOW.half / 2048) < 1e-9, 'the map has the texels asked for');
+  assert.ok(over >= SUN_SHADOW.margin && over < SUN_SHADOW.margin + 1, 'and a margin around the square, so that it can stand still');
   shadow.mark(group);
   assert.deepEqual([a.castShadow, a.receiveShadow, thin.castShadow, thin.receiveShadow, b.castShadow, b.receiveShadow], [true, true, false, true, false, false]);
   assert.deepEqual([land.castShadow, land.receiveShadow], [true, true], 'the land keeps its own flags');

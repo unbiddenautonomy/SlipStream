@@ -13,14 +13,16 @@
 //                                                its column
 // createRoadFurniture({ track, rings, def, groundY }) -> { group, stats, dispose() }
 //
-// Presentation only: nothing here is read by physics. Every piece is one InstancedMesh per kit piece; a piece that has
-// not loaded (modelKit.js) is left out, so the road still draws without the files.
+// Presentation only: nothing here is read by physics. The instances of a kit piece are split into cells of neighbours, one
+// InstancedMesh each, so that only the stretches of road in the picture are drawn (cells.js); a piece that has not loaded
+// (modelKit.js) is left out, so the road still draws without the files.
 import { Group, InstancedMesh, Matrix4, MeshBasicMaterial, Vector3 } from 'three';
 import { FRAME_COUNT } from '../contracts.js';
 import { RING_SLOTS, slotIndex } from './roadProfile.js';
 import { modelShape, MODEL_SURFACES } from './modelKit.js';
 import { surfaceMaterial } from './scenery.js';
 import { GLOW, glowColor } from './glow.js';
+import { cellsOf, cellSize, bounded } from './cells.js';
 
 export const FURNITURE = Object.freeze({
   railStep: 4,          // metres: the kit's rail pieces are 4 m long
@@ -153,15 +155,18 @@ export function createRoadFurniture({ track, rings, def, groundY }) {
     return mats.get(k);
   };
   const stats = { rails: 0, piers: 0, lamps: 0 };
-  /** One InstancedMesh of a kit piece with these matrices (nothing when the piece has not loaded or the list is empty). */
+  /** A kit piece with these matrices, one InstancedMesh per cell (nothing when the piece has not loaded or the list is empty). */
   const place = (id, matrices, thin = false) => {
     const shape = modelShape(id);
     if (!shape || !matrices.length) return;
     const list = shape.surfaces.map(matOf);
-    const im = new InstancedMesh(shape.body, list.length === 1 ? list[0] : list, matrices.length);
-    matrices.forEach((mm, i) => im.setMatrixAt(i, mm));
-    im.frustumCulled = false; im.name = id; group.add(im); meshes.push(im);
-    if (thin) im.userData.thin = true;                 // a rail every 4 m of both edges: too thin and too many to cast a shadow (sunShadow.js)
+    const at = matrices.map((mm) => [mm.elements[12], mm.elements[13], mm.elements[14]]);
+    for (const cell of cellsOf(at, cellSize(at.length, shape.body.index.count / 3, list.length))) {
+      const im = new InstancedMesh(shape.body, list.length === 1 ? list[0] : list, cell.length);
+      cell.forEach((k, i) => im.setMatrixAt(i, matrices[k]));
+      bounded(im).name = id; group.add(im); meshes.push(im);
+      if (thin) im.userData.thin = true;               // a rail every 4 m of both edges: too thin and too many to cast a shadow (sunShadow.js)
+    }
   };
 
   // guardrails

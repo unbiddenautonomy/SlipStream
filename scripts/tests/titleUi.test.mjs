@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { TITLE_ITEMS, stepItem, titleLines } from '../../src/ui/titleScreen.js';
+import { TITLE_ITEMS, startsMenu, stepItem, titleLines } from '../../src/ui/titleScreen.js';
 import { menuLines, raceLine, cupsLine, dailyLine, bestTrophy } from '../../src/ui/menuLines.js';
 import { outlinePath } from '../../src/ui/trackOutline.js';
 import { GLYPHS, LETTER, letterPaths } from '../../src/ui/lettering.js';
@@ -23,6 +23,12 @@ const view = (meta = newMeta(), more = {}) => menuLines({ recipe, settings: { ..
 test('landing menu: RACE comes first and the entries are a ring', () => {
   assert.deepEqual(TITLE_ITEMS.map((x) => x[0]), ['race', 'tracks', 'garage', 'cups', 'daily', 'settings']);
   assert.equal(stepItem(0, -1), TITLE_ITEMS.length - 1); assert.equal(stepItem(TITLE_ITEMS.length - 1, 1), 0); assert.equal(stepItem(2, 1), 3);
+});
+
+test('landing menu: any key starts it, but not the Windows key, F1 to F24 or a key held down since before', () => {
+  for (const key of ['a', 'Z', '7', ' ', 'Enter', 'Escape', 'Tab', 'Shift', 'CapsLock', 'ArrowUp', 'Backspace', 'Dead', 'f', 'F']) assert.ok(startsMenu({ key }), key);
+  assert.ok(startsMenu({ key: 'Control', ctrlKey: true })); assert.ok(startsMenu({ key: 'Alt', altKey: true }));
+  for (const e of [{ key: 'Meta', metaKey: true }, { key: 'Meta' }, { key: 'OS' }, { key: 'r', metaKey: true }, { key: 'F1' }, { key: 'F5' }, { key: 'F11' }, { key: 'F12' }, { key: 'a', repeat: true }]) assert.ok(!startsMenu(e), JSON.stringify(e));
 });
 
 test('landing menu: every entry says something, on a new save too', () => {

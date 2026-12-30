@@ -20,7 +20,7 @@ import { Group, Mesh, CylinderGeometry, ShaderMaterial, AdditiveBlending, Color,
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { JET_FOOTPRINT, JET_FIT_SLACK, JET_PART_NONE, KIT_NONE } from '../contracts.js';
 import { createCarMaterial, createGhostMaterial, paneMaterial, setLivery, CAR_GLOW } from './carMaterial.js';
-import { FLAME_VERT, FLAME_FRAG, fuse, GEN } from './carAssembler.js';
+import { FLAME_VERT, FLAME_FRAG, fuse, combine, GEN } from './carAssembler.js';
 import { JET_KITS, DEFAULT_JET_PARTS, jetKitOfPieces, sanitizeJetKit } from './jetParts.js';
 import { adoptedAirframe, adoptedJetPart, mirrorJet } from './jetStandard.js';
 import { JET, jetStandIns, createPanelMap, hotWhite } from '../render/jetRig.js';
@@ -63,7 +63,8 @@ export function createJetPartKit({ quality = 'high' } = {}) {
     const have = [...Object.keys(rec.pieces).filter((k) => k !== 'body'), ...(rec.brake ? ['airbrake'] : [])];
     const sel = sanitizeJetKit(pieces, aid, JET_KITS[aid] ? JET_KITS : { [aid]: jetKitOfPieces(have) }), on = (k) => k === 'body' || sel[k] !== KIT_NONE, names = Object.keys(rec.pieces).filter(on);
     return memo(`a:${key}:${names.join()}`, () => {
-      const skin = (src) => (names.length === 1 ? src.pieces[names[0]] : keep(fuse(names.map((k) => src.pieces[k].clone())))), f = rec.far;
+      const join = (list) => (key === GEN ? fuse(list.map((g) => g.clone())) : combine(list));      // a file is saved welded
+      const skin = (src) => (names.length === 1 ? src.pieces[names[0]] : keep(join(names.map((k) => src.pieces[k])))), f = rec.far;
       return { rec, geo: skin(rec), panes: rec.panes.filter((p) => on(p.piece)), far: f ? { geo: skin(f), panes: f.panes.filter((p) => on(p.piece)), brake: f.brake } : null };
     });
   }

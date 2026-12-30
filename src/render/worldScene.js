@@ -149,9 +149,11 @@ export function createWorldScene({ pipeline, themes, camera }) {
   /**
    * A jet casts on the land it flies over. A car keeps its blob shadow, which grounds it in the shade of a cliff too, and
    * only takes the shade it drives through: eight cars are too many meshes to draw twice. Models are built as racers
-   * first appear, so update() calls this again when the group has grown.
+   * first appear, so update() calls this again when the group has grown. The obstacles and the jets are all that moves
+   * among the casters: whatever else casts stands still, and its shadow is not drawn again every frame.
    */
   function markShips() {
+    sunShadow.moving(obstacles && obstacles.group, ...obstacleOverrides.values(), jetData && ships && ships.group);
     if (!ships) { shipsMarked = 0; return; }
     if (jetData) sunShadow.mark(ships.group); else sunShadow.receive(ships.group);
     shipsMarked = ships.group.children.length;
@@ -159,7 +161,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
 
   /** Hide the scenery, landmarks and signs that reach inside the jet corridor (again after a look change rebuilt them). */
   function applyJetHide() {
-    restoreHidden(jetHidden); jetHidden = null;
+    restoreHidden(jetHidden); jetHidden = null; sunShadow.touch();
     if (!jetData || !track) return;
     jetHidden = hideInCorridor(meshesOf(landmarks && landmarks.group, signs && signs.group, scene.getObjectByName('scenery'), furniture && furniture.group), track, jetData.corridor);
   }
@@ -339,6 +341,7 @@ export function createWorldScene({ pipeline, themes, camera }) {
     get ships() { return ships; },
     get vfx() { return vfx; },
     get debris() { return debris; },
+    get sunShadow() { return sunShadow; },
     get contactFx() { return contactFx; },
     get visor() { return visor; },
     get ladder() { return ladder; },

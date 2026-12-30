@@ -30,6 +30,7 @@
 .tt-press { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: none; color: var(--silver); font: inherit; font-size: clamp(17px, 2.6vh, 26px); outline: none; cursor: pointer; pointer-events: auto; visibility: hidden; }
 .tt-press .lt { position: absolute; left: 0; right: 0; bottom: 15%; justify-content: center; animation: tt-wait 2.6s ease-in-out infinite; filter: drop-shadow(0 1px 6px rgba(12, 2, 6, 0.9)); }
 .title-screen.starting .tt-press { visibility: visible; }
+.title-screen.starting:not(.ready) .tt-press .lt { visibility: hidden; }      /* asked for only when a key is answered at once */
 .title-screen.starting :is(.tt-foot, .tt-credits) { visibility: hidden; }
 .title-screen.starting .tt-logo { transform: none; }
 .title-screen.starting .tt-shade { background: radial-gradient(46% 62% at 50% 44%, rgba(12, 2, 6, 0.72), rgba(16, 3, 7, 0.30) 70%, rgba(12, 2, 6, 0.24)), linear-gradient(0deg, rgba(12, 2, 6, 0.7), rgba(12, 2, 6, 0) 34%); }
