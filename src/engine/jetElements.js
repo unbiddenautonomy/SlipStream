@@ -18,8 +18,8 @@ const TAU = 2 * Math.PI;
 export const JE = Object.freeze({
   STREAM: 0x4A455453,
   // rings
-  RING_RADIUS: 5.5,              // m: the drawn ring
-  RING_PASS: 4.6,                // m: the jet's centre must pass within this of the ring's centre
+  RING_RADIUS: 6.2,              // m: the drawn ring
+  RING_PASS: 5.2,                // m: the jet's centre must pass within this of the ring's centre
   RING_REACH_MIN: 1.5,           // m: no ring where the soft corridor is less than RING_RADIUS + this to a side
   RING_CHARGE: 8, RING_BOOST: Object.freeze({ power: 0.15, time: 1.0 }), W_RING: 0.4,
   LINE_CHARGE: 10, W_LINE: 1,    // on top, for the last ring of a line of which none was missed

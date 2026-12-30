@@ -179,7 +179,7 @@
    "exactHash": 3808822358,
    "rings": 16,
    "hazards": 10,
-   "elementHash": 1590541571
+   "elementHash": 2944845513
   },
   {
    "id": "jet-cyber_grid-hyper-02",
@@ -206,7 +206,7 @@
    "exactHash": 3366544456,
    "rings": 15,
    "hazards": 9,
-   "elementHash": 2586825291
+   "elementHash": 3385105558
   },
   {
    "id": "jet-astral_vortex-novice-01",
@@ -388,7 +388,7 @@
    "exactHash": 2414472685,
    "rings": 13,
    "hazards": 12,
-   "elementHash": 3457596764
+   "elementHash": 1501266050
   },
   {
    "id": "jet-astral_vortex-hyper-02",
@@ -415,7 +415,7 @@
    "exactHash": 907226602,
    "rings": 23,
    "hazards": 11,
-   "elementHash": 3251298089
+   "elementHash": 3169882581
   },
   {
    "id": "jet-solar_ruins-novice-01",
@@ -779,7 +779,7 @@
    "exactHash": 2960379852,
    "rings": 17,
    "hazards": 12,
-   "elementHash": 3854872603
+   "elementHash": 2396754664
   }
  ]
 }
