@@ -35,6 +35,12 @@ export function fuse(list) {
   merged.dispose(); for (const g of list) g.dispose();
   return out;
 }
+/**
+ * The chosen pieces of a model file as one indexed geometry. The files are saved welded (every corner that can be shared is
+ * shared), so nothing is searched for shared corners again: that took seconds for a car of 250,000 triangles. The pieces are
+ * the file's record and stay as they are.
+ */
+export const combine = (pieces) => (pieces.length ? mergeGeometries(pieces) : null);
 const mirrored = (list) => list.map((g) => { const m = mirrorX(g); g.dispose(); return m; });
 
 /**
@@ -82,9 +88,10 @@ export function createCarKit({ quality = 'high' } = {}) {
    */
   const chassis = (x, pieces = null) => {
     const f = frame(x), sel = sanitizeKit(pieces, f.id, f.kits), on = (k) => k === 'body' || sel[k] !== KIT_NONE, names = Object.keys(f.pieces).filter(on);
+    const body = (src) => keep(f.file ? combine(names.map((k) => src.pieces[k])) : fuse(names.map((k) => src.pieces[k].clone())));
     return memo(`c:${f.key}:${f.far ? 'far' : ''}:${names.join()}`, () => ({
-      ...f, geo: keep(fuse(names.map((k) => f.pieces[k].clone()))), panes: f.panes.filter((p) => on(p.piece)),
-      farGeo: f.far ? keep(fuse(names.map((k) => f.far.pieces[k].clone()))) : null, farPanes: f.far ? f.far.panes.filter((p) => on(p.piece)) : [],
+      ...f, geo: body(f), panes: f.panes.filter((p) => on(p.piece)),
+      farGeo: f.far ? body(f.far) : null, farPanes: f.far ? f.far.panes.filter((p) => on(p.piece)) : [],
     }));
   };
   /** `size`: the seat a reactor is built for (null: the contract's). A reactor from a file has no moving nodes. */

@@ -2,12 +2,14 @@
 // every part of the game (the race is src/render/showRace.js, the pictures src/render/postcards.js; this file is DOM only).
 //
 //   createTitleScreen(root, { view(), onPick(id), onChoose(id, byHand), onBegin(), bootLogo, still() }) -> { open({ start }), close(), isOpen(), refresh(), move(step), pick(), freeRect(w, h),
-//                                      setPictures(id, canvases), setFade(k), setNote(text), cover(on), focus(), starting, begin(), setDevice(name), chosen, root, dispose() }
+//                                      setPictures(id, canvases), setFade(k), setNote(text), cover(on), focus(), starting, begin(), setReady(), setDevice(name), chosen, root, dispose() }
 //   view() = { race: { name, detail, outline }, tracks, car: { name, detail }, cups, daily, credits (null: none shown), touch, facts }   the words on the tiles
 //   onPick(id), onChoose(id, byHand)   one of TITLE_ITEMS' ids; byHand: a player moved the choice, not the menu itself
 //
 // open({ start: true }) shows the logo alone over the race, where the loading screen had it (bootLogo: its element), and waits
 // for any key: begin() sends the logo to its corner and brings the tiles. A browser gives no sound before a key or a tap.
+// The line that asks for the key comes with setReady(), once the race is running, so that a key is answered at once; a key
+// pressed before that is kept and starts the menu then.
 //
 // Keyboard and gamepad come through input.js: main.js calls move() and pick() on the menu edges, so both work the same way.
 // The chosen tile has the DOM focus as well, so Tab and a screen reader see the same choice. A mouse chooses by hovering.
@@ -21,6 +23,12 @@ export const PICTURE_TIME = 4;
 
 /** The next tile for a step left or right: the menu is a ring. */
 export const stepItem = (index, step, count = TITLE_ITEMS.length) => (((index + step) % count) + count) % count;
+
+/**
+ * Does this keydown answer "press any key" (pure)? Every key does, except the ones that belong to the system and the browser:
+ * the Windows (or Command) key, alone or held with another, and F1 to F24. A key held down since before does not count.
+ */
+export const startsMenu = (e) => !e.repeat && !e.metaKey && !['Meta', 'OS'].includes(e.key) && !/^F\d+$/.test(e.key);
 
 /** The line on every tile (pure). */
 export function titleLines(v) {
@@ -45,7 +53,7 @@ export function createTitleScreen(root, deps) {
   const press = el('button', 'tt-press', screen); press.type = 'button';
   const foot = el('div', 'tt-foot', screen), note = el('div', 'tt-note', foot), facts = el('div', 'tt-facts', foot);
   const nav = el('nav', 'tt-menu', foot); nav.setAttribute('aria-label', 'Main menu');
-  let index = 0, open = false, timer = 0, starting = false, facing = '', flight = null;
+  let index = 0, open = false, timer = 0, starting = false, ready = false, wanted = false, facing = '', flight = null;
   const items = TITLE_ITEMS.map(([id, label], k) => {
     const b = el('button', `tt-tile tt-${id}`, nav); b.type = 'button'; b.style.setProperty('--i', k);
     const face = el('span', 'tt-face', b), pics = el('span', 'tt-pics', face);
@@ -91,14 +99,15 @@ export function createTitleScreen(root, deps) {
     logo.style.top = `${r && r.height ? r.top : 0.2 * window.innerHeight}px`; logo.style.left = r && r.width ? `${r.left}px` : '50%';
   }
   function freeLogo() { flight = null; for (const k of ['height', 'maxHeight', 'top', 'left']) logo.style[k] = ''; }
-  const onKey = (e) => { if (e.ctrlKey || e.altKey || e.metaKey || e.repeat || ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'Tab'].includes(e.key) || /^F\d+$/.test(e.key)) return; e.preventDefault(); e.stopPropagation(); begin(); };
+  const onKey = (e) => { if (!startsMenu(e)) return; if (!e.ctrlKey && !e.altKey || e.key === 'Alt') e.preventDefault(); e.stopPropagation(); begin(); };      // Ctrl+R still loads the page again
   const onResize = () => { if (starting) placeLogo(); else if (open) placeFacts(); };
   window.addEventListener('resize', onResize);
   function begin() {
     if (!starting) return;
+    if (!ready) { wanted = true; return; }
     starting = false; window.removeEventListener('keydown', onKey, true);
     const from = logo.getBoundingClientRect(), big = logo.getAttribute('style');
-    screen.classList.remove('starting'); enter(); refresh(); choose(index);
+    screen.classList.remove('starting', 'ready'); enter(); refresh(); choose(index);
     freeLogo(); const to = logo.getBoundingClientRect();
     if (logo.animate && !deps.still?.()) {                   // it flies at its big size, so that its lines stay sharp
       logo.setAttribute('style', big);
@@ -135,7 +144,7 @@ export function createTitleScreen(root, deps) {
     root: screen,
     open({ start = false } = {}) {
       open = true; screen.classList.remove('hidden', 'covered'); clearInterval(timer); timer = setInterval(turnPictures, PICTURE_TIME * 1000);
-      if (start) { starting = true; screen.classList.add('starting'); placeLogo(); window.addEventListener('keydown', onKey, true); press.focus({ preventScroll: true }); }
+      if (start) { starting = true; ready = wanted = false; screen.classList.remove('ready'); screen.classList.add('starting'); placeLogo(); window.addEventListener('keydown', onKey, true); press.focus({ preventScroll: true }); }
       else if (!starting) { enter(); refresh(); choose(index); }
     },
     close() {
@@ -143,6 +152,8 @@ export function createTitleScreen(root, deps) {
       open = false; clearInterval(timer); screen.classList.add('hidden'); if (screen.contains(document.activeElement)) document.activeElement.blur(); },
     isOpen: () => open,
     get starting() { return starting; }, begin,
+    /** The race behind the start is running: ask for the key, or answer the one that came early. */
+    setReady() { if (!starting || ready) return; ready = true; screen.classList.add('ready'); if (wanted) begin(); },
     get chosen() { return starting ? null : items[index].id; },
     /** What the start asks for: 'keys' | 'pad' | 'touch' (input.lastDevice). */
     setDevice(name) { if (name === facing) return; facing = name; press.replaceChildren(lettering(name === 'touch' ? 'Tap to start' : name === 'pad' ? 'Press any button' : 'Press any key')); },

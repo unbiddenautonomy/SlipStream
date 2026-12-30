@@ -124,7 +124,9 @@ test('models: the scenery builds without the pieces, then with them', () => {
   assert.ok(bare.group.children.length >= builtIn, 'the built-in props are drawn'); const n0 = bare.group.children.length; bare.dispose();
   for (const id of ['mesa_a', 'boulder_b']) adoptModel(id, cloneNode(id));
   const full = createScenery({ track, kit, density: 1, groundY: -400 });
-  assert.equal(full.group.children.length, n0 + 2, 'each loaded piece adds one instanced mesh');
+  const drawn = (id) => full.group.children.filter((c) => c.geometry === modelShape(id).body);
+  assert.ok(drawn('mesa_a').length && drawn('boulder_b').length, 'each loaded piece is drawn');
+  assert.equal(full.group.children.length, n0 + drawn('mesa_a').length + drawn('boulder_b').length, 'and adds nothing but its own instanced meshes');
   const mesa = full.group.children.find((c) => c.geometry === modelShape('mesa_a').body);
   assert.ok(mesa && mesa.count > 0, 'mesas are placed'); assert.ok([mesa.material].flat().every((m) => m.vertexColors), 'their material multiplies the baked colour in');
   const tower = full.group.children.find((c) => !c.geometry.attributes.color && Array.isArray(c.material));

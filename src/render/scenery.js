@@ -30,6 +30,7 @@ import { SURFACE, sceneryMaps } from './sceneryTextures.js';
 import { modelShape, MODEL_SURFACES, MODEL_INFO } from './modelKit.js';
 import { bakedMaterial, glowMaterial, officeLights, cityGlow, keepUnderBloom } from './modelMaterials.js';
 import { hazePatch } from './haze.js';
+import { cellsOf, cellSize, bounded } from './cells.js';
 const N = FRAME_COUNT;
 export const SCATTER = Object.freeze({ cell: 180, margin: 900, reach: 1100, clearance: 45, frameStride: 4 });
 
@@ -422,7 +423,7 @@ export function createScenery({ track, kit, density, groundY = null, groundAt = 
   const F = track.frames;
   let minY = Infinity;
   for (const f of F) minY = Math.min(minY, f.position.y);
-  const mats = new Map(), owned = [], sets = [];      // sets: { ranks, meshes, tris } per prop
+  const mats = new Map(), owned = [], sets = [];      // sets: { ranks, meshes, tris } per cell of a prop
   const matOf = (key, vc = false) => {                // vc: the geometry carries baked colour (a modelled piece)
     const id = vc ? key + '|vc' : key;
     if (!mats.has(id)) {
@@ -432,7 +433,7 @@ export function createScenery({ track, kit, density, groundY = null, groundAt = 
     }
     return mats.get(id);
   };
-  const e = new Euler(), qn = new Quaternion(), pv = new Vector3(), sv = new Vector3(), m = new Matrix4(), zero = new Matrix4().makeScale(0, 0, 0), tint = new Color();
+  const e = new Euler(), qn = new Quaternion(), pv = new Vector3(), sv = new Vector3(), m = new Matrix4(), zero = new Matrix4(), tint = new Color();
 
   /** May a shaft of footprint radius r run from y = top down to the ground at (x, z)? Not if any road passes through it. */
   const shaftClear = (x, z, top, r) => {
@@ -448,42 +449,46 @@ export function createScenery({ track, kit, density, groundY = null, groundAt = 
     if (!mine.length) continue;
     const model = modelShape(prop.id);                 // a modelled piece (modelKit.js) wins over the built-in shape of that id
     if (!model && !PROP_SHAPES[prop.id]) continue;     // a piece whose file has not loaded: left out
-    const shape = model || PROP_SHAPES[prop.id](), meshes = [], fitR = PROP_FIT[prop.id] ?? shape.bound;
-    const mk = (g, mat) => { const im = new InstancedMesh(g, mat, mine.length); im.frustumCulled = false; group.add(im); meshes.push(im); owned.push(g); return im; };
+    const shape = model || PROP_SHAPES[prop.id](), fitR = PROP_FIT[prop.id] ?? shape.bound;
     const bakedOf = (k) => {                            // a surface with textures inside the piece's own file
       const mat = bakedMaterial(shape.maps[k], kit.modelSurfaces?.[k] ?? MODEL_SURFACES[k] ?? {});
       owned.push(mat, ...new Set(Object.values(shape.maps[k]).filter(Boolean)));   // disposing a texture frees the GPU copy; it uploads again on the next world
       return mat;
     };
     const bodyMats = shape.surfaces.map((k) => (shape.maps?.[k] ? bakedOf(k) : matOf(k, !!shape.body.attributes.color)));
-    const b = mk(shape.body, bodyMats.length === 1 ? bodyMats[0] : bodyMats);   // a one-surface body has no groups, and a material array draws nothing without them
-    let a = null, sh = null;
-    if (shape.accent) {
-      const mat = new MeshBasicMaterial({ color: glowColor(prop.glow ?? 0xff3030, GLOW.sceneryLight) });
-      mat.userData.glow = true; owned.push(mat);
-      a = mk(shape.accent, mat);
+    const bodyMat = bodyMats.length === 1 ? bodyMats[0] : bodyMats;             // a one-surface body has no groups, and a material array draws nothing without them
+    let accentMat = null, rimMat = null, shaft = null;
+    if (shape.accent) { accentMat = new MeshBasicMaterial({ color: glowColor(prop.glow ?? 0xff3030, GLOW.sceneryLight) }); accentMat.userData.glow = true; owned.push(accentMat); }
+    if (shape.rim) { rimMat = glowMaterial(prop.rimLevel ?? RIM_LEVEL); owned.push(rimMat); }                                      // lit trim, light strands
+    if (shape.base && groundY !== null) shaft = shaftGeometry(shape.base);
+    const geos = [shape.body, shape.accent, shape.rim, shaft].filter(Boolean), tris = geos.reduce((s, g) => s + triangles(g), 0);
+    owned.push(...geos);
+    // cells of neighbours (cells.js): the ones outside the picture are not drawn. Each keeps the order of the ranks.
+    for (const cell of cellsOf(mine.map((p) => [p.x, p.y, p.z]), cellSize(mine.length, tris, bodyMats.length + geos.length - 1))) {
+      const meshes = [], mk = (g, mat) => { const im = new InstancedMesh(g, mat, cell.length); group.add(im); meshes.push(im); return im; };
+      const b = mk(shape.body, bodyMat), a = accentMat && mk(shape.accent, accentMat), rim = rimMat && mk(shape.rim, rimMat), sh = shaft && mk(shaft, matOf(shape.base.surface));
+      if (rim) rim.renderOrder = RENDER_ORDER.effect;
+      cell.forEach((k, i) => {
+        const p = mine[k];
+        let y = p.y;
+        if (shape.sea && groundY !== null) {                 // floats at sea level, if it stays clear of the lowest road
+          const sy = groundY + shape.sea.sink * p.scale;
+          if (sy + fitR * p.scale < minY - 40) y = sy;
+        }
+        m.compose(pv.set(p.x, y, p.z), qn.setFromEuler(e.set(p.tiltX, p.yaw, p.tiltZ, 'YXZ')), sv.setScalar(p.scale));
+        b.setMatrixAt(i, m); if (a) a.setMatrixAt(i, m); if (rim) rim.setMatrixAt(i, m);
+        const r = mulberry32(hash32(Math.round(p.x * 10), Math.round(p.z * 10), kit.seed >>> 0))();
+        tint.setRGB(1, 1, 1).multiplyScalar(0.82 + 0.3 * r).lerp(tint.clone().setRGB(1, 0.94, 0.86), Math.max(0, r - 0.6));   // weathering
+        b.setColorAt(i, tint);
+        if (sh) {
+          const top = y + shape.base.y * p.scale, rr = 0.5 * Math.hypot(shape.base.w, shape.base.d) * p.scale;
+          const ok = !p.tiltX && !p.tiltZ && top > groundY && shaftClear(p.x, p.z, top, rr);
+          sh.setMatrixAt(i, ok ? m : zero.makeScale(0, 0, 0).setPosition(pv)); sh.setColorAt(i, tint);
+        }
+      });
+      for (const im of meshes) bounded(im);
+      sets.push({ ranks: cell.map((k) => mine[k].rank), meshes, tris });
     }
-    let rim = null;
-    if (shape.rim) { const mat = glowMaterial(prop.rimLevel ?? RIM_LEVEL); owned.push(mat); rim = mk(shape.rim, mat); rim.renderOrder = RENDER_ORDER.effect; }   // lit trim, light strands
-    if (shape.base && groundY !== null) sh = mk(shaftGeometry(shape.base), matOf(shape.base.surface));
-    mine.forEach((p, i) => {
-      let y = p.y;
-      if (shape.sea && groundY !== null) {                 // floats at sea level, if it stays clear of the lowest road
-        const sy = groundY + shape.sea.sink * p.scale;
-        if (sy + fitR * p.scale < minY - 40) y = sy;
-      }
-      m.compose(pv.set(p.x, y, p.z), qn.setFromEuler(e.set(p.tiltX, p.yaw, p.tiltZ, 'YXZ')), sv.setScalar(p.scale));
-      b.setMatrixAt(i, m); if (a) a.setMatrixAt(i, m); if (rim) rim.setMatrixAt(i, m);
-      const r = mulberry32(hash32(Math.round(p.x * 10), Math.round(p.z * 10), kit.seed >>> 0))();
-      tint.setRGB(1, 1, 1).multiplyScalar(0.82 + 0.3 * r).lerp(tint.clone().setRGB(1, 0.94, 0.86), Math.max(0, r - 0.6));   // weathering
-      b.setColorAt(i, tint);
-      if (sh) {
-        const top = y + shape.base.y * p.scale, rr = 0.5 * Math.hypot(shape.base.w, shape.base.d) * p.scale;
-        const ok = !p.tiltX && !p.tiltZ && top > groundY && shaftClear(p.x, p.z, top, rr);
-        sh.setMatrixAt(i, ok ? m : zero); sh.setColorAt(i, tint);
-      }
-    });
-    sets.push({ ranks: mine.map((p) => p.rank), meshes, tris: meshes.reduce((s, im) => s + triangles(im.geometry), 0) });
   }
   const stats = { planned: list.length, shown: 0, tris: 0 };
 
