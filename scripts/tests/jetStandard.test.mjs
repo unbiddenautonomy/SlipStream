@@ -28,7 +28,7 @@ function lampsOf(g) {
 }
 
 test('contract set 11: the slots, the mounts and the material names of a jet', () => {
-  assert.equal(CONTRACT_VERSION, 13);
+  assert.equal(CONTRACT_VERSION, 14);
   assert.equal(STORAGE_KEYS.jetGarage, 'slipstream.v1.jetGarage');
   assert.deepEqual([...JET_PART_SLOTS], ['airframe', 'wings', 'nozzle', 'fins']);
   assert.ok(JET_KIT_REMOVABLE.every((s) => JET_KIT_SLOTS.includes(s)) && JET_KIT_SLOTS.includes('airbrake') && !JET_KIT_REMOVABLE.includes('airbrake'));

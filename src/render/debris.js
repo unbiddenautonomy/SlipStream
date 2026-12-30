@@ -11,7 +11,7 @@
 import { Box3, BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import { RACE_EVENTS as EV, createTrackFrame } from '../contracts.js';
 import { mulberry32 } from '../engine/prng.js';
-import { panelCount } from '../engine/obstacles.js';
+import { obstacleX, panelCount } from '../engine/obstacles.js';
 import { MODEL_POSE, PIECE_BOX } from './obstacleModels.js';
 import { modelShape, MODEL_SURFACES } from './modelKit.js';
 import { surfaceMaterial } from './scenery.js';
@@ -72,7 +72,7 @@ export function createDebris({ track }) {
 
   /** One barricade (`panel`, counted from the left) of obstacle `o` flies apart; `car` = { x, speed, vx } drove through it. */
   function smash(o, W, panel, car) {
-    const c = (o.lane * W) / 3, h = (o.widthRatio * W) / 2, count = panelCount(2 * h), w = (2 * h) / count;
+    const c = obstacleX(o, W), h = (o.widthRatio * W) / 2, count = panelCount(2 * h), w = (2 * h) / count;
     const middle = c - h + (panel + 0.5) * w, stretch = w / (PANEL[1] - PANEL[0]);
     for (const pool of pools) for (let k = 0; k < pool.kind.count; k++) {
       const i = pool.next, at = i * 6, v = pool.move; pool.next = (i + 1) % pool.n;

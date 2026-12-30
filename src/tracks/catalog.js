@@ -33,6 +33,13 @@ export const NAME_WORDS = {
  */
 export const CURATED_OVERRIDES = Object.freeze({});
 
+/**
+ * Generator version 4 closed a slot that only some circuits have: every one of the hardest tier and the six below, whose weave
+ * has it. The others are the same circuit in version 3 and stay on it, so that their best laps, ghosts and medals stay too
+ * (trackKey holds the version). A test looks for the slot on every circuit.
+ */
+const WEAVES = ['cyber_grid-pro-05', 'astral_vortex-pro-01', 'astral_vortex-pro-04', 'solar_ruins-master-01', 'solar_ruins-master-06', 'arctic_overdrive-master-01'];
+
 /** Two-word name from the theme's word lists. Adds the name to `used`. */
 export function trackName(themeId, seed, used) {
   const r = mulberry32(hash32(seed, STREAM_NAME));
@@ -57,7 +64,7 @@ function build(masterSeed, overrides) {
       let name = ov && ov.name ? ov.name : null;
       if (name === null) name = trackName(themeId, seed, used);
       else used.add(name);
-      out.push({ v: GRAMMAR_VERSION, id, name, themeId, tier, seed, chunkSequence: ov && ov.chunkSequence ? ov.chunkSequence.slice() : null, source: 'catalog' });
+      out.push({ v: !ov && masterSeed === CATALOG_MASTER_SEED && tier < 3 && !WEAVES.includes(id) ? 3 : GRAMMAR_VERSION, id, name, themeId, tier, seed, chunkSequence: ov && ov.chunkSequence ? ov.chunkSequence.slice() : null, source: 'catalog' });
     }
   }
   return out;

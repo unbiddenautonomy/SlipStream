@@ -13,7 +13,7 @@ import { runCurate, FIXTURE } from '../curate.mjs';
 const ORIGINAL = fs.readFileSync(FIXTURE, 'utf8');
 function scratch() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slipstream-curate-'));
-  const file = path.join(dir, 'catalog.v3.json');
+  const file = path.join(dir, 'catalog.v4.json');
   fs.writeFileSync(file, ORIGINAL);
   return file;
 }
