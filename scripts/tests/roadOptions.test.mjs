@@ -2,7 +2,7 @@
 // the settings that store them, and the spacing of hard rows on a denser road (obstacles.js, O3).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createJetSpec } from '../../src/contracts.js';
+import { createJetSpec, validateObstacleDef } from '../../src/contracts.js';
 import { buildCatalog } from '../../src/tracks/catalog.js';
 import { buildTrack } from '../../src/engine/trackGrammar.js';
 import { MIN_SPACING, O, O3, blockedIntervals, isHardRow, largestFreeInterval, obstacleHash, obstacleX, padHash, prepRows, rowGap, validateFairness } from '../../src/engine/obstacles.js';
@@ -106,6 +106,32 @@ test('version 3: a side turret stands 4 m from the rail (3.3 m on the hardest ti
   assert.ok(seen[0] > 100 && seen[1] > 5, seen.join());
   const old = buildTrack({ ...SAMPLE[0], v: 2 });
   assert.ok(old.obstacles.every((d) => d.fromRail === undefined && obstacleX(d, 30) === d.lane * 10), 'an old layout keeps its turrets in the lanes');
+});
+
+test('version 4: barricades and a crusher beside the middle turret reach to it, and only circuits that had the slot changed version', () => {
+  const iv = [0, 0, 0, 0], seen = { barrier_low: 0, crusher: 0 };
+  // the free metres between the middle turret and what stands on its side of the road, null without such a row
+  const slot = (row) => {
+    const turret = row.defs.find((d) => d.kind === 'pylon' && d.lane === 0), wide = row.defs.find((d) => d.lane !== 0 && (d.kind === 'barrier_low' || d.kind === 'crusher'));
+    if (!turret || !wide) return null;
+    blockedIntervals(wide, row.W, -wide.phaseOffset / (wide.frequency || 1) + 0.01, iv);
+    const near = wide.lane > 0 ? iv[0] : -iv[1], far = wide.lane > 0 ? iv[1] : -iv[0];
+    return { kind: wide.kind, gap: near - turret.widthRatio * row.W / 2, rail: row.W / 2 - far, free: largestFreeInterval(row.defs, row.W, -wide.phaseOffset / (wide.frequency || 1) + 0.01) };
+  };
+  for (const recipe of buildCatalog()) {
+    const tr = buildTrack(recipe), slots = prepRows(tr).map(slot).filter(Boolean);
+    assert.equal(recipe.v, slots.length ? 4 : 3, recipe.id);
+    if (!slots.length) continue;
+    const before = prepRows(buildTrack({ ...recipe, v: 3 })).map(slot).filter(Boolean);
+    assert.equal(before.length, slots.length);
+    slots.forEach((q, k) => {
+      const b = before[k]; seen[q.kind]++;
+      assert.ok(Math.abs(q.gap) < 1e-9 && b.gap > 2.5 && b.gap < 3.8, `${recipe.id}: ${q.gap} m, before ${b.gap} m`);
+      assert.ok(Math.abs(q.rail - b.rail) < 1e-9 && Math.abs(q.free - b.free) < 1e-9, 'the outer edge and the free side stay');
+    });
+    assert.deepEqual(tr.obstacles.flatMap(validateObstacleDef), []);
+  }
+  assert.deepEqual(seen, { barrier_low: 36, crusher: 94 });
 });
 
 test('a race at the ends of all three sliders runs to its end, for cars and for jets', () => {

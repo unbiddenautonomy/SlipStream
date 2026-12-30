@@ -253,11 +253,13 @@ export const LIMITS = Object.freeze({
     // The jet courses are what they were, and their two values did not move
     // the four jet values re-pinned when the gates came and the jet courses got wider: before it 0x423b2ecd, 0xf330685b, 0x9cbc5e1f,
     // 0xcfa2099d, and on the circuits of version 3 without gates 0xbde40e74, 0x51f7de17. The car races did not move
-    // and by the pacing pass (gates first, rings in lines, hazards on the route): before it 0xb35efe22, 0xb36fc012, 0xbc3e462b,
-    // 0x7fbce5b5. The car races did not move
-    22: { laps: 0xf7736355, speed: 0xb57fbd05, combat: 0xf1bb5c81, fast: 0xda8b6b22,
+    // re-pinned for the circuits of grammar version 4 (no slot beside a middle turret): before it speed 0xb57fbd05, combat 0xf1bb5c81,
+    // fast 0xda8b6b22, jets on the circuits 0xb35efe22, 0xb36fc012. laps and the jet courses did not move
+    // re-pinned by the pacing pass (gates first, rings in lines, hazards on the route), jets only: before it 0x1bff032a, 0x14810ab0,
+    // 0xbc3e462b, 0x7fbce5b5. The car races did not move
+    22: { laps: 0xf7736355, speed: 0x11c09343, combat: 0x945148b3, fast: 0xbce13263,
       jetSpeed: 0x16f9bd4b, jetCombat: 0x9d7e11b8, jetCourseSpeed: 0x2e322fa4, jetCourseCombat: 0xd98cc074 },
-    24: { laps: 0xf7736355, speed: 0xb57fbd05, combat: 0xf1bb5c81, fast: 0xda8b6b22,
+    24: { laps: 0xf7736355, speed: 0x11c09343, combat: 0x945148b3, fast: 0xbce13263,
       jetSpeed: 0x16f9bd4b, jetCombat: 0x9d7e11b8, jetCourseSpeed: 0x2e322fa4, jetCourseCombat: 0xd98cc074 },
   },
 });
@@ -324,10 +326,10 @@ const catalogTracks = () => shared('tracks', () => {
 
 // ---------------------------------------------------------------------------------------------------------------
 // golden: rebuild the 120 catalog tracks and compare with the fixture (reference verify-golden.mjs), and the same 120
-// recipes as versions 1 and 2, which old share links and saved tracks still build
+// recipes as versions 1, 2 and 3, which old share links and saved tracks still build
 // ---------------------------------------------------------------------------------------------------------------
 register('golden', () => {
-  const g = golden(), OLD = [1, 2];
+  const g = golden(), OLD = [1, 2, 3];
   const lines = [];
   let viol = 0;
   const compare = (g, tracks) => { let match = 0, mismatch = 0; const byId = new Map(g.tracks.map((t) => [t.id, t])); for (const { recipe, track: tr } of tracks) {
@@ -348,7 +350,7 @@ register('golden', () => {
   const match = compare(g, catalogTracks());
   const matchOld = OLD.map((v) => compare(JSON.parse(fs.readFileSync(goldenPath(v), 'utf8')), buildCatalog().map((r) => ({ ...r, v })).map((recipe) => ({ recipe, track: buildTrack(recipe) }))));
   return {
-    summary: `${match} of ${g.tracks.length} tracks match on all nine fields, ${matchOld.join(' and ')} as versions ${OLD.join(' and ')}, ${viol} fairness violations`,
+    summary: `${match} of ${g.tracks.length} tracks match on all nine fields, ${matchOld.join(', ')} as versions ${OLD.join(', ')}, ${viol} fairness violations`,
     metrics: [
       metric('tracks matching the fixture on nine fields', match, match === LIMITS.golden.matches, `${LIMITS.golden.matches} of 120`, 'hard', '120'),
       ...OLD.map((v, k) => metric(`  the same recipes as version ${v} (old links, saved tracks)`, matchOld[k], matchOld[k] === LIMITS.golden.matches, `${LIMITS.golden.matches} of 120`, 'hard', '120')),

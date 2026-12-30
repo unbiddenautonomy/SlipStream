@@ -1,4 +1,4 @@
-// src/engine/trackLayout.js — circuit layouts of GRAMMAR_VERSION 2 and 3: a folded plan with hairpins, esses and crossings.
+// src/engine/trackLayout.js — circuit layouts of GRAMMAR_VERSION 2 to 4: a folded plan with hairpins, esses and crossings.
 //
 // GENERATOR FILE: exact arithmetic only (dmath.js, Math.sqrt and the exact Math helpers), random values drawn in the
 // order written, fixed iteration counts. The grammar of version 1 (trackGrammar.js) walks 65 % of a lap and closes it with
@@ -287,7 +287,7 @@ function pieceBook(rng, tier, v3) {
 const runPiece = (st, p, emit) => (p.arc ? runTurn(st, p.arc, emit) : runPrimitive(st, p, emit));
 
 function fillPlan(recipe, rng, plan) {
-  const { tier, themeId } = recipe, { sides, turns } = plan, W = TIER_WIDTH[tier], v3 = layoutVersion(recipe) === 3;
+  const { tier, themeId } = recipe, { sides, turns } = plan, W = TIER_WIDTH[tier], v3 = layoutVersion(recipe) >= 3;
   // the start: a side that crosses nothing, with room for the lead-in and the start straight
   const lead = U(rng, TL.LEAD[0], TL.LEAD[1]), starts = sides.filter((s) => !s.crossings.length && room(s) >= lead + TL.START + TL.SLACK);
   if (!starts.length) return null;
@@ -429,7 +429,7 @@ function wideClear(plan, pts, L, need) {
 
 /** The best plan of an attempt, or null. Deterministic in (recipe.seed, tier, themeId, attempt). */
 export function planLayout(recipe, attempt) {
-  const list = [], N = TL.PLANS[recipe.tier], v3 = layoutVersion(recipe) === 3, want = weightedIndex(mulberry32(hash32(recipe.seed, attempt, TL.STREAM_PLAN)), TL.TWISTS[recipe.tier]);
+  const list = [], N = TL.PLANS[recipe.tier], v3 = layoutVersion(recipe) >= 3, want = weightedIndex(mulberry32(hash32(recipe.seed, attempt, TL.STREAM_PLAN)), TL.TWISTS[recipe.tier]);
   const wide = v3 ? TL3.WANT[weightedIndex(mulberry32(hash32(recipe.seed, attempt, TL3.STREAM_SPREAD)), TL3.WANT.map((x) => x[1]))][0] : [];
   for (let k = 0; k < N; k++) {
     const rng = mulberry32(hash32(recipe.seed, attempt, k, TL.STREAM_PLAN));

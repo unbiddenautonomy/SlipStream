@@ -12,7 +12,7 @@ import {
   HemisphereLight, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D,
   Scene, SphereGeometry, Vector3,
 } from 'three';
-import { THEME_PALETTES, createStageHooks, createTrackFrame, laneCenterX } from '../contracts.js';
+import { THEME_PALETTES, createStageHooks, createTrackFrame } from '../contracts.js';
 import { blockedIntervals, obstacleX, O } from '../engine/obstacles.js';
 import { surfaceBasis } from '../engine/trackProfile.js';
 
@@ -218,13 +218,13 @@ export function createDebugScene() {
       st.pylon.setMatrixAt(k, st.base.get(d.id));
     });
     byKind.barrier_low.forEach((d, k) => {
-      track.getFrameAt(d.t, fr); const W = fr.width, h = (d.widthRatio * W) / 2, c = laneCenterX(d.lane, W);
+      track.getFrameAt(d.t, fr); const W = fr.width, h = (d.widthRatio * W) / 2, c = obstacleX(d, W);
       st.base.set(d.id, poseAt(d.t, c, 0.6, 2 * h, 1.2, 1.0, new Matrix4()));
       st.barrier_low.setMatrixAt(k, st.base.get(d.id));
     });
     st.ringParts = byKind.pulse_ring.map((d) => {
       track.getFrameAt(d.t, fr);
-      const W = fr.width, c = laneCenterX(d.lane, W), gate = (1 - d.widthRatio) * W, lim = (W - gate) / 2;
+      const W = fr.width, c = obstacleX(d, W), gate = (1 - d.widthRatio) * W, lim = (W - gate) / 2;
       const cg = Math.max(-lim, Math.min(lim, c));
       const parts = [[-W / 2, cg - gate / 2], [cg + gate / 2, W / 2]];
       return parts.map(([lo, hi]) => (hi - lo > 1e-6 ? poseAt(d.t, (lo + hi) / 2, 2, hi - lo, 4, 0.6, new Matrix4()) : ZERO.clone()));
@@ -254,7 +254,7 @@ export function createDebugScene() {
     });
     st.byKind.crusher.forEach((d, k) => {
       if (!st.visible.has(d.id)) { st.crusher.setMatrixAt(k, ZERO); return; }
-      track.getFrameAt(d.t, fr); const W = fr.width, h = (d.widthRatio * W) / 2, c = laneCenterX(d.lane, W);
+      track.getFrameAt(d.t, fr); const W = fr.width, h = (d.widthRatio * W) / 2, c = obstacleX(d, W);
       const p = frac(d.frequency * tau + d.phaseOffset);
       const lift = p < O.CRUSHER_DUTY ? 0 : p < 0.85 ? 6.5 : 6.5 * (1 - (p - 0.85) / 0.15);
       poseAt(d.t, c, 2.5 + lift, 2 * h, 5, 2, m4);
