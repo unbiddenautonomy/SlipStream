@@ -52,7 +52,7 @@ export function runRace(track, opts = {}) {
   const floorOf = (v) => Math.max(MIN_SPACING, O.REACTION_TIME * v);
   // (every row the race rules pass: obstacles.rowRule drops a row too close ahead of a demanding chunk, and a timed gate on a bank)
   const std = prepRows(track).flatMap((r) => r.defs);
-  if (floorOf(race.designSpeed) === floorOf(DEFAULT_CAR_SPEC.topSpeed) && (race.obstacles.length !== std.length || race.obstacles.some((o, k) => o !== std[k]))) fail('race.obstacles differs from the planned rows the race rules pass, at the default design speed');
+  if (!race.jetRace && floorOf(race.designSpeed) === floorOf(DEFAULT_CAR_SPEC.topSpeed) && (race.obstacles.length !== std.length || race.obstacles.some((o, k) => o !== std[k]))) fail('race.obstacles differs from the planned rows the race rules pass, at the default design speed');
   st.rowsAll = new Set(track.obstacles.map((o) => o.t)).size;
   st.rowsActive = new Set(race.obstacles.map((o) => o.t)).size;
   st.rowCrossings = st.rowsActive * laps * n;

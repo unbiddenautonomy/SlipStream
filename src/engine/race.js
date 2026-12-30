@@ -20,7 +20,8 @@ import { markContact } from './impact.js';
 import { createGhost, ghostStep } from './ghost.js';
 import { create as aiCreate, drive as aiDriveRacer } from './ai.js';
 import { jetSolver, createJetAux, prepJet, resetJet, jetBumps } from './jetPhysics.js';
-import { planJetElements, jetElementsStep, initJetPlanes } from './jetElements.js';
+import { jetElementsStep, initJetPlanes } from './jetElements.js';
+import { planJetElements } from './jetPacing.js';
 import { gatesStep } from './jetGates.js';
 import { TUNING } from './tuning.js';
 
@@ -97,8 +98,9 @@ export function createRace(track, config, options = {}) {
   const designSpeed = config.speedScale * top;
   const minSpacing = Math.max(MIN_SPACING, O.REACTION_TIME * designSpeed);
   const tk = prepTrack(track, minSpacing);
-  for (const row of tk.rows) row.byLane = row.defs.slice().sort((a, b) => a.lane - b.lane || a.id - b.id);
   const jetElements = jetRace ? planJetElements(track, tk.rows, prepJet(tk), minSpacing) : null;
+  if (jetRace) tk.rows = jetElements.rows;             // the road's rows give way to the jets' route
+  for (const row of tk.rows) row.byLane = row.defs.slice().sort((a, b) => a.lane - b.lane || a.id - b.id);
 
   // grid: the player in slot 7, the rivals shuffled into slots 0, 1, 2, ...
   const raceRng = mulberry32(hash32(track.recipe ? track.recipe.seed : 0, config.raceSeed, 0x52414345));
@@ -124,7 +126,7 @@ export function createRace(track, config, options = {}) {
   const race = {
     track, config, tk, racers, aux, events, designSpeed,
     jetRace, jetElements,                                // Stage 4: the rings and aerial hazards of a jet race, else null
-    obstacles: activeObstacles(track, minSpacing),
+    obstacles: jetRace ? tk.rows.flatMap((r) => r.defs) : activeObstacles(track, minSpacing),
     // by obstacle id: the race time until which a broken obstacle is not whole (0: whole), and which of its barricades are
     // down until then (a bit each, from the left). Read-only for rendering.
     brokenUntil: new Float64Array(track.obstacles.length), panelsDown: new Uint8Array(track.obstacles.length),

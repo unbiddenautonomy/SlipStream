@@ -21,6 +21,7 @@ const SIN_PITCH_MAX = Math.sin(J.PITCH_MAX), SIN_BANK_MAX = Math.sin(J.BANK_MAX)
 /** The private flight state of one jet (race.aux[id].jet). */
 export function createJetAux() {
   return { gamma: 0, bank: 0, pitchIn: 0, brake: 0, rollT: 0, rollDir: 0, outside: false, overGap: false, nextPlaneK: -1, nextPlaneS: Infinity,
+    line: -1, lineN: 0,                               // the line of rings it is on, and how many of them it has taken in a row
     nextGateK: -1, nextGateS: Infinity, missT: 0,     // the gate it has to fly next (jetGates.js); s left of a missed gate's cut-out
     easy: false, manual: false };                     // this jet flies with the steering assist (RaceConfig.steerAssist), with a throttle (manualThrust)
 }
@@ -321,7 +322,7 @@ export const jetSolver = Object.freeze({ type: 'jet', step });
 /** Put a jet on the grid or back into play: level flight at height y. */
 export function resetJet(state, aux, y) {
   const j = aux.jet;
-  j.gamma = 0; j.bank = 0; j.pitchIn = 0; j.brake = 0; j.rollT = 0; j.rollDir = 0; j.outside = false; j.overGap = false; j.missT = 0;
+  j.gamma = 0; j.bank = 0; j.pitchIn = 0; j.brake = 0; j.rollT = 0; j.rollDir = 0; j.outside = false; j.overGap = false; j.missT = 0; j.line = -1; j.lineN = 0;
   state.y = y; state.vy = 0; state.pitch = 0; state.roll = 0; state.isAirborne = true; state.isScraping = false;
   state.barrelTimer = 0; state.boundary = 0; state.airBrakeOpen = 0;
 }

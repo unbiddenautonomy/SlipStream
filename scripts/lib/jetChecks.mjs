@@ -12,7 +12,7 @@ import { hashStep } from '../../src/engine/prng.js';
 import { MIN_SPACING, O, padHash, obstacleHash, validateFairness } from '../../src/engine/obstacles.js';
 import { prepTrack } from '../../src/engine/carPhysics.js';
 import { prepJet } from '../../src/engine/jetPhysics.js';
-import { planJetElements, validateJetElements } from '../../src/engine/jetElements.js';
+import { planJetElements, validateJetElements } from '../../src/engine/jetPacing.js';
 import { createRace } from '../../src/engine/race.js';
 import { JC, buildJetCatalog, buildJetCourse } from '../../src/tracks/jetCourses.js';
 import { THEME_DEFS } from '../../src/themes/themeManager.js';
@@ -31,9 +31,10 @@ function prepared(track, floor = MIN_SPACING) {
   return tk;
 }
 
-/** One number for a ring and hazard plan. */
+/** One number for a plan of gates, rings and hazards. */
 export function elementHash(el, N) {
   let h = 0x811c9dc5;
+  for (const g of el.gates) { h = hashStep(h, g.i); h = hashStep(h, Math.round(g.x * 1000)); h = hashStep(h, Math.round(g.y * 1000)); }
   for (const r of el.rings) { h = hashStep(h, Math.round(r.t * N)); h = hashStep(h, Math.round(r.x * 1000)); h = hashStep(h, Math.round(r.y * 1000)); }
   for (const z of el.hazards) {
     h = hashStep(h, Math.round(z.t * N)); h = hashStep(h, AERIAL_KINDS.indexOf(z.kind)); h = hashStep(h, z.lane + 1);
@@ -120,7 +121,7 @@ function raceSet(list, mode, limits, lines, verbose) {
   const t = sumRaces(stats);
   t.print = print >>> 0; t.jl = Math.max(1, t.carLaps || 0); t.lap = mean(t.winnerLaps);
   const c = (k) => t.counts[k] || 0;
-  t.corridor = c('wreck:corridor'); t.gap = c('wreck:gap'); t.ringsTaken = c('ring'); t.deflects = c('deflect:PLASMA_BOLT') + c('deflect:SEEKER_MISSILE');
+  t.corridor = c('wreck:corridor'); t.gap = c('wreck:gap'); t.ringsTaken = c('ring') + c('ring:line'); t.deflects = c('deflect:PLASMA_BOLT') + c('deflect:SEEKER_MISSILE');
   t.rolls = Object.entries(t.counts).reduce((a, [k, v]) => a + (k === 'barrel_roll' ? v : 0), 0) / 2;
   t.aerial = AERIAL_KINDS.reduce((a, k) => a + c('hit:' + k), 0);
   t.seekerFired = t.fired.SEEKER_MISSILE || 0; t.seekerHits = c('hit:SEEKER_MISSILE');
@@ -167,7 +168,7 @@ export function jetsCheck({ tracks, limits: R, metric, print, flags }) {
       const tk = prepared(track, floor);
       const el = planJetElements(track, tk.rows, tk.jet, floor);
       const again = planJetElements(track, tk.rows, tk.jet, floor);
-      const problems = validateJetElements(track, tk.rows, tk.jet, el, floor);
+      const problems = validateJetElements(track, tk.jet, el, floor);
       if (elementHash(el, tk.N) !== elementHash(again, tk.N)) problems.push('the plan is not the same twice');
       plans++; planBad += problems.length;
       for (const p of problems.slice(0, 3)) lines.push(`PLAN ${recipe.id} x${scale}: ${p}`);

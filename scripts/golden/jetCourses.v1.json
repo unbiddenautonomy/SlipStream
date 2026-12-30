@@ -22,9 +22,9 @@
    "padHash": 1836363435,
    "obstacleHash": 2234374246,
    "exactHash": 3520302654,
-   "rings": 11,
-   "hazards": 8,
-   "elementHash": 624724118
+   "rings": 18,
+   "hazards": 4,
+   "elementHash": 2499529251
   },
   {
    "id": "jet-cyber_grid-novice-02",
@@ -46,9 +46,9 @@
    "padHash": 3659153863,
    "obstacleHash": 2444894403,
    "exactHash": 2804765588,
-   "rings": 14,
-   "hazards": 7,
-   "elementHash": 3139172881
+   "rings": 17,
+   "hazards": 3,
+   "elementHash": 2888180556
   },
   {
    "id": "jet-cyber_grid-pro-01",
@@ -71,9 +71,9 @@
    "padHash": 13550774,
    "obstacleHash": 2022693605,
    "exactHash": 3727712862,
-   "rings": 13,
-   "hazards": 10,
-   "elementHash": 117170995
+   "rings": 11,
+   "hazards": 8,
+   "elementHash": 2154849015
   },
   {
    "id": "jet-cyber_grid-pro-02",
@@ -97,9 +97,9 @@
    "padHash": 904770375,
    "obstacleHash": 463578168,
    "exactHash": 2593424523,
-   "rings": 16,
-   "hazards": 10,
-   "elementHash": 3006839231
+   "rings": 24,
+   "hazards": 5,
+   "elementHash": 1333200591
   },
   {
    "id": "jet-cyber_grid-master-01",
@@ -123,9 +123,9 @@
    "padHash": 1882166890,
    "obstacleHash": 2779551904,
    "exactHash": 1528432341,
-   "rings": 13,
+   "rings": 21,
    "hazards": 9,
-   "elementHash": 327473882
+   "elementHash": 3340118260
   },
   {
    "id": "jet-cyber_grid-master-02",
@@ -150,9 +150,9 @@
    "padHash": 517973801,
    "obstacleHash": 3229742025,
    "exactHash": 994779193,
-   "rings": 19,
-   "hazards": 10,
-   "elementHash": 1068945761
+   "rings": 14,
+   "hazards": 12,
+   "elementHash": 175087345
   },
   {
    "id": "jet-cyber_grid-hyper-01",
@@ -178,8 +178,8 @@
    "obstacleHash": 531307612,
    "exactHash": 3808822358,
    "rings": 16,
-   "hazards": 8,
-   "elementHash": 3393466946
+   "hazards": 10,
+   "elementHash": 1590541571
   },
   {
    "id": "jet-cyber_grid-hyper-02",
@@ -204,9 +204,9 @@
    "padHash": 599708597,
    "obstacleHash": 3720757501,
    "exactHash": 3366544456,
-   "rings": 18,
-   "hazards": 5,
-   "elementHash": 3138810473
+   "rings": 15,
+   "hazards": 9,
+   "elementHash": 2586825291
   },
   {
    "id": "jet-astral_vortex-novice-01",
@@ -229,9 +229,9 @@
    "padHash": 700817948,
    "obstacleHash": 428396459,
    "exactHash": 1805973254,
-   "rings": 13,
-   "hazards": 11,
-   "elementHash": 1094574096
+   "rings": 15,
+   "hazards": 6,
+   "elementHash": 620507281
   },
   {
    "id": "jet-astral_vortex-novice-02",
@@ -253,9 +253,9 @@
    "padHash": 4002078958,
    "obstacleHash": 3491538379,
    "exactHash": 2620914809,
-   "rings": 8,
-   "hazards": 9,
-   "elementHash": 2168294329
+   "rings": 12,
+   "hazards": 4,
+   "elementHash": 524050399
   },
   {
    "id": "jet-astral_vortex-pro-01",
@@ -278,9 +278,9 @@
    "padHash": 4034367298,
    "obstacleHash": 2224051206,
    "exactHash": 2847860421,
-   "rings": 16,
-   "hazards": 12,
-   "elementHash": 635408930
+   "rings": 17,
+   "hazards": 7,
+   "elementHash": 2934932528
   },
   {
    "id": "jet-astral_vortex-pro-02",
@@ -305,8 +305,8 @@
    "obstacleHash": 3807424006,
    "exactHash": 635076558,
    "rings": 12,
-   "hazards": 7,
-   "elementHash": 1652951887
+   "hazards": 3,
+   "elementHash": 571644307
   },
   {
    "id": "jet-astral_vortex-master-01",
@@ -331,9 +331,9 @@
    "padHash": 2474302204,
    "obstacleHash": 2390494443,
    "exactHash": 1594514145,
-   "rings": 8,
-   "hazards": 9,
-   "elementHash": 1300176682
+   "rings": 17,
+   "hazards": 8,
+   "elementHash": 71184465
   },
   {
    "id": "jet-astral_vortex-master-02",
@@ -358,9 +358,9 @@
    "padHash": 4205505399,
    "obstacleHash": 2229826861,
    "exactHash": 3116853170,
-   "rings": 13,
-   "hazards": 12,
-   "elementHash": 3406958872
+   "rings": 18,
+   "hazards": 10,
+   "elementHash": 3571166258
   },
   {
    "id": "jet-astral_vortex-hyper-01",
@@ -387,8 +387,8 @@
    "obstacleHash": 3124583521,
    "exactHash": 2414472685,
    "rings": 13,
-   "hazards": 7,
-   "elementHash": 21583459
+   "hazards": 12,
+   "elementHash": 3457596764
   },
   {
    "id": "jet-astral_vortex-hyper-02",
@@ -413,9 +413,9 @@
    "padHash": 1096748087,
    "obstacleHash": 3758899210,
    "exactHash": 907226602,
-   "rings": 19,
-   "hazards": 2,
-   "elementHash": 2865807377
+   "rings": 23,
+   "hazards": 11,
+   "elementHash": 3251298089
   },
   {
    "id": "jet-solar_ruins-novice-01",
@@ -437,9 +437,9 @@
    "padHash": 2921239525,
    "obstacleHash": 2334781792,
    "exactHash": 1131634181,
-   "rings": 15,
-   "hazards": 7,
-   "elementHash": 31874178
+   "rings": 14,
+   "hazards": 3,
+   "elementHash": 330307952
   },
   {
    "id": "jet-solar_ruins-novice-02",
@@ -461,9 +461,9 @@
    "padHash": 573294323,
    "obstacleHash": 3241948223,
    "exactHash": 2547382310,
-   "rings": 12,
-   "hazards": 6,
-   "elementHash": 1769399147
+   "rings": 13,
+   "hazards": 3,
+   "elementHash": 1553015662
   },
   {
    "id": "jet-solar_ruins-pro-01",
@@ -487,9 +487,9 @@
    "padHash": 4039032094,
    "obstacleHash": 3799457631,
    "exactHash": 4130502553,
-   "rings": 11,
-   "hazards": 11,
-   "elementHash": 565979705
+   "rings": 12,
+   "hazards": 6,
+   "elementHash": 3216511197
   },
   {
    "id": "jet-solar_ruins-pro-02",
@@ -515,8 +515,8 @@
    "obstacleHash": 2254322533,
    "exactHash": 3592017906,
    "rings": 15,
-   "hazards": 7,
-   "elementHash": 367768510
+   "hazards": 5,
+   "elementHash": 1221872160
   },
   {
    "id": "jet-solar_ruins-master-01",
@@ -541,9 +541,9 @@
    "padHash": 2955398630,
    "obstacleHash": 4208909949,
    "exactHash": 2300653855,
-   "rings": 15,
+   "rings": 27,
    "hazards": 11,
-   "elementHash": 56204970
+   "elementHash": 2750126096
   },
   {
    "id": "jet-solar_ruins-master-02",
@@ -568,9 +568,9 @@
    "padHash": 2433274167,
    "obstacleHash": 1740341832,
    "exactHash": 4256331013,
-   "rings": 9,
-   "hazards": 13,
-   "elementHash": 2333405117
+   "rings": 11,
+   "hazards": 12,
+   "elementHash": 2452121755
   },
   {
    "id": "jet-solar_ruins-hyper-01",
@@ -595,9 +595,9 @@
    "padHash": 43023907,
    "obstacleHash": 2659642654,
    "exactHash": 3219742036,
-   "rings": 14,
-   "hazards": 7,
-   "elementHash": 1555272285
+   "rings": 13,
+   "hazards": 13,
+   "elementHash": 3146971741
   },
   {
    "id": "jet-arctic_overdrive-novice-01",
@@ -620,9 +620,9 @@
    "padHash": 1236902763,
    "obstacleHash": 1208908999,
    "exactHash": 2946741774,
-   "rings": 14,
-   "hazards": 12,
-   "elementHash": 1745549561
+   "rings": 10,
+   "hazards": 6,
+   "elementHash": 1772216257
   },
   {
    "id": "jet-arctic_overdrive-novice-02",
@@ -645,9 +645,9 @@
    "padHash": 2190671906,
    "obstacleHash": 352600712,
    "exactHash": 1463994090,
-   "rings": 10,
-   "hazards": 9,
-   "elementHash": 3221291516
+   "rings": 12,
+   "hazards": 5,
+   "elementHash": 89311164
   },
   {
    "id": "jet-arctic_overdrive-pro-01",
@@ -671,9 +671,9 @@
    "padHash": 4034000457,
    "obstacleHash": 2991970925,
    "exactHash": 1028912440,
-   "rings": 15,
-   "hazards": 9,
-   "elementHash": 1026560505
+   "rings": 12,
+   "hazards": 8,
+   "elementHash": 1881729739
   },
   {
    "id": "jet-arctic_overdrive-pro-02",
@@ -697,9 +697,9 @@
    "padHash": 1025253312,
    "obstacleHash": 119851642,
    "exactHash": 397638408,
-   "rings": 9,
-   "hazards": 8,
-   "elementHash": 991236156
+   "rings": 8,
+   "hazards": 5,
+   "elementHash": 3447498279
   },
   {
    "id": "jet-arctic_overdrive-master-01",
@@ -724,9 +724,9 @@
    "padHash": 4063283048,
    "obstacleHash": 3575041206,
    "exactHash": 3812743468,
-   "rings": 18,
+   "rings": 16,
    "hazards": 9,
-   "elementHash": 2805525382
+   "elementHash": 1624726676
   },
   {
    "id": "jet-arctic_overdrive-master-02",
@@ -751,8 +751,8 @@
    "obstacleHash": 2840236874,
    "exactHash": 4000742062,
    "rings": 14,
-   "hazards": 8,
-   "elementHash": 222900054
+   "hazards": 10,
+   "elementHash": 4248575385
   },
   {
    "id": "jet-arctic_overdrive-hyper-01",
@@ -778,8 +778,8 @@
    "obstacleHash": 2313545893,
    "exactHash": 2960379852,
    "rings": 17,
-   "hazards": 8,
-   "elementHash": 3897681120
+   "hazards": 12,
+   "elementHash": 3854872603
   }
  ]
 }

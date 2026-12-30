@@ -46,6 +46,7 @@ export function createAudio(options = {}) {
   /** @type {any} */ let ctx = null;
   /** @type {any} */ let n = null;          // the nodes, once the context exists
   /** @type {any} */ let music = null;
+  let ringAt = -Infinity, ringRun = 0;                // rings taken one after the other
   let song = null, raceOn = false, menuOn = false, burstOffset = 0;
 
   const masterLevel = () => (prefs.muted ? 0 : A.MASTER * prefs.volume);
@@ -185,7 +186,13 @@ export function createAudio(options = {}) {
       }
       // Stage 4: the jet's events
       case 'barrel_roll': if (e.value !== 0) burst('bandpass', 500, 3000, 0.45, 0.3, 0, 0.7 * Math.sign(e.value)); break;
-      case 'ring': tone('sine', 880, 880, 0.09, 0.25); tone('sine', 1320, 1320, 0.09, 0.25, 0.09); break;
+      case 'ring': {                                       // one after the other: each a step higher, and a chord for a whole line
+        const t = ctx.currentTime; ringRun = t - ringAt < 1.8 ? Math.min(ringRun + 1, 5) : 0; ringAt = t;
+        const f = 880 * 2 ** ((2 * ringRun) / 12);
+        tone('sine', f, f, 0.09, 0.25); tone('sine', 1.5 * f, 1.5 * f, 0.09, 0.25, 0.09);
+        if (e.detail === 'line') { tone('sine', 2 * f, 2 * f, 0.3, 0.22, 0.18); tone('triangle', 1.25 * f, 1.25 * f, 0.3, 0.16, 0.18); }
+        break;
+      }
       case 'gate': tone('triangle', 660, 660, 0.12, 0.3); tone('triangle', 990, 990, 0.22, 0.3, 0.07); break;
       case 'gate_miss': tone('sawtooth', 220, 70, 0.55, 0.22); burst('lowpass', 900, 200, 0.5, 0.25); break;
       case 'deflect': tone('sine', 2400, 2400, 0.12, 0.25); break;

@@ -6,8 +6,9 @@
 //
 // Everything is placed with the plain frame (world = P + x B + y N) and built once per race in setRace: InstancedMeshes
 // of a few unit shapes, posed per instance. Every hazard is a physical object whose blocking parts match its blocked box
-// (aerialBox) exactly; the gate posts and masts stand outside the side walls, where no jet can fly. Restrained light: a
-// thin line inside each ring is the only emitter, and the grids are faint. update allocates nothing.
+// (aerialBox) exactly, and has a red outline, because it stands where the jets fly (engine/jetPacing.js); the gate posts and
+// masts stand outside the side walls, where no jet can fly. Only the lines of gates, rings and outlines give light, and the
+// grids are faint. update allocates nothing.
 import {
   BoxGeometry, CircleGeometry, Color, DoubleSide, DynamicDrawUsage, BufferAttribute, BufferGeometry, Group, InstancedMesh,
   LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, TorusGeometry, Vector3,
@@ -19,13 +20,14 @@ import { GATE } from '../engine/jetGates.js';
 import { TUNING } from '../engine/tuning.js';
 import { GLOW, RENDER_ORDER, glowColor, bloomGuard } from './glow.js';
 
-const J = TUNING.jet;
+const J = TUNING.jet, PROUD = 0.5;        // m an outline is deeper than what it is drawn on, so that it shows from far away
 export const SKIN = Object.freeze({
   gateTube: 0.55, gateLine: 0.2, gateColor: 0xffd24a,         // m; the same colour in every theme and on the HUD's marker (ui.css)
-  ringTube: 0.18, ringLine: 0.035, ringPulse: 0.25, ringPulseScale: 0.12, discOpacity: 0.06,
+  ringTube: 0.3, ringLine: 0.1, ringPulse: 0.25, ringPulseScale: 0.12, discOpacity: 0.06,
+  dangerLine: 0.4, dangerColor: 0xff4a2e,                     // m; the outline of everything in the air that can be hit, the same in every theme
   outside: J.SIDE_MARGIN + 0.5,           // masts and gate posts: beyond the side wall, where no jet can be
   post: 0.5, postAbove: 4, cable: 0.06, cell: 3, edgeBar: 0.2, depth: 0.25,
-  drones: 9, droneStep: 5, droneY0: 4, sheetOpacity: 0.18,
+  drones: 9, droneStep: 5, droneY0: 4, sheetOpacity: 0.3,
   slabDepth: 1.5, slabTumble: 2 * Math.PI / 180, slabRate: 0.15,
   shutterDepth: 0.8, stripe: 0.3, ticks: [JE.SHUTTER_MID - JE.SHUTTER_AMP, JE.SHUTTER_MID + JE.SHUTTER_AMP],
   markLength: 1.2, markLift: 0.03,
@@ -74,12 +76,12 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
     metal: bloomGuard(new MeshStandardMaterial({ color: 0x9aa1aa, metalness: 0.85, roughness: 0.32 })),
     dark: bloomGuard(new MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.6, roughness: 0.5 })),
     slab: bloomGuard(new MeshStandardMaterial({ color: 0x6f675c, metalness: 0.45, roughness: 0.8 })),
-    sheet: bloomGuard(new MeshStandardMaterial({ color: 0x8fa3b8, metalness: 0.1, roughness: 0.6, transparent: true, opacity: SKIN.sheetOpacity, depthWrite: false, side: DoubleSide })),
+    sheet: bloomGuard(new MeshStandardMaterial({ color: 0xc8705c, metalness: 0.1, roughness: 0.6, transparent: true, opacity: SKIN.sheetOpacity, depthWrite: false, side: DoubleSide })),
     stripe: stripeMaterial(),
-    line: new MeshBasicMaterial({ color: 0xffffff }), gateLine: new MeshBasicMaterial({ color: 0xffffff }),
+    line: new MeshBasicMaterial({ color: 0xffffff }), gateLine: new MeshBasicMaterial({ color: 0xffffff }), danger: new MeshBasicMaterial({ color: 0xffffff }),
     disc: new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: SKIN.discOpacity, depthWrite: false, side: DoubleSide }),
   };
-  mat.line.userData.glow = true; mat.gateLine.userData.glow = true; mat.disc.userData.glow = true;
+  mat.line.userData.glow = true; mat.gateLine.userData.glow = true; mat.danger.userData.glow = true; glowColor(SKIN.dangerColor, GLOW.gate, mat.danger.color); mat.disc.userData.glow = true;
   let palette = def.palette;
   const disc = new Mesh(geo.disc, mat.disc); disc.visible = false; disc.matrixAutoUpdate = false; disc.renderOrder = RENDER_ORDER.curtain; group.add(disc);
 
@@ -117,6 +119,7 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
     clearRace();
     if (!elements || !corridor) return;
     const N = track.frames.length, cnt = new Array(10).fill(0), hz = elements.hazards;
+    const outlines = hz.reduce((a, h) => a + (h.kind === 'sky_net' ? 1 : h.kind === 'debris_block' ? 4 : 2), 0);
     const top = (i) => corridor.yh[i] + (J.HARD_UP - J.Y_MAX);
     const netCables = (i, h) => { const w = 2 * (corridor.xs[i] + SKIN.outside); return Math.ceil(w / SKIN.cell) + 1 + Math.max(1, Math.ceil((top(i) - h.y) / SKIN.cell)); };
     for (const h of hz) {
@@ -135,12 +138,14 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
       sheet: mk(geo.box, mat.sheet, cnt[PART.SHEET], RENDER_ORDER.curtain), slab: mk(geo.box, mat.slab, cnt[PART.SLAB]),
       shutter: mk(geo.box, mat.dark, cnt[PART.SHUTTER]), stripe: mk(geo.box, mat.stripe, cnt[PART.STRIPE]), drone: mk(geo.drone, mat.dark, cnt[PART.DRONE]),
       mark: mk(geo.box, mat.stripe, cnt[PART.MARK], RENDER_ORDER.paint), tick: mk(geo.box, mat.stripe, cnt[PART.TICK]),
+      danger: mk(geo.box, mat.danger, outlines),
     };
-    const n = { cable: 0, bar: 0, post: 0, sheet: 0, slab: 0, shutter: 0, stripe: 0, drone: 0, mark: 0, tick: 0 };
+    const n = { cable: 0, bar: 0, post: 0, sheet: 0, slab: 0, shutter: 0, stripe: 0, drone: 0, mark: 0, tick: 0, danger: 0 };
+    const E = SKIN.dangerLine;
     const moving = [];
     // rings: a torus facing along the track
     elements.rings.forEach((r, k) => { track.getFrameAt(r.t, fr); placeAt(im.ring, k, r.x, r.y, 0, 1, 1, 1); placeAt(im.line, k, r.x, r.y, 0, 1, 1, 1); });
-    elements.gates.forEach((g, k) => { track.getFrameAt(g.t, fr); placeAt(im.gate, k, g.x, g.y, 0, 1, 1, 1); placeAt(im.gateLine, k, g.x, g.y, 0, 1, 1, 1); });
+    elements.gates.forEach((g, k) => { track.getFrameAt(g.t, fr); const s = g.r / GATE.RADIUS; placeAt(im.gate, k, g.x, g.y, 0, s, s, 1); placeAt(im.gateLine, k, g.x, g.y, 0, s, s, 1); });
     // hazards
     for (const h of hz) {
       const i = Math.round(h.t * N) % N, xs = corridor.xs[i], yT = top(i), out = xs + SKIN.outside, W = track.frames[i].width;
@@ -151,6 +156,7 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
         // the lower edge is a striped bar exactly at the cut height; cables up to the hard ceiling, mast to mast
         hitParts.push({ hazard: h, part: 'bar', mesh: im.bar, index: n.bar });
         placeAt(im.bar, n.bar++, 0, h.y + SKIN.edgeBar / 2, 0, 2 * out, SKIN.edgeBar, SKIN.edgeBar);
+        placeAt(im.danger, n.danger++, 0, h.y + SKIN.edgeBar + E / 2, 0, 2 * out, E, E);
         const nv = Math.ceil((2 * out) / SKIN.cell) + 1, nh = Math.max(1, Math.ceil((yT - h.y) / SKIN.cell));
         for (let k = 0; k < nv; k++) { const x = -out + Math.min(2 * out, k * SKIN.cell); hitParts.push({ hazard: h, part: 'cable', mesh: im.cable, index: n.cable }); placeAt(im.cable, n.cable++, x, (h.y + yT) / 2, 0, SKIN.cable, yT - h.y, SKIN.cable); }
         for (let k = 1; k <= nh; k++) { const y = Math.min(yT, h.y + k * SKIN.cell) - SKIN.cable / 2; hitParts.push({ hazard: h, part: 'cable', mesh: im.cable, index: n.cable }); placeAt(im.cable, n.cable++, 0, y, 0, 2 * out, SKIN.cable, SKIN.cable); }
@@ -158,13 +164,16 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
         const c = h.lane * JE.CURTAIN_AT * xs, hw = JE.CURTAIN_HALF * xs;
         hitParts.push({ hazard: h, part: 'sheet', mesh: im.sheet, index: n.sheet });
         placeAt(im.sheet, n.sheet++, c, yT / 2, 0, 2 * hw, yT, 0.05);
+        for (const sd of [-1, 1]) placeAt(im.danger, n.danger++, c + sd * (hw - E / 2), yT / 2, 0, E, yT, E);
         for (let k = 0; k < SKIN.drones; k++) placeAt(im.drone, n.drone++, c, Math.min(yT - 1, SKIN.droneY0 + k * SKIN.droneStep), 0, 1, 1, 1);
       } else if (h.kind === 'debris_block') {
         hitParts.push({ hazard: h, part: 'slab', mesh: im.slab, index: n.slab });
         moving.push({ kind: 'slab', h, i, index: n.slab++ });
+        const c = h.lane * JE.CURTAIN_AT * xs, hw = JE.BLOCK_HALF_U * xs, hh = JE.BLOCK_HALF_Y;
+        for (const sd of [-1, 1]) { placeAt(im.danger, n.danger++, c + sd * (hw - E / 2), h.y, 0, E, 2 * hh, SKIN.slabDepth + PROUD); placeAt(im.danger, n.danger++, c, h.y + sd * (hh - E / 2), 0, 2 * hw, E, SKIN.slabDepth + PROUD); }
       } else {
         hitParts.push({ hazard: h, part: 'shutter', mesh: im.shutter, index: n.shutter });
-        moving.push({ kind: 'shutter', h, i, index: n.shutter++, stripe: n.stripe }); n.stripe += 2;
+        moving.push({ kind: 'shutter', h, i, index: n.shutter++, stripe: n.stripe, danger: n.danger }); n.stripe += 2; n.danger += 2;
         for (const sd of [-1, 1]) for (const y of SKIN.ticks) placeAt(im.tick, n.tick++, sd * (out - 0.05), y, 0, 0.9, 0.12, 0.9);
       }
     }
@@ -189,7 +198,7 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
     }
     for (const k of Object.keys(im)) im[k].instanceMatrix.needsUpdate = true;
     const pulse = new Float32Array(elements.rings.length);
-    race = { elements, corridor, im, meshes: Object.values(im), moving, funnel, pulse, nextRing: -1, afterRing: -1, nextGate: -1 };
+    race = { elements, corridor, im, meshes: Object.values(im), moving, funnel, pulse, nextRing: -1, nextGate: -1 };
     setLevels();
     updateMoving(0);
   }
@@ -197,8 +206,10 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
   function setLevels() {
     if (!race) return;
     const { im, elements } = race;
+    // the next ring glows, the rest of its line half as much
+    const line = race.nextRing >= 0 ? elements.rings[race.nextRing].line : -1;
     for (let k = 0; k < elements.rings.length; k++) {
-      const level = k === race.nextRing ? GLOW.padFar : k === race.afterRing ? GLOW.padFar / 2 : GLOW.padNear;
+      const level = k === race.nextRing ? GLOW.padFar : elements.rings[k].line === line ? GLOW.padFar / 2 : GLOW.padNear;
       im.line.setColorAt(k, glowColor(palette.boostPad, level, col));
     }
     if (im.line.instanceColor) im.line.instanceColor.needsUpdate = true;
@@ -226,25 +237,26 @@ export function createJetElementSkins({ track, def, quality = 'MEDIUM' }) {
         const y = (box[2] + box[3]) / 2, hgt = box[3] - box[2];
         placeAt(im.shutter, mv.index, 0, y, 0, 2 * out, hgt, SKIN.shutterDepth);
         placeAt(im.stripe, mv.stripe, 0, box[3] - SKIN.stripe / 2, 0, 2 * out + 0.02, SKIN.stripe, SKIN.shutterDepth + 0.02);
+        for (const sd of [0, 1]) placeAt(im.danger, mv.danger + sd, 0, sd ? box[3] - SKIN.stripe - SKIN.dangerLine / 2 : box[2] + SKIN.stripe + SKIN.dangerLine / 2, 0, 2 * out, SKIN.dangerLine, SKIN.shutterDepth + PROUD);
         placeAt(im.stripe, mv.stripe + 1, 0, box[2] + SKIN.stripe / 2, 0, 2 * out + 0.02, SKIN.stripe, SKIN.shutterDepth + 0.02);
       }
     }
-    im.slab.instanceMatrix.needsUpdate = true; im.shutter.instanceMatrix.needsUpdate = true; im.stripe.instanceMatrix.needsUpdate = true;
+    im.slab.instanceMatrix.needsUpdate = true; im.shutter.instanceMatrix.needsUpdate = true; im.stripe.instanceMatrix.needsUpdate = true; im.danger.instanceMatrix.needsUpdate = true;
   }
 
-  /** The player's next gate and next two rings (the walk over the planes starts at the engine's cursor of the air). */
+  /** The player's next gate and next ring (the walk over the planes starts at the engine's cursor of the air). */
   function findNext(r) {
     const a = r.aux && r.aux[0], el = race.elements;
     if (!a || !a.jet) return;
     if (a.jet.nextGateK !== race.nextGate) { race.nextGate = a.jet.nextGateK; setLevels(); }
     if (!el.planes.length) return;
-    let k = a.jet.nextPlaneK, first = -1, second = -1;
+    let k = a.jet.nextPlaneK, first = -1;
     for (let n = 0; n < el.planes.length && k >= 0; n++) {
       const p = el.planes[k];
-      if (p.ring) { if (first < 0) first = p.ring.id; else { second = p.ring.id; break; } }
+      if (p.ring) { first = p.ring.id; break; }
       k = (k + 1) % el.planes.length;
     }
-    if (first !== race.nextRing || second !== race.afterRing) { race.nextRing = first; race.afterRing = second; setLevels(); }
+    if (first !== race.nextRing) { race.nextRing = first; setLevels(); }
   }
 
   let gArr = null, gV = 0;

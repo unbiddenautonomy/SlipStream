@@ -253,10 +253,12 @@ export const LIMITS = Object.freeze({
     // The jet courses are what they were, and their two values did not move
     // the four jet values re-pinned when the gates came and the jet courses got wider: before it 0x423b2ecd, 0xf330685b, 0x9cbc5e1f,
     // 0xcfa2099d, and on the circuits of version 3 without gates 0xbde40e74, 0x51f7de17. The car races did not move
+    // and by the pacing pass (gates first, rings in lines, hazards on the route): before it 0xb35efe22, 0xb36fc012, 0xbc3e462b,
+    // 0x7fbce5b5. The car races did not move
     22: { laps: 0xf7736355, speed: 0xb57fbd05, combat: 0xf1bb5c81, fast: 0xda8b6b22,
-      jetSpeed: 0xb35efe22, jetCombat: 0xb36fc012, jetCourseSpeed: 0xbc3e462b, jetCourseCombat: 0x7fbce5b5 },
+      jetSpeed: 0x16f9bd4b, jetCombat: 0x9d7e11b8, jetCourseSpeed: 0x2e322fa4, jetCourseCombat: 0xd98cc074 },
     24: { laps: 0xf7736355, speed: 0xb57fbd05, combat: 0xf1bb5c81, fast: 0xda8b6b22,
-      jetSpeed: 0xb35efe22, jetCombat: 0xb36fc012, jetCourseSpeed: 0xbc3e462b, jetCourseCombat: 0x7fbce5b5 },
+      jetSpeed: 0x16f9bd4b, jetCombat: 0x9d7e11b8, jetCourseSpeed: 0x2e322fa4, jetCourseCombat: 0xd98cc074 },
   },
 });
 

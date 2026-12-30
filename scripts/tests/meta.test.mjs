@@ -424,7 +424,7 @@ test('share: a recipe alone is a handful of characters, in the URL alphabet, and
 });
 
 test('share: a ghost lap survives exactly, plays back within half a metre, and a long one drops to 5 Hz', () => {
-  for (const [index, vehicle, limit] of [[0, 'car', 1300], [125, 'jet', 3100]]) {
+  for (const [index, vehicle, limit] of [[0, 'car', 1300], [125, 'jet', 3300]]) {      // a jet's lap turns and climbs more since the pacing pass
     const { track, record } = ghostLap(catalog[index], vehicle);
     const f10 = framesFromGhost(record, 2), f5 = framesFromGhost(record, 4);
     assert.ok(Math.abs(f10.length - (record.n + 1) / 2) <= 1 && f5.length < f10.length);

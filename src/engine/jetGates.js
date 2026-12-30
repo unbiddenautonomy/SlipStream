@@ -1,6 +1,6 @@
 // src/engine/jetGates.js — the gates of a jet race: the route through the air every jet has to fly.
 //
-//   planGates(track, jt, rows, hazards, F)            -> [{ id, s, i, t, x, y }] in lap order. Pure: the same on every engine
+//   planGates(track, jt, F)                           -> [{ id, s, i, t, x, y, r }] in lap order. Pure: the same on every engine
 //   validateGates(track, jt, rows, hazards, F, gates) -> the rules a plan breaks (empty when it is fair)
 //   nextGateOf(race, id), initGate(race, id)          the gate a jet has to fly next; start again from where it is
 //   gatesStep(race)                                   once per step: who flew through, who missed
@@ -8,9 +8,10 @@
 // The road alone never made a jet brake: a jet that runs wide at full thrust loses less than one that slows for the bend.
 // So a gate stands where running wide shows, at the end of the tightest bend within reach, and between gates of that kind
 // they change side and height, so that no one height and no one line wins the whole lap. A missed gate is not a crash and
-// not a reset: the engines cut out for a moment (MISS) and Flow is lost. Planned after the aerial hazards and before the
-// rings, on a random stream of its own, with exact arithmetic only (+ - * /, floor, min, max). F is the race's spacing
-// floor (1.35 s of the design speed): every distance along the lap grows with it, so a faster class has the same time.
+// not a reset: the engines cut out for a moment (MISS) and Flow is lost. Planned first, on a random stream of its own, with
+// exact arithmetic only (+ - * /, floor, min, max): the hazards, the rings and the road's rows go where the route leaves
+// them room (jetPacing.js). F is the race's spacing floor (1.35 s of the design speed): every distance along the lap grows
+// with it, so a faster class has the same time.
 import { RACE_EVENTS } from '../contracts.js';
 import { mulberry32, hash32, clamp } from './prng.js';
 import { nextRowAfter, rowAfter } from './obstacles.js';
@@ -21,9 +22,11 @@ const J = TUNING.jet, EV = RACE_EVENTS;
 
 export const GATE = Object.freeze({
   STREAM: 0x47415445,                                  // 'GATE'
-  RADIUS: 9, PASS: 9.4,                                // m: the opening, from its centre to its sides; the jet's centre passes within PASS (between side and corner)
+  RADIUS: 9,                                           // m: the opening as it is modelled, from its centre to its sides
+  RADIUS_BY_TIER: Object.freeze([10.5, 9.5, 9, 8.5]),  // m: ... and as it stands on a track
+  PASS: 0.4,                                           // m: the jet's centre passes within the radius and this (between side and corner)
   F0: 148.5,                                           // m: the spacing floor the distances below are for (speed class x1)
-  SPACING: Object.freeze([400, 600]), FIRST: 330, LAST: 120,       // m from gate to gate; the first after the start, the last before the finish
+  SPACING: Object.freeze([[450, 650], [430, 620], [400, 580], [380, 540]].map(Object.freeze)), FIRST: 330, LAST: 120,   // m from gate to gate, by tier; the first after the start, the last before the finish
   HEIGHTS: Object.freeze([8, 20, 33]),                 // m: over the road, above the turrets, high. Never the same twice running
   HEADROOM: 10,                                        // m between a gate's centre and the ceiling
   ROOM_X: 1.5,                                         // m between the opening and the side of the soft corridor
@@ -37,12 +40,15 @@ export const GATE = Object.freeze({
 });
 
 const cycOf = (L) => (a, b) => { const d = Math.abs(a - b) % L; return Math.min(d, L - d); };
+const tierOf = (track) => clamp(track.recipe ? track.recipe.tier : 1, 0, 3);
+/** The opening of a track's gates. */
+export const gateRadius = (track) => GATE.RADIUS_BY_TIER[tierOf(track)];
 /** How far a gate's centre may stand to the side at frame i. */
-const roomAt = (jt, i) => jt.xs[i] - GATE.RADIUS - GATE.ROOM_X;
+const roomAt = (track, jt, i) => jt.xs[i] - gateRadius(track) - GATE.ROOM_X;
 
 function eligible(track, jt, i) {
   const f = track.frames[i];
-  return f.profileType === 'open' && !f.isGap && !jt.tube[i] && roomAt(jt, i) >= 0 && jt.yh[i] >= GATE.HEIGHTS[0] + GATE.HEADROOM;
+  return f.profileType === 'open' && !f.isGap && !jt.tube[i] && roomAt(track, jt, i) >= 0 && jt.yh[i] >= GATE.HEIGHTS[0] + GATE.HEADROOM;
 }
 
 /** Push of the bends behind each frame on a jet at full thrust, signed (+ a right-hand bend). */
@@ -56,34 +62,30 @@ function bendPush(track) {
   return out;
 }
 
-export function planGates(track, jt, rows, hazards, F) {
-  const N = track.frames.length, L = track.length, ds = L / N, cyc = cycOf(L), push = bendPush(track), q = Math.max(1, F / GATE.F0);
+export function planGates(track, jt, F) {
+  const N = track.frames.length, L = track.length, ds = L / N, push = bendPush(track), q = Math.max(1, F / GATE.F0), r = gateRadius(track), [near, far] = GATE.SPACING[tierOf(track)];
   const rng = mulberry32(hash32(track.recipe ? track.recipe.seed : 0, GATE.STREAM));
-  const airS = hazards.map((h) => h.t * L), gates = [];
-  const free = (i) => {
-    if (!eligible(track, jt, i)) return false;
-    for (const r of rows) if (cyc(r.s, i * ds) < q * GATE.CLEAR_ROW) return false;
-    for (const s of airS) if (cyc(s, i * ds) < q * GATE.CLEAR_AIR) return false;
-    return true;
-  };
+  const gates = [], free = (i) => eligible(track, jt, i);
   let level = 1 + Math.min(1, Math.floor(rng() * 2)), side = rng() < 0.5 ? -1 : 1;
-  for (let from = q * GATE.FIRST; from < L - GATE.LAST;) {
+  let end = L - GATE.LAST;
+  for (let from = q * GATE.FIRST; from < end;) {
     // the window of the next gate: the frame the bends push hardest at, else a place at random on the straight
-    const a = Math.ceil(from / ds), b = Math.min(N - 1, Math.floor(Math.min(L - GATE.LAST, from + q * (GATE.SPACING[1] - GATE.SPACING[0])) / ds));
+    const a = Math.ceil(from / ds), b = Math.min(N - 1, Math.floor(Math.min(end, from + q * (far - near)) / ds));
     let at = -1, most = 0, count = 0;
     const u = rng(), v = rng(), w = rng();
     for (let i = a; i <= b; i++) if (free(i)) { count++; const p = Math.abs(push[i]); if (p > most) { most = p; at = i; } }
     if (count === 0) { from = (b + 1) * ds; if (b < a) break; continue; }
     if (at < 0) { let nth = Math.min(count - 1, Math.floor(u * count)); for (let i = a; i <= b; i++) if (free(i) && nth-- === 0) { at = i; break; } }
-    const s = at * ds, room = roomAt(jt, at), last = gates[gates.length - 1];
+    const s = at * ds, room = roomAt(track, jt, at), last = gates[gates.length - 1];
     // height: another one than the last, as high as the ceiling allows
     level = (level + 1 + Math.min(1, Math.floor(w * 2))) % 3;
     let y = Math.min(GATE.HEIGHTS[level], jt.yh[at] - GATE.HEADROOM), x;
     if (most > 0) { side = push[at] > 0 ? 1 : -1; x = side * room * (GATE.INSIDE[0] + v * (GATE.INSIDE[1] - GATE.INSIDE[0])); }
     else { side = -side; x = side * room * (GATE.ACROSS[0] + v * (GATE.ACROSS[1] - GATE.ACROSS[0])); }
     if (last) { const t = reachTime((s - last.s) / q); x = clamp(x, last.x - GATE.REACH_X * t, last.x + GATE.REACH_X * t); y = clamp(y, last.y - GATE.REACH_Y * t, last.y + GATE.REACH_Y * t); }
-    gates.push({ id: gates.length, s, i: at, t: at / N, x, y });
-    from = s + q * GATE.SPACING[0];
+    gates.push({ id: gates.length, s, i: at, t: at / N, x, y, r });
+    end = Math.min(end, gates[0].s + L - q * near);      // the first gate of the next lap has to be as far
+    from = s + q * near;
   }
   return gates;
 }
@@ -96,10 +98,10 @@ export function validateGates(track, jt, rows, hazards, F, gates) {
   gates.forEach((g, k) => {
     const next = gates[(k + 1) % gates.length], d = next.s > g.s ? next.s - g.s : next.s - g.s + L, t = reachTime(d / q);
     if (!eligible(track, jt, g.i)) problems.push(`gate ${g.id} stands where no gate may`);
-    if (Math.abs(g.x) > roomAt(jt, g.i) + 1e-6 || g.y > jt.yh[g.i] - GATE.HEADROOM + 1e-6 || g.y < Math.min(GATE.HEIGHTS[0], jt.yh[g.i] - GATE.HEADROOM) - 1e-6) problems.push(`gate ${g.id} is outside the corridor`);
+    if (Math.abs(g.x) > roomAt(track, jt, g.i) + 1e-6 || g.y > jt.yh[g.i] - GATE.HEADROOM + 1e-6 || g.y < Math.min(GATE.HEIGHTS[0], jt.yh[g.i] - GATE.HEADROOM) - 1e-6) problems.push(`gate ${g.id} is outside the corridor`);
     for (const r of rows) if (cyc(r.s, g.s) < q * GATE.CLEAR_ROW - 1e-6) problems.push(`gate ${g.id} is too close to a row`);
     for (const h of hazards) if (cyc(h.t * L, g.s) < q * GATE.CLEAR_AIR - 1e-6) problems.push(`gate ${g.id} is too close to a hazard`);
-    if (gates.length > 1 && (d < q * GATE.SPACING[0] - ds || Math.abs(next.x - g.x) > GATE.REACH_X * t + 1e-6 || Math.abs(next.y - g.y) > GATE.REACH_Y * t + 1e-6)) problems.push(`gate ${next.id} is out of reach of gate ${g.id}`);
+    if (gates.length > 1 && (d < q * GATE.SPACING[tierOf(track)][0] - ds || Math.abs(next.x - g.x) > GATE.REACH_X * t + 1e-6 || Math.abs(next.y - g.y) > GATE.REACH_Y * t + 1e-6)) problems.push(`gate ${next.id} is out of reach of gate ${g.id}`);
   });
   return problems;
 }
@@ -125,7 +127,7 @@ export function gatesStep(race) {
     if (c.respawnTimer > 0 || c.finished || c.isGhost || a.s < j.nextGateS) continue;
     const g = el.gates[j.nextGateK], n = rowAfter(el.gateCursor, j.nextGateK, j.nextGateS), dx = c.x - g.x, dy = c.y - g.y;
     j.nextGateK = n.k; j.nextGateS = n.s;
-    if (dx * dx + dy * dy <= GATE.PASS * GATE.PASS) { addFlow(c, a, env, GATE.W_PASS); env.emit(EV.GATE, id, g.id, '', -1); }
+    if (dx * dx + dy * dy <= (g.r + GATE.PASS) * (g.r + GATE.PASS)) { addFlow(c, a, env, GATE.W_PASS); env.emit(EV.GATE, id, g.id, '', -1); }
     else { j.missT = J.MISS.TIME; resetFlow(c, env); env.emit(EV.GATE_MISS, id, g.id, '', -1); }
   }
 }
