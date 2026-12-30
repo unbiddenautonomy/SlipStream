@@ -12,7 +12,8 @@ import { recipeV1 } from '../lib/synthTracks.mjs';
 import { prepTrack, carSolver } from '../../src/engine/carPhysics.js';
 import { createRace } from '../../src/engine/race.js';
 import { deckHeight, canopy, prepJet, jetToWorld, jetSolver, brakeAhead } from '../../src/engine/jetPhysics.js';
-import { JE, aerialBox, planJetElements, validateJetElements, jetHazardHit, jetRowHit } from '../../src/engine/jetElements.js';
+import { JE, aerialBox, jetHazardHit, jetRowHit } from '../../src/engine/jetElements.js';
+import { planJetElements, validateJetElements } from '../../src/engine/jetPacing.js';
 import { GATE, initGate, nextGateOf, validateGates } from '../../src/engine/jetGates.js';
 import { buildJetCatalog, buildJetCourse } from '../../src/tracks/jetCourses.js';
 import { jetAim, seekerTarget, fire, step as combatStep } from '../../src/engine/combat.js';
@@ -39,7 +40,7 @@ const count = (events, type, detail) => events.filter((e) => e.type === type && 
 
 // ------------------------------------------------------------------------------------------------ contract set 5
 test('contract set 5: version 4, four appended events, the jet spec, jet chunks and aerial kinds', () => {
-  assert.equal(CONTRACT_VERSION, 14);                                  // 7 since contract set 8 (car customization)
+  assert.equal(CONTRACT_VERSION, 15);                                  // 7 since contract set 8 (car customization)
   assert.deepEqual(Object.values(RACE_EVENTS).slice(31, 35), ['barrel_roll', 'deflect', 'ring', 'boundary']);
   assert.deepEqual(JET_CHUNK_IDS, ['abyss_canyon_slalom', 'vertical_reactor_shaft', 'inverted_sky_rings', 'orbital_debris_field', 'twin_helix_weave', 'atmosphere_reentry_dive']);
   assert.deepEqual(AERIAL_KINDS, ['sky_net', 'drone_curtain', 'debris_block', 'shutter']);
@@ -64,7 +65,7 @@ test('tuning: the numbers of the Stage 4 brief', () => {
   assert.ok(Math.abs(J.PITCH_MAX - 42 * DEG) < 1e-12 && Math.abs(J.BANK_MAX - 65 * DEG) < 1e-12);
   assert.deepEqual([J.ROLL_TIME, J.ROLL_COOLDOWN, J.ROLL_COST, J.VORTEX.power, J.VORTEX.time], [0.45, 1.8, 12, 0.22, 1.1]);
   assert.ok(Math.abs(J.SEEKER_CONE - 15 * DEG) < 1e-12); assert.equal(J.SEEKER_RANGE, 180);
-  assert.deepEqual([JE.RING_Y[0], JE.RING_Y[1], JE.RING_CHARGE], [8, 38, 15]);
+  assert.deepEqual([JE.RING_Y[0], JE.RING_Y[1], JE.RING_CHARGE], [8, 38, 8]);
 });
 
 // ------------------------------------------------------------------------------------------------ decks, tubes, corridor
@@ -241,7 +242,7 @@ test('elements: a plan is deterministic, fair and inside the corridor on every s
     const tr = catalogTrack(id), sp = 1.35 * 110, tk = prepTrack(tr, sp), jt = prepJet(tk);
     const a = planJetElements(tr, tk.rows, jt, sp), b = planJetElements(tr, tk.rows, jt, sp);
     assert.deepEqual(JSON.parse(JSON.stringify(a.planes)), JSON.parse(JSON.stringify(b.planes)));
-    assert.deepEqual(validateJetElements(tr, tk.rows, jt, a, sp), []);
+    assert.deepEqual(validateJetElements(tr, jt, a, sp), []);
     assert.ok(a.rings.length >= 6 && a.rings.every((r) => r.y >= 8 && r.y <= 38));
     for (let k = 1; k < a.planes.length; k++) assert.ok(a.planes[k].s >= a.planes[k - 1].s);
   }
@@ -262,7 +263,7 @@ test('aerial hazards: the four shapes, and a road row reaches a jet only up to i
   assert.equal(jetRowHit(row, 0, 6.1, 2, 1.5, 0.8, near), null);                    // beside it
 });
 
-test('a ring gives 15 % of charge, a boost and Flow; an aerial hazard is a heavy hit', () => {
+test('a ring gives charge, a boost and Flow; an aerial hazard is a heavy hit', () => {
   const race = jetRace(novice()), c = race.racers[0], el = race.jetElements, ev = [];
   const ring = el.planes.find((p) => p.ring), haz = el.planes.find((p) => p.hazard);
   let cap = 0;
@@ -371,7 +372,7 @@ test('ghost and helpers: a jet heading is psi in a climb, the roll rides in five
   assert.equal(packFlags(car) >> 11, 0);
   const recipe = getRecipe('cyber_grid-novice-01');
   assert.equal(recordKey(recipe), trackKey(recipe));
-  assert.equal(recordKey(recipe, 'jet'), trackKey(recipe) + '-jet2');
+  assert.equal(recordKey(recipe, 'jet'), trackKey(recipe) + '-jet3');
   // a recorded jet lap plays back with its roll
   const race = jetRace(novice(), { ghostEnabled: true }, { playerAutopilot: true });
   while (!race.ghost.lastLap && race.time < 120) { race.step(null); race.drainEvents(() => {}); }
@@ -477,17 +478,17 @@ test('brake marker: the side of the bend, dark on a straight, at a standstill an
 });
 
 // ------------------------------------------------------------------------------------------------ the gates
-test('gates: the same twice, fair, one every 400 to 600 m where there is room, and on all of the jet courses', () => {
+test('gates: the same twice, fair, one about every 500 m where there is room, and on all of the jet courses', () => {
   for (const tr of [novice(), catalogTrack('solar_ruins-hyper-06'), ...buildJetCatalog().filter((_, k) => k % 6 === 0).map((r) => buildJetCourse(r))]) {
     const tk = prepTrack(tr, 148.5), jt = prepJet(tk), el = planJetElements(tr, tk.rows, jt, 148.5), again = planJetElements(tr, tk.rows, jt, 148.5);
     assert.deepEqual(el.gates, again.gates);
-    assert.deepEqual(validateGates(tr, jt, tk.rows, el.hazards, 148.5, el.gates), []);
+    assert.deepEqual(validateGates(tr, jt, el.rows, el.hazards, 148.5, el.gates), []);
     assert.ok(el.gates.length >= tr.length / 1000, `${el.gates.length} gates on ${tr.length} m`);
     assert.ok(new Set(el.gates.map((g) => Math.round(g.y))).size >= 2, 'more than one height');
-    for (const g of el.gates) assert.ok(tr.frames[g.i].profileType === 'open' && !jt.tube[g.i] && Math.abs(g.x) + GATE.RADIUS <= jt.xs[g.i]);
+    for (const g of el.gates) assert.ok(tr.frames[g.i].profileType === 'open' && !jt.tube[g.i] && g.r === GATE.RADIUS_BY_TIER[tr.recipe.tier] && Math.abs(g.x) + g.r <= jt.xs[g.i]);
     // a gate moved out of reach, or out of the corridor, is found
     const far = el.gates.map((g) => ({ ...g })); far[1].x = jt.xs[far[1].i];
-    assert.ok(validateGates(tr, jt, tk.rows, el.hazards, 148.5, far).length > 0);
+    assert.ok(validateGates(tr, jt, el.rows, el.hazards, 148.5, far).length > 0);
   }
 });
 
@@ -500,7 +501,7 @@ test('gates: through one builds Flow; past one resets it and halves the top spee
     race.step(null); race.drainEvents((e) => ev.push(e));
     return { race, c, a, g, ev };
   };
-  const hit = at(GATE.PASS - 1), miss = at(-GATE.PASS - 1);
+  const R = GATE.RADIUS_BY_TIER[0] + GATE.PASS, hit = at(R - 1), miss = at(-R - 1);
   assert.deepEqual([hit.ev.filter((e) => e.type === 'gate').map((e) => e.value), count(hit.ev, 'gate_miss')], [[0], 0]);
   assert.ok(hit.c.flowProgress > 0.3 || hit.c.flowMultiplier > 1);
   assert.deepEqual([miss.ev.filter((e) => e.type === 'gate_miss').map((e) => e.value), count(miss.ev, 'gate')], [[0], 0]);

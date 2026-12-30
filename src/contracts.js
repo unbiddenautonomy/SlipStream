@@ -35,7 +35,7 @@ import { Vector3 } from 'three';
 // ---------------------------------------------------------------------------
 
 /** Bump only for additive contract changes after Stage 1. */
-export const CONTRACT_VERSION = 14;
+export const CONTRACT_VERSION = 15;
 
 /**
  * Version of the track generator (chunk tables, closure constants, PRNG usage).
@@ -255,7 +255,7 @@ export const RACE_EVENTS = Object.freeze({
   // --- contract set 5 (jets) ---
   BARREL_ROLL: 'barrel_roll', // value: -1 left | 1 right at the start of a roll, 0 at its end (the Vortex burst follows as a `boost`)
   DEFLECT: 'deflect', // a barrel roll turned a shot away. detail: WeaponId, otherId: the attacker
-  RING: 'ring', // a jet flew through a boost ring. value: ring id
+  RING: 'ring', // a jet flew through a boost ring. value: ring id, detail (set 16): 'line' for the last ring of a line of which it missed none
   BOUNDARY: 'boundary', // value: 1 on leaving the flight corridor, 0 on returning
   // --- contract set 7 (impacts) ---
   IMPACT: 'impact', // a car hit an obstacle and the hit landed. value: side * squareness (sign: the side the car is thrown to, + is right; size 0.01..1, 1 = head on), detail: obstacle kind

@@ -152,7 +152,8 @@ export const LIMITS = Object.freeze({
     scales: [1, 1.25, 1.5, 2],  // the speed classes: a plan is made and judged at each spacing floor
     sampleEvery: 4, stickSeconds: 60,          // every 4th circuit (all with --full) and every jet course
     laps: 2, aiCount: 7, aiSkill: 0.6, raceSeed: 1,
-    corridorWrecks: 0, outsidePerLap: 0.1, bumpsPerLap: 1.5, hitsPerLap: 0.25, ringsPerLap: 4,   // soft
+    corridorWrecks: 0, outsidePerLap: 0.1, bumpsPerLap: 1.5, hitsPerLap: 0.28, ringsPerLap: 4,   // soft
+    // hitsPerLap was 0.25 until the pacing pass put more hazards on the route: three race seeds now give 0.225, 0.234 and 0.253
     lapCircuits: [76, 88], lapCourses: [58, 76], vMax: 185, deflectPct: [5, 30],                  // soft
   },
   meta: {                       // Stage 5: medal times, Daily Challenges, share codes, cups and the pace of the economy
@@ -255,10 +256,12 @@ export const LIMITS = Object.freeze({
     // 0xcfa2099d, and on the circuits of version 3 without gates 0xbde40e74, 0x51f7de17. The car races did not move
     // re-pinned for the circuits of grammar version 4 (no slot beside a middle turret): before it speed 0xb57fbd05, combat 0xf1bb5c81,
     // fast 0xda8b6b22, jets on the circuits 0xb35efe22, 0xb36fc012. laps and the jet courses did not move
+    // re-pinned by the pacing pass (gates first, rings in lines, hazards on the route), jets only: before it 0x1bff032a, 0x14810ab0,
+    // 0xbc3e462b, 0x7fbce5b5. The car races did not move
     22: { laps: 0xf7736355, speed: 0x11c09343, combat: 0x945148b3, fast: 0xbce13263,
-      jetSpeed: 0x1bff032a, jetCombat: 0x14810ab0, jetCourseSpeed: 0xbc3e462b, jetCourseCombat: 0x7fbce5b5 },
+      jetSpeed: 0x67484849, jetCombat: 0xb3504aa1, jetCourseSpeed: 0xaf45aa8a, jetCourseCombat: 0xe8e7f4ba },
     24: { laps: 0xf7736355, speed: 0x11c09343, combat: 0x945148b3, fast: 0xbce13263,
-      jetSpeed: 0x1bff032a, jetCombat: 0x14810ab0, jetCourseSpeed: 0xbc3e462b, jetCourseCombat: 0x7fbce5b5 },
+      jetSpeed: 0x67484849, jetCombat: 0xb3504aa1, jetCourseSpeed: 0xaf45aa8a, jetCourseCombat: 0xe8e7f4ba },
   },
 });
 

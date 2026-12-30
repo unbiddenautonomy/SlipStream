@@ -25,13 +25,13 @@ export const MEDAL = Object.freeze({
   // track and vehicle pairs; with these scales the Ace time is on average 0.8 % (car) and 0.5 % (jet) above that lap,
   // and never more than 4.5 % under it. The jet's two scales were set again when the gates came: the same laps, flown
   // through the gates, take 1 % (circuits) and 3 % (jet courses) longer
-  ACE_K: Object.freeze({ car: 0.970, jet: 1.030 }),
+  ACE_K: Object.freeze({ car: 0.970, jet: 1.012 }),
   // circuits from version 2 on have three times the corners, so their Ace time comes from a speed profile along the lap: V the
   // top speed (m/s), A the grip in a corner, GAIN and BRAKE the pick-up and the braking (m/s²), K the fit's scale. Fitted
   // to the same laps on the 120 circuits: 0.96 to 1.08 (car) and 0.97 to 1.02 (jet) of them, 1.00 on average
   PROFILE: Object.freeze({
     car: Object.freeze({ V: 104, A: 45, GAIN: 20, BRAKE: 45, K: 1.0739 }),
-    jet: Object.freeze({ V: 120, A: 35, GAIN: 12, BRAKE: 45, K: 1.005 }),
+    jet: Object.freeze({ V: 120, A: 35, GAIN: 12, BRAKE: 45, K: 0.993 }),
   }),
 });
 
